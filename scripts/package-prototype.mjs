@@ -16,7 +16,7 @@ try {
   mkdirSync(join(release, "docs"));
   copyFileSync(join(root, "docs/licensing.md"), join(release, "docs/licensing.md"));
   mkdirSync(join(release, "third-party-licenses"));
-  for (const [dependency, file] of [["next", "license.md"], ["react", "LICENSE"], ["react-dom", "LICENSE"], ["lucide-react", "LICENSE"], ["zod", "LICENSE"]]) {
+  for (const [dependency, file] of [["next", "license.md"], ["react", "LICENSE"], ["react-dom", "LICENSE"], ["lucide-react", "LICENSE"], ["zod", "LICENSE"], ["undici", "LICENSE"]]) {
     copyFileSync(join(root, "node_modules", dependency, file), join(release, "third-party-licenses", dependency + ".txt"));
   }
   cpSync(join(root, "out"), join(release, "public"), { recursive: true });

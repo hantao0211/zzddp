@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { aiTransport } from "./transport";
 import { AI_INSTRUCTIONS, AI_SYSTEM_INSTRUCTIONS, type AITask } from "@/domain/ai-contracts";
 
 export type AIImage = { fileId: string; mimeType: "image/jpeg" | "image/png" | "image/webp" | "image/gif"; base64: string };
@@ -57,6 +58,7 @@ export class VisionAI implements StructuredAI {
     let response: Response;
     try {
       response = await this.request(isDeepSeek ? "https://api.deepseek.com/chat/completions" : "https://api.openai.com/v1/responses", {
+        ...aiTransport(this.config.provider),
         method: "POST", headers: { Authorization: `Bearer ${this.config.apiKey}`, "Content-Type": "application/json" },
         body: JSON.stringify(body), signal: AbortSignal.timeout(90_000),
       });

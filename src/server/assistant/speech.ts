@@ -1,5 +1,6 @@
 import { z } from "zod";
 import { AIServiceError } from "../ai/provider";
+import { aiTransport } from "../ai/transport";
 
 export interface SpeechServices {
   transcribe(audio: Uint8Array, signal: AbortSignal): Promise<string>;
@@ -25,6 +26,7 @@ export class DeepSeekSpeech implements SpeechServices {
     let response: Response;
     try {
       response = await this.request(`https://api.deepseek.com/v1/tools/${path}`, {
+        ...aiTransport("deepseek"),
         method: "POST", headers: { Authorization: `Bearer ${this.key}`, ...(json ? { "Content-Type": "application/json" } : {}) },
         body, signal: AbortSignal.any([signal, AbortSignal.timeout(60_000)]),
       });

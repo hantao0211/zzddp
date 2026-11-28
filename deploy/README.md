@@ -30,6 +30,8 @@ HOST=0.0.0.0 PORT=3080 node server.cjs public
 
 ## 后台服务
 
+模型请求按供应商分流。DeepSeek 的模型、识音和朗读请求直连。OpenAI 使用服务器本机 HTTP 代理，默认地址为 `http://127.0.0.1:7890`；端口不同时在 `/etc/xiaobu-learning/ai.env` 设置 `STUDY_AI_PROXY_URL`，重启小步助手后生效。该值填写代理监听地址，订阅链接由代理客户端单独管理。代理连接失败时 OpenAI 请求报错，按原任务重试规则处理。首次配置脚本查询模型列表时遵循相同路由。
+
 附带 `xiaobu-prototype.service` 为 systemd 用户服务模板。部署时将 `@NODE@` 和 `@RELEASE@` 替换为目标服务器实际的 Node.js 可执行文件及发布目录，再安装到当前账号的 `~/.config/systemd/user/` 并启动。用户服务是否能开机运行取决于目标服务器的用户会话和 linger 设置，需实机检查。
 
 模板仅管理此原型，不修改已有网站、反向代理或防火墙配置。若目标没有可用的用户级 systemd，应根据服务器环境选择已有进程管理方式。

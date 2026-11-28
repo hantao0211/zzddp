@@ -49,6 +49,7 @@ AGPL 允许个人、家庭、学校和企业使用、修改及商业使用，也
 | React DOM | 19.3.1 | MIT | https://github.com/facebook/react |
 | Lucide React | 1.74.0 | ISC；Feather 来源图标另保留 MIT 声明 | https://github.com/lucide-icons/lucide |
 | Zod | 4.6.7 | MIT | https://github.com/colinhacks/zod |
+| Undici | 7.30.2 | MIT | https://github.com/nodejs/undici |
 
 导出包的 `third-party-licenses/` 保留这些依赖的原始许可全文。既有构建产物中的法律声明也要保留；AGPL 不将独立第三方库的原许可改写为本项目许可。教材、用户资料及外部服务的使用权需另行确认。
 

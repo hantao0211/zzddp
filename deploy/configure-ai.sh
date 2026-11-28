@@ -60,6 +60,7 @@ printf '%s\n' '配置仅写入服务器私有环境文件，不会发到浏览�
 default_provider=${existing_provider:-deepseek}
 read -r -p "默认服务（deepseek / openai，回车选 $default_provider）：" study_provider
 study_provider=${study_provider:-$default_provider}
+study_proxy=
 case "$study_provider" in
   deepseek)
     study_model=deepseek-flash
@@ -67,6 +68,12 @@ case "$study_provider" in
     study_endpoint=https://api.deepseek.com/models
     ;;
   openai)
+    read -r -p "OpenAI 本机 HTTP 代理地址（回车使用 ${STUDY_AI_PROXY_URL:-http://127.0.0.1:7890}）：" study_proxy
+    study_proxy=${study_proxy:-${STUDY_AI_PROXY_URL:-http://127.0.0.1:7890}}
+    if [[ ! $study_proxy =~ ^http://(127\.0\.0\.1|localhost|\[::1\]):[0-9]{1,5}$ ]]; then
+      printf '%s\n' '请输入含端口的本机 HTTP 代理地址。' >&2
+      exit 1
+    fi
     read -r -p '请输入已开通且支持图像的 OpenAI API 模型名称：' study_model
     if [ "$existing_provider" = openai ]; then study_model=${study_model:-$existing_model}; fi
     study_variable=OPENAI_API_KEY
@@ -79,11 +86,20 @@ read -r -s -p '请输入 API 密钥（输入不显示）：' study_key
 printf '\n'
 case "$study_key" in ''|*[!A-Za-z0-9._-]*) unset study_key; printf '%s\n' '密钥为空或包含不支持的字符，未保存。' >&2; exit 1 ;; esac
 export STUDY_SETUP_KEY="$study_key" STUDY_SETUP_ENDPOINT="$study_endpoint" STUDY_SETUP_MODEL="$study_model"
+export STUDY_SETUP_PROXY="${study_proxy:-}"
 python3 - <<'PY'
-import os, urllib.request, urllib.error, json, sys
+import os, urllib.request, urllib.error, urllib.parse, json, sys
+class RejectRedirect(urllib.request.HTTPRedirectHandler):
+    def redirect_request(self, req, fp, code, msg, headers, newurl):
+        return None
+
+opener = urllib.request.build_opener(urllib.request.ProxyHandler({}), RejectRedirect())
 request=urllib.request.Request(os.environ['STUDY_SETUP_ENDPOINT'],headers={'Authorization':'Bearer '+os.environ['STUDY_SETUP_KEY']})
+if os.environ['STUDY_SETUP_PROXY']:
+    proxy = urllib.parse.urlsplit(os.environ['STUDY_SETUP_PROXY'])
+    request.set_proxy(proxy.netloc, proxy.scheme)
 try:
-    with urllib.request.urlopen(request,timeout=20) as response:
+    with opener.open(request,timeout=20) as response:
         result=json.load(response)
     available={item.get('id') for item in result.get('data',[])}
     if os.environ['STUDY_SETUP_MODEL'] not in available:
@@ -97,11 +113,12 @@ except Exception:
     sys.exit(1)
 print('密钥与模型列表验证通过。')
 PY
-unset STUDY_SETUP_KEY STUDY_SETUP_ENDPOINT STUDY_SETUP_MODEL
+unset STUDY_SETUP_KEY STUDY_SETUP_ENDPOINT STUDY_SETUP_MODEL STUDY_SETUP_PROXY
 install -d -m 0700 "$config_directory"
 temporary=$(mktemp "$config_directory/.ai.env.XXXXXX")
 trap 'unset study_key; if [ -n "${temporary:-}" ] && [ -f "$temporary" ]; then rm -f "$temporary"; fi' EXIT
 printf 'STUDY_AI_PROVIDER=%s\nSTUDY_AI_MODEL=%s\n%s=%s\n' "$study_provider" "$study_model" "$study_variable" "$study_key" > "$temporary"
+if [ "$study_provider" = openai ]; then printf 'STUDY_AI_PROXY_URL=%s\n' "$study_proxy" >> "$temporary"; fi
 unset study_key
 chmod 0600 "$temporary"
 if [ -e "$config_file" ]; then
