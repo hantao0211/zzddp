@@ -1,4 +1,5 @@
 "use client";
+import { NumberInput } from "./number-input";
 import { useState } from "react";
 import { accountRequest } from "./account-login";
 import { reviewModels, type ModelOverview } from "../domain/model-policy";
@@ -18,8 +19,8 @@ export function ModelRoutingSettings({data,refresh}:{data:ModelOverview;refresh:
     }}>
       <label>日常模型 · DeepSeek<input required pattern="[A-Za-z0-9][A-Za-z0-9._:\-]{0,99}" value={draft.dailyModel} onChange={e=>setDraft({...draft,dailyModel:e.target.value})}/></label>
       <label>疑题复核 · OpenAI<select value={draft.reviewModel} onChange={e=>setDraft({...draft,reviewModel:e.target.value as typeof draft.reviewModel})}>{reviewModels.map(m=><option key={m}>{m}</option>)}</select></label>
-      <label>每月 OpenAI 预算（美元）<input type="number" min="0" max="1000" step="0.01" required value={draft.monthlyUsd} onChange={e=>setDraft({...draft,monthlyUsd:Number(e.target.value)})}/></label>
-      <label>每日自动复核上限（题）<input type="number" min="0" max="100" required value={draft.dailyQuestions} onChange={e=>setDraft({...draft,dailyQuestions:Number(e.target.value)})}/></label>
+      <label>每月 OpenAI 预算（美元）<NumberInput min="0" max="1000" step="0.01" required value={draft.monthlyUsd} onValueChange={value=>setDraft({...draft,monthlyUsd:value})}/></label>
+      <label>每日自动复核上限（题）<NumberInput min="0" max="100" required value={draft.dailyQuestions} onValueChange={value=>setDraft({...draft,dailyQuestions:value})}/></label>
       <small>任一上限设为 0 即关闭自动复核。首次启用或更换启用的模型时，用一张模拟图验证。OpenAI 验证计入本月预算。</small>
       <button className="button primary compact" disabled={busy}>{busy?"正在保存…":"保存模型设置"}</button>
       {message && <p role="status">{message}</p>}

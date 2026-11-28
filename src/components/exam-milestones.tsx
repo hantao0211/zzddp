@@ -1,4 +1,5 @@
 "use client";
+import { NumberInput } from "./number-input";
 import { useState, type FormEvent } from "react";
 import { Award, BookOpen, Flag, Pencil, Plus, X } from "lucide-react";
 import { contextSchema, goalResult, metrics, milestoneKinds, percent, type Cohort, type ExamNode, type GoalSpec, type MilestoneData } from "@/domain/exam-milestones";
@@ -43,7 +44,7 @@ function ContextEditor({exam,busy,act,close}:{exam:ExamNode;busy:boolean;act:Act
       return <fieldset key={k}><legend>{label}</legend><div className="mile-inputs">
         {([["rank","我的名次"],["total","参考人数"],["average","平均分"]] as const).map(([key,name])=><label key={key}>{name}<input type="number" min={key==="average"?0:1} max={key==="average"?exam.maximum??1000:100000} step={key==="average"?"any":1} value={v[key]??""} onChange={e=>set({[key]:e.target.value===""?null:Number(e.target.value)})}/></label>)}</div>
         {v.bands.map((b,i)=><div className="mile-band-input" key={i}><label>分数段<input required maxLength={30} placeholder="如 90～100 分" value={b.label} onChange={e=>set({bands:v.bands.map((p,j)=>j===i?{...p,label:e.target.value}:p)})}/></label>
-          <label>人数<input type="number" required min="0" step="1" max="100000" value={b.count} onChange={e=>set({bands:v.bands.map((p,j)=>j===i?{...p,count:Number(e.target.value)}:p)})}/></label>
+          <label>人数<NumberInput required min="0" step="1" max="100000" value={b.count} onValueChange={value=>set({bands:v.bands.map((p,j)=>j===i?{...p,count:value}:p)})}/></label>
           <button type="button" className="text-button" aria-label={"移除"+label+"第"+(i+1)+"个分数段"} onClick={()=>set({bands:v.bands.filter((_,j)=>i!==j)})}><X size={16}/></button></div>)}
         {v.bands.length<20&&<button type="button" className="text-button" onClick={()=>set({bands:[...v.bands,{label:"",count:0}]})}><Plus size={14}/>添加分数段</button>}</fieldset>;
     })}
