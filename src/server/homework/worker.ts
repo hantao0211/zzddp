@@ -1,3 +1,4 @@
+import type { ReviewPolicy } from "../ai/review-policy";
 import { record, failureCode } from "../diagnostics/events";
 import { FeedbackInspectionSchema, verifiedClues, type VerifiedClue } from "./feedback-lessons";
 import { selectedSubmissionReport } from "./selected-submission";
@@ -38,9 +39,9 @@ export class HomeworkWorker {
   private timer?: ReturnType<typeof setInterval>;
   private grader: HomeworkGrader;
   private traceCacheUpgraded=false;
-  constructor(private store: HomeworkStore, ai: () => StructuredAI, private pipeline: ImagePipeline) {
+  constructor(private store: HomeworkStore, ai: () => StructuredAI, private pipeline: ImagePipeline, modelPolicy?: ReviewPolicy) {
     this.execution = new HomeworkExecution(store, ai);
-    this.grader = new HomeworkGrader(store, ai, pipeline, this.execution);
+    this.grader = new HomeworkGrader(store, ai, pipeline, this.execution, modelPolicy);
   }
   start() { this.started = true; this.timer = setInterval(() => this.fill(), 1000); this.timer.unref(); this.fill(); }
   private fill() { if (this.stopped) return; const free = HOMEWORK_CONCURRENCY - this.running; for (let i = 0; i < free; i++) void this.tick(); }

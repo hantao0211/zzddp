@@ -37,8 +37,12 @@ export function validateAIImages(images: AIImage[]) {
     if (images.length > 20 || images.reduce((size, image) => size + image.base64.length, 0) > 24 * 1024 * 1024 || images.some((image) => !image.base64 || image.base64.length > 14 * 1024 * 1024)) throw new AIServiceError("INVALID_IMAGES", false, "图片数量或大小超限，需要先拆分及压缩页面。");
 }
 
+export interface OpenAIAccounting {
+  beforeRequest(body: Record<string, unknown>): Promise<void>;
+  usage(input: number, output: number): void;
+}
 export class VisionAI implements StructuredAI {
-  constructor(private config: AIConfiguration, private request: typeof fetch = fetch) {}
+  constructor(private config: AIConfiguration, private request: typeof fetch = fetch, private accounting?: OpenAIAccounting) {}
 
   async run<T>(task: AITask, schema: z.ZodType<T>, metadata: unknown, images: AIImage[] = []): Promise<T> {
     validateAIImages(images);
@@ -53,8 +57,9 @@ export class VisionAI implements StructuredAI {
     } : {
       model: this.config.model, store: false, instructions: AI_SYSTEM_INSTRUCTIONS,
       input: [{ role: "user", content: [{ type: "input_text", text: userText }, ...images.map((image) => ({ type: "input_image", image_url: `data:${image.mimeType};base64,${image.base64}`, detail: "high" }))] }],
-      text: { format: { type: "json_object" } }, max_output_tokens: detailed ? 16000 : 8192,
+      text: { format: { type: "json_object" } }, max_output_tokens: this.accounting ? 2048 : detailed ? 16000 : 8192, ...(this.accounting ? { service_tier: "default" } : {}),
     };
+    if (!isDeepSeek && this.accounting) await this.accounting.beforeRequest(body);
     let response: Response;
     try {
       response = await this.request(isDeepSeek ? "https://api.deepseek.com/chat/completions" : "https://api.openai.com/v1/responses", {
@@ -64,9 +69,12 @@ export class VisionAI implements StructuredAI {
       });
     } catch { throw new AIServiceError("NETWORK_ERROR", true, "AI服务暂时不可达，任务应保留后重试。"); }
     if (!response.ok) throw new AIServiceError(`HTTP_${response.status}`, response.status === 429 || response.status >= 500, `AI服务返回${response.status}，不会将未处理资料标记为已完成。`);
-    let payload: { choices?: { finish_reason?: string; message?: { content?: string } }[]; status?: string; incomplete_details?: { reason?: string }; output?: { content?: { type?: string; text?: string }[] }[] };
+    let payload: { usage?: { input_tokens?: number; output_tokens?: number }; choices?: { finish_reason?: string; message?: { content?: string } }[]; status?: string; incomplete_details?: { reason?: string }; output?: { content?: { type?: string; text?: string }[] }[] };
     try { payload = await response.json(); if (!payload || typeof payload !== "object") throw new Error("Invalid envelope"); }
     catch { throw new AIServiceError("INVALID_ENVELOPE", true, "AI响应格式不完整，结果未发布。"); }
+    const usage = payload.usage;
+    if (typeof usage?.input_tokens === "number" && typeof usage.output_tokens === "number" && this.accounting)
+      this.accounting.usage(usage.input_tokens, usage.output_tokens);
     if ((isDeepSeek && payload.choices?.[0]?.finish_reason !== "stop") || (!isDeepSeek && payload.status !== "completed")) {
       if (task === "transcribe_exam_answers" || task === "locate_exam_answers" || task === "read_marked_exam" || task === "index_exam_page")
         throw examStopError(isDeepSeek ? payload.choices?.[0]?.finish_reason : payload.incomplete_details?.reason);

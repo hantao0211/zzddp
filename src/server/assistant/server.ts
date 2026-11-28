@@ -1,3 +1,4 @@
+import type { ReviewPolicy } from "../ai/review-policy";
 import { observeRequest } from "../diagnostics/events";
 import { AvatarUpdateSchema } from "../../domain/avatars";
 import type { ReadingHTTP } from "../reading/http";
@@ -22,7 +23,7 @@ import { AccountLoginSchema, BootstrapSchema, isParent, type Viewer } from "../.
 
 const scryptAsync = promisify(scrypt);
 const COOKIE = "__Secure-xiaobu-assistant";
-type Options = { reading?: ReadingHTTP; origin: string; accessHash: string; store: AssistantStore; ai: (signal: AbortSignal) => StructuredAI; speech?: SpeechServices; homework?: HomeworkHTTP; learning?: HomeworkConversation; accounts?: Accounts; serviceInfo?: { provider: string; model: string } };
+type Options = { modelPolicy?: ReviewPolicy; reading?: ReadingHTTP; origin: string; accessHash: string; store: AssistantStore; ai: (signal: AbortSignal) => StructuredAI; speech?: SpeechServices; homework?: HomeworkHTTP; learning?: HomeworkConversation; accounts?: Accounts; serviceInfo?: { provider: string; model: string } };
 class HttpError extends Error { constructor(public status: number, message: string) { super(message); } }
 function json(response: ServerResponse, status: number, value: unknown) { response.writeHead(status, { "Content-Type": "application/json; charset=utf-8" }); response.end(JSON.stringify(value)); }
 function aiErrorMessage(error: AIServiceError, operation: string) {
@@ -50,7 +51,7 @@ export function createAssistantServer(options: Options) {
   if (!options.origin.startsWith("https://") || !/^[a-f\d]{32}:[a-f\d]{64}$/.test(options.accessHash)) throw new Error("Invalid assistant configuration");
   const [salt, expected] = options.accessHash.split(":");
   const replies = new Map<string, { owner: string; text: string; expires: number }>();
-  const admin = options.accounts ? new AdminHTTP(options.accounts, options.store, options.learning, options.serviceInfo) : undefined;
+  const admin = options.accounts ? new AdminHTTP(options.accounts, options.store, options.learning, options.serviceInfo, options.modelPolicy) : undefined;
   let active = 0, logins = 0;
   const server = createServer(async (request, response) => {
     response.setHeader("Cache-Control", "no-store"); response.setHeader("X-Content-Type-Options", "nosniff");

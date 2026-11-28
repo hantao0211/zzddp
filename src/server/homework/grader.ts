@@ -1,3 +1,4 @@
+import type { ReviewPolicy } from "../ai/review-policy";
 import { record } from "../diagnostics/events";
 import { assignmentRequirement, isMemoTrackingPart } from "../../domain/memo-assignment";
 import { blindGradingQuestions, reconcileFocusedQuestion } from "../../domain/grading-verification";
@@ -5,14 +6,14 @@ import type { GradingStage } from "../../domain/grading-failure";
 import { mapParallel } from "../work/concurrency";
 import { HomeworkExecution } from "./execution";
 import { createHash } from "node:crypto";
-import { GradingInspectionSchema, GradingVerificationSchema, GRADING_VERSION, reconcileQuestion, type GradingResult } from "../../domain/grading";
+import { GradingInspectionSchema, GradingVerificationSchema, GRADING_VERSION, equivalentAnswer, reconcileQuestion, type GradingResult } from "../../domain/grading";
 import { AIServiceError, type StructuredAI } from "../ai/provider";
 import { HomeworkError, type HomeworkStore } from "./store";
 import type { ImagePipeline } from "./images";
 import type { GradingSource } from "./grading-store";
 export class HomeworkGrader {
   private execution: HomeworkExecution;
-  constructor(private store: HomeworkStore, ai: () => StructuredAI, private images: Pick<ImagePipeline, "images">, execution?: HomeworkExecution) { this.execution = execution || new HomeworkExecution(store, ai); }
+  constructor(private store: HomeworkStore, ai: () => StructuredAI, private images: Pick<ImagePipeline, "images">, execution?: HomeworkExecution, private modelPolicy?: ReviewPolicy) { this.execution = execution || new HomeworkExecution(store, ai); }
   private cached<T>(key: string, work: () => Promise<T>): Promise<T> { return this.execution.cached(key, work); }
   async tick() {
     const run = this.store.grading.claim(); if (!run) return false;
@@ -40,6 +41,7 @@ export class HomeworkGrader {
       });
       const questions = first.questions.map(q => ({ ...q, id: createHash("sha256").update(run.id + ":" + q.label).digest("hex") }));
       let result: GradingResult = { version: GRADING_VERSION, scopeComplete: first.scopeComplete && !expectedLabels.length, note: first.note, questions: [] };
+      const routed = new Set<string>();
       if (questions.length) {
         stage = "verification";
         const second = await this.cached(`grade-verify-blind-v2:${GRADING_VERSION}:${run.id}`, async () => {
@@ -49,8 +51,37 @@ export class HomeworkGrader {
           return value;
         });
         result = { version: GRADING_VERSION, scopeComplete: first.scopeComplete && second.scopeComplete && !second.omittedLabels.length, note: [...new Set([first.note, ...second.omittedLabels.map(l => `尚未完整识别：${l}`)].filter(Boolean))].join("；"), questions: questions.map(q => reconcileQuestion(q.id, q, second.checks.find(c => c.questionId === q.id)!)) };
+
+        const policy=this.modelPolicy;
+        if(policy && policy.policy.dailyQuestions>0 && policy.policy.monthlyUsd>0){
+          for(const [i, graded] of result.questions.entries()){
+            if(graded.kind!=="objective") continue;
+            const original=questions[i], blind=second.checks.find(c=>c.questionId===original.id)!;
+            const opposed=[original.verdict,blind.verdict].includes("correct") && [original.verdict,blind.verdict].some(v=>v==="wrong" || v==="blank");
+            const distinct=original.studentAnswer.trim()!==blind.studentAnswer.trim() && !equivalentAnswer(original.studentAnswer,blind.studentAnswer);
+            if(!opposed && !distinct) continue;
+            routed.add(original.id);
+            const evidenceIds=new Set(original.evidence.map(e=>e.fileId));
+            const pages=source.pages.filter(p=>evidenceIds.has(p.id));
+            const target=blindGradingQuestions(questions,[original]);
+            const photo=this.images.images(pages);
+            const identity=[pages.map((p)=>[this.store.file(p.file_id)?.sha256 ?? p.id,p.number]),source.subject,source.title,source.assigned,verificationSource.requirements,source.familyRules,original.label,i];
+            const metadata={source:{...verificationSource,pages:verificationSource.pages.filter(p=>evidenceIds.has(p.fileId)),focus:true},questions:target};
+            const review=await policy.review(identity,source.title+" · "+original.label,distinct?"识读冲突":"正误冲突",metadata,photo,original.id,run.id);
+            if(!review){
+              result.questions[i]={...graded,verdict:"uncertain",confidence:"low",verification:"uncertain",explanation:"两次核对有分歧，本次跨模型复核未完成，留待确认。"};
+              continue;
+            }
+            const a=reconcileFocusedQuestion(original,{...original,questionId:original.id},review.check,source.subject);
+            const b=reconcileFocusedQuestion(original,blind,review.check,source.subject);
+            const chosen=[a,b].find((q,index)=>q.verification==="agreed" && (!distinct || equivalentAnswer((index===0?original:blind).studentAnswer,review.check.studentAnswer) || (index===0?original:blind).studentAnswer.trim()===review.check.studentAnswer.trim()));
+            result.questions[i]=chosen ?? {...graded,verdict:"uncertain",confidence:"low",verification:"uncertain",explanation:"独立复核仍有分歧，留待确认。"};
+            const verdict=result.questions[i].verdict;
+            policy.outcome(review.key,verdict==="uncertain"?"仍待确认":verdict===original.verdict?"与初判一致":"已修正初判");
+          }
+        }
       }
-      const pending = result.questions.filter(q => q.verdict === "uncertain");
+      const pending = result.questions.filter(q => q.verdict === "uncertain" && !routed.has(q.id));
       if (pending.length) {
         stage = "recheck";
         const focusInput = { source: { ...verificationSource, focus: true }, questions: blindGradingQuestions(questions, pending) };

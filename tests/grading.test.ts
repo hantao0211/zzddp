@@ -345,3 +345,54 @@ test("家庭约定更新后可按原图重批一页，保留旧判且不复用�
     assert.deepEqual(JSON.parse(String(f.store.db.prepare("select result from grading_runs where id=? and active=0").get(old.id)?.result)),old.result);
   }finally{f.close();}
 });
+
+test("paid independent review resolves a real conflict, enforces limits and reuses the same evidence", async () => {
+  const {ReviewPolicy}=await import("../src/server/ai/review-policy");
+  const f=fixture("这类家默，只检查字词写法，不用比对原词。","语文","家默");
+  let generated=0;
+  let online=true;
+  const policy=new ReviewPolicy(f.store,{provider:"deepseek",apiKey:"sample",model:"daily"},{OPENAI_API_KEY:"sample"},async (url,init)=>{
+    if(!online) throw new Error("test offline");
+    if(String(url).endsWith("/input_tokens")) return Response.json({input_tokens:900});
+    generated++;
+    const body=JSON.parse(String(init?.body));
+    const text=body.input[0].content[0].text as string;
+    const data=JSON.parse(text.split("任务数据：")[1].split("\n图片顺序")[0]);
+    let value;
+    if(data.questions){
+      assert.equal(data.questions.length,1);
+      assert.ok(!JSON.stringify(data.questions).includes("studentAnswer"));
+      assert.ok(data.source.familyRules.length);
+      value={scopeComplete:true,omittedLabels:[],checks:[{...question(f.page,"correct"),questionId:data.questions[0].questionId}]};
+    }else value={color:"蓝"};
+    return Response.json({status:"completed",usage:{input_tokens:900,output_tokens:100},output:[{content:[{type:"output_text",text:JSON.stringify(value)}]}]});
+  });
+  try {
+    const settings={...policy.policy,monthlyUsd:3,dailyQuestions:1};
+    await policy.save(settings);
+    const grader=new HomeworkGrader(f.store,()=>({async run(task,schema,meta){
+      if(task==="grade_homework")return schema.parse({scopeComplete:true,note:"",questions:[question(f.page)]});
+      const input=meta as {questions:{questionId:string}[]};
+      return schema.parse({scopeComplete:true,omittedLabels:[],checks:[{...question(f.page,"correct"),questionId:input.questions[0].questionId}]});
+    }}),{images:()=>[{fileId:f.page,mimeType:"image/png",base64:"abcd"}]},undefined,policy);
+    await grader.tick();
+    assert.equal(f.store.grading.summary(date).correct,1);
+    assert.equal(policy.overview().today,1);
+    assert.equal(policy.overview().recent[0].outcome,"已修正初判");
+    assert.equal(generated,2);
+    const run=String(f.store.db.prepare("select id from grading_runs limit 1").get()!.id);
+    const image=f.store.file(f.u.files[0].id)!;
+    const source=JSON.parse(String(f.store.db.prepare("select source from grading_runs limit 1").get()!.source));
+    const identity=[[[image.sha256,1]],source.subject,source.title,source.assigned,source.requirements,source.familyRules,"第1题",0];
+    assert.equal((await policy.review(identity,"同题","识读冲突",{},[],"new-id",run))?.check.questionId,"new-id");
+    assert.equal(await policy.review(["other"],"其他","正误冲突",{},[],"other",run),null);
+    assert.equal(generated,2);
+    await policy.save({...settings,dailyQuestions:3,monthlyUsd:0.01});
+    assert.equal(await policy.review(["budget"],"余额不足","正误冲突",{},[],"budget",run),null);
+    assert.equal(generated,2);
+    await policy.save({...settings,dailyQuestions:3});
+    online=false;
+    assert.equal(await policy.review(["offline"],"断线","正误冲突",{},[],"offline",run),null);
+    assert.equal(policy.daily().provider,"deepseek");
+  } finally {f.close()}
+});

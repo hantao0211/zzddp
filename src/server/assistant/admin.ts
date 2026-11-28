@@ -1,3 +1,5 @@
+import { ModelPolicySchema } from "../../domain/model-policy";
+import type { ReviewPolicy } from "../ai/review-policy";
 import { HomeworkQuotaSettingsSchema } from "../../domain/homework-quota";
 import type { IncomingMessage, ServerResponse } from "node:http";
 import type { Accounts } from "./accounts";
@@ -8,7 +10,7 @@ import { CreateAccountSchema, UpdateAccountSchema, ChangePasswordSchema, LimitsS
 import { z } from "zod";
 const json = (response: ServerResponse, value: unknown) => { response.writeHead(200, { "Content-Type": "application/json; charset=utf-8" }); response.end(JSON.stringify(value)); };
 export class AdminHTTP {
-  constructor(private accounts: Accounts, private sessions: AssistantStore, private learning?: HomeworkConversation, private serviceInfo?: { provider: string; model: string }) {}
+  constructor(private accounts: Accounts, private sessions: AssistantStore, private learning?: HomeworkConversation, private serviceInfo?: { provider: string; model: string }, private modelPolicy?: ReviewPolicy) {}
   async handle(request: IncomingMessage, response: ServerResponse, path: string, viewer: Viewer, body: () => Promise<unknown>) {
     if (!isParent(viewer)) throw new HomeworkError(403, "这是家长管理功能，请使用家长账号登录。");
     if (path === "/assistant-api/admin/password" && request.method === "PATCH") {
@@ -28,7 +30,7 @@ export class AdminHTTP {
         return { date: d.date, status: d.status, note: d.note, tasks: report?.tasks.length || 0, uploads: uploads.n, originals: files.n, grading: store.grading.summary(d.date) };
       }) : [];
       const jobCounts = store?.db.prepare("SELECT status,COUNT(*) AS count FROM jobs GROUP BY status").all() || [];
-      json(response, { viewer, days, jobCounts, homeworkQuota: store?.quota() || null, homeworkUsage: store?.usage.summary() || null, ...this.sessions.settings(), legacyAccess: this.accounts.legacyAllowed(), service: this.serviceInfo || null, features: { autoGrading: !!store?.autoGradingEnabled, writtenCompletion: !!store?.writtenCompletionEnabled }, memories: this.learning?.memories.list() || [], knowledge: this.learning?.memories.catalog() || { rules: [], corrections: [], history: [] } }); return;
+      json(response, { viewer, days, jobCounts, homeworkQuota: store?.quota() || null, homeworkUsage: store?.usage.summary() || null, ...this.sessions.settings(), legacyAccess: this.accounts.legacyAllowed(), modelRouting: viewer.role === "admin" ? this.modelPolicy?.overview() : undefined, service: this.serviceInfo ? {...this.serviceInfo, model:this.modelPolicy?.policy.dailyModel ?? this.serviceInfo.model} : null, features: { autoGrading: !!store?.autoGradingEnabled, writtenCompletion: !!store?.writtenCompletionEnabled }, memories: this.learning?.memories.list() || [], knowledge: this.learning?.memories.catalog() || { rules: [], corrections: [], history: [] } }); return;
     }
     if (path === "/assistant-api/admin/homework-quota" && request.method === "PATCH") {
       const parsed = HomeworkQuotaSettingsSchema.safeParse(await body());
@@ -38,6 +40,12 @@ export class AdminHTTP {
     }
     // Family members and assistant spend limits can only be administered by an administrator.
     if (viewer.role !== "admin") throw new HomeworkError(403, "只有家庭管理员可以管理账号和额度。");
+    if (path === "/assistant-api/admin/model-policy" && request.method === "PATCH") {
+      const parsed=ModelPolicySchema.safeParse(await body());
+      if(!parsed.success) throw new HomeworkError(400,"请检查模型名称、美元预算和每日题数。");
+      if(!this.modelPolicy) throw new HomeworkError(503,"模型配置暂不可用。");
+      json(response,await this.modelPolicy.save(parsed.data)); return;
+    }
     if (path === "/assistant-api/admin/accounts" && request.method === "GET") { json(response, { items: this.accounts.list() }); return; }
     if (path === "/assistant-api/admin/accounts" && request.method === "POST") {
       const parsed = CreateAccountSchema.safeParse(await body()); if (!parsed.success) throw new HomeworkError(400, "登录名为2—32位英文或数字，密码至少8位，请检查称呼和角色。");
