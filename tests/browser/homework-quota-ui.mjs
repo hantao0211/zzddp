@@ -7,7 +7,7 @@ const base=process.env.SMOKE_BASE_URL,output=process.env.SMOKE_OUTPUT_DIR;assert
 let role='admin',limit=100,failNext=false;const writes=[],errors=[];
 const viewer=()=>({id:'11111111-1111-4111-8111-111111111111',username:'synthetic',name:'模拟家长',role});
 const usage=()=>({day:'2026-11-22',total:60,tracked:4,untracked:56,returned:2,failed:1,running:0,interrupted:1,phases:[{phase:'inspection',calls:2},{phase:'verification',calls:1},{phase:'organization',calls:1}],assignments:[{date:'2026-11-20',title:'数学 P74',calls:3,failed:1},{date:'2026-11-20',title:'当天作业',calls:1,failed:0}],recent:[{id:4,date:'2026-11-20',title:'当天作业',phase:'organization',attempt:1,startedAt:'2026-11-22T04:10:00Z',status:'interrupted',reason:''},{id:3,date:'2026-11-20',title:'数学 P74',phase:'verification',attempt:2,startedAt:'2026-11-22T04:09:00Z',status:'failed',reason:'AI返回格式无法使用'},{id:2,date:'2026-11-20',title:'数学 P74',phase:'inspection',attempt:2,startedAt:'2026-11-22T04:08:00Z',status:'returned',reason:''},{id:1,date:'2026-11-20',title:'数学 P74',phase:'inspection',attempt:1,startedAt:'2026-11-22T04:07:00Z',status:'returned',reason:''}]});
-const overview=()=>({viewer:viewer(),days:[],memories:[],knowledge:{rules:[],corrections:[],history:[]},legacyAccess:false,limits:{chat:100,asr:30,tts:40},usage:{chat:0,asr:0,tts:0},day:'2026-11-22',service:{provider:'synthetic',model:'synthetic-model'},features:{autoGrading:true,writtenCompletion:true},homeworkQuota:{day:'2026-11-22',calls:60,limit},homeworkUsage:usage()});
+const overview=()=>({viewer:viewer(),days:[],memories:[],knowledge:{rules:[],corrections:[],history:[]},legacyAccess:false,limits:{chat:100,asr:30,tts:40},usage:{chat:0,asr:0,tts:0},day:'2026-11-22',service:{provider:'synthetic',model:'synthetic-model'},features:{autoGrading:true,writtenCompletion:true},homeworkQuota:{day:'2026-11-22',calls:60,limit},homeworkUsage:usage(),modelRouting:{policy:{dailyModel:"deepseek-flash",reviewModel:"gpt-6.1-terra",monthlyUsd:3,dailyQuestions:3},usedUsd:0,today:0,recent:[]}});
 const browser=await chromium.launch({headless:true,args:['--no-sandbox','--host-resolver-rules=MAP 14.103.24.55 127.0.0.1']});
 try{
  const page=await browser.newPage({viewport:{width:390,height:844},isMobile:true,hasTouch:true});page.on('pageerror',e=>errors.push(e.message));
@@ -21,12 +21,28 @@ try{
  });
  async function openSettings(){await page.goto(base+'/admin/',{waitUntil:'networkidle'});await page.getByRole('button',{name:'家庭设置',exact:true}).click();await page.getByRole('region',{name:'作业每日AI额度',exact:true}).waitFor();}
  await openSettings();const panel=page.getByRole('region',{name:'作业每日AI额度',exact:true}),input=panel.getByLabel('每日AI调用上限',{exact:true});
+ for(const width of [320,390,1280]){
+  await page.setViewportSize({width,height:844});
+  const cards=page.locator('.admin-settings > section');
+  assert.equal(await cards.count(),5);
+  for(const card of await cards.all()){
+   const icon=await card.locator('h2 svg[aria-hidden="true"]').boundingBox();
+   assert.equal(icon?.width,22);assert.equal(icon?.height,22);
+  }
+  for(const form of await cards.locator('form').all()){
+   const button=form.getByRole('button');
+   const field=await form.locator(':scope > label, :scope > small').last().boundingBox();
+   const action=await button.boundingBox();
+   assert.ok(action.y >= field.y+field.height,'Save must appear below the final field or hint');
+   assert.ok(Math.abs(action.x-field.x)<1,'Save must align with the start of its form');
+  }
+ }
  assert.equal(await input.inputValue(),'100');await panel.getByText('今天已用',{exact:false}).waitFor();
  await input.fill('0');await panel.getByRole('button',{name:'保存作业额度',exact:true}).click();assert.equal(writes.length,0,'Invalid numbers must not be sent');
- await input.fill('200');failNext=true;await panel.getByRole('button',{name:'保存作业额度',exact:true}).click();await page.getByText('模拟保存暂未成功',{exact:true}).waitFor();assert.equal(await input.inputValue(),'200');
- await panel.getByRole('button',{name:'保存作业额度',exact:true}).click();await page.getByText('已保存',{exact:true}).waitFor();assert.equal(limit,200);assert.match(await panel.innerText(),/60\s*\/\s*200/);
+ await input.fill('200');failNext=true;await panel.getByRole('button',{name:'保存作业额度',exact:true}).click();await page.locator('.admin-message').filter({hasText:'模拟保存暂未成功'}).waitFor();assert.equal(await input.inputValue(),'200');
+ await panel.getByRole('button',{name:'保存作业额度',exact:true}).click();await page.locator('.admin-message').filter({hasText:'已保存'}).waitFor();assert.equal(limit,200);assert.match(await panel.innerText(),/60\s*\/\s*200/);
  role='parent';await openSettings();assert.equal(await input.inputValue(),'200');assert.equal(await page.getByRole('button',{name:'家庭账号',exact:true}).count(),0);assert.equal(await page.getByRole('heading',{name:'小助手每日额度',exact:true}).count(),0);
- await input.fill('300');await panel.getByRole('button',{name:'保存作业额度',exact:true}).click();await page.getByText('已保存',{exact:true}).waitFor();assert.equal(limit,300);
+ await input.fill('300');await panel.getByRole('button',{name:'保存作业额度',exact:true}).click();await page.locator('.admin-message').filter({hasText:'已保存'}).waitFor();assert.equal(limit,300);
  await panel.getByText('今天的调用明细',{exact:true}).click();await panel.getByText('用在了哪些检查',{exact:true}).waitFor();assert.match(await panel.innerText(),/有 56 次旧记录/);assert.match(await panel.innerText(),/记录后的 4 次/);
  await panel.getByText('按作业查看',{exact:true}).click();await panel.getByText('数学 P74',{exact:true}).waitFor();
  await panel.getByText('最近50次调用',{exact:true}).click();await panel.getByText('AI返回格式无法使用',{exact:true}).waitFor();assert.match(await panel.innerText(),/任务第 2 轮处理/);assert.match(await panel.innerText(),/处理中断/);

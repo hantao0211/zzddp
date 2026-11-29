@@ -1,5 +1,6 @@
 "use client";
 import { NumberInput } from "./number-input";
+import { Workflow } from "lucide-react";
 import { useState } from "react";
 import { accountRequest } from "./account-login";
 import { reviewModels, type ModelOverview } from "../domain/model-policy";
@@ -8,7 +9,7 @@ const usd = (value:number) => "$" + value.toLocaleString("en-US",{maximumFractio
 export function ModelRoutingSettings({data,refresh}:{data:ModelOverview;refresh:()=>Promise<void>}) {
   const [draft,setDraft]=useState(data.policy);
   const [busy,setBusy]=useState(false),[message,setMessage]=useState("");
-  return <section className="card"><h2>双模型与费用</h2>
+  return <section className="card"><h2><Workflow size={22} aria-hidden="true" />双模型与费用</h2>
     <p>DeepSeek 负责日常任务。识读或正误出现冲突时，可让 OpenAI 独立核对原图。</p>
     <form onSubmit={async e=>{
       e.preventDefault(); if(busy)return; setBusy(true);setMessage("");
@@ -22,7 +23,7 @@ export function ModelRoutingSettings({data,refresh}:{data:ModelOverview;refresh:
       <label>每月 OpenAI 预算（美元）<NumberInput min="0" max="1000" step="0.01" required value={draft.monthlyUsd} onValueChange={value=>setDraft({...draft,monthlyUsd:value})}/></label>
       <label>每日自动复核上限（题）<NumberInput min="0" max="100" required value={draft.dailyQuestions} onValueChange={value=>setDraft({...draft,dailyQuestions:value})}/></label>
       <small>任一上限设为 0 即关闭自动复核。首次启用或更换启用的模型时，用一张模拟图验证。OpenAI 验证计入本月预算。</small>
-      <button className="button primary compact" disabled={busy}>{busy?"正在保存…":"保存模型设置"}</button>
+      <button className="button primary" disabled={busy}>{busy?"正在保存…":"保存模型设置"}</button>
       {message && <p role="status">{message}</p>}
     </form>
     <p>本月预算占用 {usd(data.usedUsd)} / {usd(data.policy.monthlyUsd)} · 今日已申请 {data.today} 题</p>
