@@ -15,9 +15,9 @@ try{
  await api(page,'session','DELETE');await api(page,'session','POST',{username:'qa-child',password});await page.evaluate(()=>window.dispatchEvent(new Event('xiaobu:session-changed')));await page.getByRole('button',{name:'15分钟小练习',exact:true}).tap();await page.getByRole('heading',{name:'15分钟小练习',exact:true}).waitFor();
  assert.equal((await api(page,'learning/practice/materials','POST',{})).status,403);assert.equal((await api(page,'learning/practice/state')).data.subjects.find(s=>s.subject==='数学').curricular,1);
  await page.getByRole('button',{name:'小练习使用教程',exact:true}).tap();let help=page.locator('.study-tutorial');await help.locator('img').evaluate(i=>i.decode());await help.getByRole('button',{name:'下一页',exact:true}).tap();await help.locator('img').evaluate(i=>i.decode());await page.keyboard.press('Escape');
- const subject=page.locator('.practice-subjects article').filter({has:page.getByRole('heading',{name:'数学',exact:true})});await subject.getByRole('button',{name:'准备这科练习'}).tap();let detail=page.locator('.practice-dialog');await detail.waitFor();let state=(await api(page,'learning/practice/state')).data,paper=state.items.find(p=>p.subject==='数学');await ready(page,paper.id,'ready');await detail.getByRole('button',{name:'下载题单',exact:true}).waitFor();
+ const subject=page.locator('.practice-subjects article').filter({has:page.getByRole('heading',{name:'数学',exact:true})});await subject.getByRole('button',{name:'准备这科练习'}).tap();let detail=page.locator('.practice-dialog');await detail.waitFor();let state=(await api(page,'learning/practice/state')).data,paper=state.items.find(p=>p.subject==='数学');await ready(page,paper.id,'ready');await detail.getByRole('link',{name:'下载题单 PDF',exact:true}).waitFor();
  assert.equal((await page.request.get(base+`/assistant-api/learning/practice/items/${paper.id}/document?answers=1`)).status(),403);
- const downloadWait=page.waitForEvent('download');await detail.getByRole('button',{name:'下载题单',exact:true}).tap();const download=await downloadWait,html=await readFile(await download.path(),'utf8');assert.ok(html.includes('模拟题1'));assert.ok(!html.includes('参考答案'));assert.ok(html.includes('@page'));
+ const downloadWait=page.waitForEvent('download');await detail.getByRole('link',{name:'下载题单 PDF',exact:true}).tap();const download=await downloadWait;assert.ok(download.suggestedFilename().endsWith('.pdf'));assert.equal((await readFile(await download.path())).subarray(0,5).toString(),'%PDF-');
  const paperPreview = detail.locator(".practice-paper-preview");
  await paperPreview.locator("summary").tap();
  const previewItems = paperPreview.locator("li p");
@@ -26,7 +26,6 @@ try{
  const secondQuestion = "模拟题2：2+0等于几？\n（1） 写答案\n（2） 写过程\n作答区：\n（1） ____\n（2） ____";
  assert.equal(await previewItems.nth(0).textContent(), firstQuestion);
  assert.equal(await previewItems.nth(1).textContent(), secondQuestion);
- assert.equal(await page.evaluate(html => new DOMParser().parseFromString(html, "text/html").querySelector("article h2").textContent, html), "1. " + firstQuestion, "Downloaded sheet keeps answer and option lines");
  for (const width of [320, 390, 768, 1280]) {
   await page.setViewportSize({width, height: 844});
   await noOverflow(page);
@@ -35,7 +34,7 @@ try{
  }
  await page.setViewportSize({width:390, height:844});
  await page.screenshot({path:output+"/practice-paper-preview.png"});
- const printEntry=detail.getByRole('button',{name:'打印／另存PDF',exact:true});
+ const printEntry=detail.getByRole('button',{name:'打印预览',exact:true});
  const preview=page.getByRole('dialog',{name:'题单预览',exact:true});
  const backToPractice=preview.getByRole('button',{name:'返回练习',exact:true});
  let popupCount=0;
@@ -55,14 +54,14 @@ try{
   for(const width of [320,390,768,1280]){
    await page.setViewportSize({width,height:585});
    const returnButton=await backToPractice.boundingBox();
-   const printButton=await preview.getByRole('button',{name:'打印／另存PDF',exact:true}).boundingBox();
+   const printButton=await preview.getByRole('button',{name:'打印',exact:true}).boundingBox();
    for(const target of [returnButton,printButton])assert.ok(target.x>=0&&target.x+target.width<=width&&target.y>=0&&target.y+target.height<=585&&target.height>=44);
    await sheetBody.evaluate(el=>el.scrollTop=el.scrollHeight);
    assert.ok(await backToPractice.isVisible());
   }
  }
  await page.setViewportSize({width:390,height:585});
- await preview.getByRole('button',{name:'打印／另存PDF',exact:true}).tap();
+ await preview.getByRole('button',{name:'打印',exact:true}).tap();
  assert.equal(await page.evaluate(()=>window.__practicePrintCalls),1);
  assert.ok(await preview.isVisible(), "Returning from system print leaves the preview available");
  await page.emulateMedia({media:'print'});

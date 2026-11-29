@@ -79,6 +79,7 @@
 }
 .practice-print-dialog>header{position:static;padding:8px 14px}
 .practice-print-dialog>header .button{white-space:nowrap}
+@media(max-width:420px){.practice-print-dialog>header{gap:4px;flex-wrap:wrap}.practice-print-dialog>header .button{padding-inline:8px}}
 .practice-print-body{overflow:auto;overscroll-behavior:contain;background:#fff;padding:24px}
 .practice-document-sheet{max-width:760px;margin:0 auto;color:#222;background:#fff;font:16px/1.8 "Songti SC","SimSun",serif;overflow-wrap:anywhere}
 .practice-document-heading{border-bottom:2px solid #444;padding-bottom:14px}

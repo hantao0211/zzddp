@@ -4,7 +4,7 @@ import { handwritingCSS } from "@/domain/practice-handwriting";
 import { BackLabel } from "./back-label";
 import { useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
-import { Printer } from "lucide-react";
+import { Download, Printer } from "lucide-react";
 import { formatPracticeQuestionText } from "@/domain/practice-question-text";
 import { accountRequest } from "./account-login";
 import type { PracticePaper, PracticeView } from "@/domain/practice";
@@ -33,7 +33,12 @@ function PracticePrintSheet({ paper, profileLabel, date, answers }: SheetProps &
   </section>;
 }
 
-export function PracticePrintPreview({ close, answerItemId, ...sheet }: SheetProps & { close: () => void; answerItemId?: string }) {
+export function PracticePdfLink({itemId, answers=false, children}: {itemId:string; answers?:boolean; children:string}) {
+  const href = `/assistant-api/learning/practice/items/${encodeURIComponent(itemId)}/document?format=pdf${answers ? "&answers=1" : ""}`;
+  return <a className="button secondary" href={href} download><Download size={17} aria-hidden="true"/>{children}</a>;
+}
+
+export function PracticePrintPreview({ close, itemId, answerItemId, ...sheet }: SheetProps & { close: () => void; itemId:string; answerItemId?: string }) {
   const dialog = useRef<HTMLDialogElement>(null);
   const back = useRef<HTMLButtonElement>(null);
   const [answers, setAnswers] = useState<PracticePaper>();
@@ -75,8 +80,9 @@ export function PracticePrintPreview({ close, answerItemId, ...sheet }: SheetPro
         <button ref={back} type="button" className="button secondary" onClick={dismiss}>
           <BackLabel>返回练习</BackLabel>
         </button>
+        {ready && <PracticePdfLink itemId={itemId} answers={!!answerItemId}>下载 PDF</PracticePdfLink>}
         <button type="button" className="button primary" disabled={!ready} onClick={() => window.print()}>
-          <Printer size={18} aria-hidden="true" />打印／另存PDF
+          <Printer size={18} aria-hidden="true" />打印
         </button>
       </header>
       <div className="practice-print-body" tabIndex={0} role="region" aria-label={answerItemId ? "参考答案" : "练习题单"}>

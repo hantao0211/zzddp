@@ -1,6 +1,5 @@
 // Use an isolated static export; all account and practice responses are synthetic.
 import assert from "node:assert/strict";
-import { readFile } from "node:fs/promises";
 import { pathToFileURL } from "node:url";
 const { chromium, webkit } = await import(pathToFileURL(process.env.SMOKE_PLAYWRIGHT_PACKAGE).href);
 const base = new URL(process.env.SMOKE_BASE_URL);
@@ -34,7 +33,7 @@ for (const engine of [chromium, webkit]) {
   await page.goto(new URL("/?studyDate="+date,base).href);
   await page.getByRole("button",{name:/15分钟小练习/}).first().click();
   await page.getByRole("button",{name:"打开今日练习"}).click();
-  await page.getByRole("button",{name:"打印／另存PDF"}).click();
+  await page.getByRole("button",{name:"打印预览"}).click();
   const preview=page.getByRole("region",{name:"练习题单"});
   async function check(sheet) {
     const blanks=sheet.locator(".xb-writing-blank");
@@ -61,10 +60,7 @@ for (const engine of [chromium, webkit]) {
   }
   await page.emulateMedia({media:"screen"});
   await page.getByRole("button",{name:"返回练习"}).click();
-  const [download]=await Promise.all([page.waitForEvent("download"),page.getByRole("button",{name:"下载题单"}).click()]);
-  const downloaded=await browser.newPage();
-  await downloaded.setContent(await readFile(await download.path(),"utf8"));
-  await check(downloaded.locator("body"));
-  console.log(engine.name(),"worksheet, inline blanks, subquestions and standalone download passed");
+  assert.match(await page.getByRole("link",{name:"下载题单 PDF"}).getAttribute("href"), /format=pdf/);
+  console.log(engine.name(),"worksheet, inline blanks, subquestions and PDF link passed");
  }finally{await browser.close();}
 }

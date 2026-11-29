@@ -59,7 +59,7 @@ try {
    assert.equal(await pencil.evaluate(el=>getComputedStyle(el).animationName),'none');
    assert.equal(await detail.getByText('小步正在出题',{exact:true}).isVisible(),true);
    practiceStatus='ready';
-   await detail.getByRole('button',{name:'下载题单'}).waitFor();
+   await detail.getByRole('link',{name:'下载题单 PDF'}).waitFor();
    assert.equal(await pencil.count(),0);
   }
   const entry=page.getByRole('button',{name:'查看参考答案',exact:true});
@@ -71,7 +71,7 @@ try {
    await entry.click();
    const preview=page.getByRole('dialog',{name:'参考答案预览'});
    await preview.getByRole('alert').waitFor();
-   assert.equal(await preview.getByRole('button',{name:'打印／另存PDF'}).isEnabled(),false);
+   assert.equal(await preview.getByRole('button',{name:'打印',exact:true}).isEnabled(),false);
    await preview.getByRole('button',{name:'重新加载答案'}).click();
    await preview.getByText('核对用答案 1',{exact:false}).last().waitFor();
    const body=preview.getByRole('region',{name:'参考答案'});

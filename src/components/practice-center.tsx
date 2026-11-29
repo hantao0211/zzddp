@@ -1,12 +1,11 @@
 "use client";
 import {useEffect,useRef,useState} from "react";
-import {Printer,Download,Camera,BookOpen,RefreshCw,X,Check,Clock3} from "lucide-react";
+import {Printer,Camera,BookOpen,RefreshCw,X,Check,Clock3} from "lucide-react";
 import {accountRequest} from "./account-login";
 import {StepAmount} from "./growth-tokens";
 import {XiaobuMascot} from "./xiaobu-mascot";
 import { PhotoPreviewButton } from "./photo-preview";
-import { prepareHandwritingDownload } from "./practice-handwriting";
-import { PracticePrintPreview } from "./practice-print-preview";
+import { PracticePdfLink, PracticePrintPreview } from "./practice-print-preview";
 import {TutorialButton} from "./study-tutorial";
 import {preparePracticePhoto} from "./practice-photos";
 import { formatPracticeQuestionText } from "@/domain/practice-question-text";
@@ -47,28 +46,6 @@ function PracticeWritingStatus({queued}:{queued:boolean}) {
 function PracticeDetail({item:p,parent,close,refresh}:{item:PracticeView;parent:boolean;close:()=>void;refresh:(text:string)=>Promise<void>}){const ref=useRef<HTMLDialogElement>(null),[photos,setPhotos]=useState<{name:string;image:string}[]>([]),[busy,setBusy]=useState(false),[error,setError]=useState(""),[review,setReview]=useState<PracticeAnswer|null>(null);
  useEffect(()=>{ref.current?.showModal();return()=>ref.current?.close();},[]);
  async function run(work:()=>Promise<unknown>,text:string){setBusy(true);setError("");try{await work();await refresh(text);}catch(e){setError(message(e));}finally{setBusy(false);}}
- async function downloadDocument() {
-  setBusy(true);
-  setError("");
-  try {
-   const response = await fetch(`/assistant-api/learning/practice/items/${p.id}/document`, { credentials: "same-origin" });
-   if (!response.ok) {
-    const result = await response.json();
-    throw Error(result.error || "题单暂时无法打开。");
-   }
-   const blob = new Blob([prepareHandwritingDownload(await response.text(), p.subject)], { type: "text/html;charset=utf-8" });
-   const url = URL.createObjectURL(blob);
-   const link = window.document.createElement("a");
-   link.href = url;
-   link.download = `小步学习-${p.subject}-${p.date}-练习单.html`;
-   link.click();
-   setTimeout(() => URL.revokeObjectURL(url), 30000);
-  } catch (e) {
-   setError(message(e));
-  } finally {
-   setBusy(false);
-  }
- }
  const [preview, setPreview] = useState<"worksheet" | "answers" | null>(null);
  const answerButton = useRef<HTMLButtonElement>(null);
  const printButton = useRef<HTMLButtonElement>(null);
@@ -82,9 +59,9 @@ function PracticeDetail({item:p,parent,close,refresh}:{item:PracticeView;parent:
    <h3>{p.paper.title}</h3>
    <div className="economy-actions">
      <button ref={printButton} className="button primary" disabled={busy} aria-haspopup="dialog" onClick={() => setPreview("worksheet")}>
-       <Printer size={18} />打印／另存PDF
+       <Printer size={18} />打印预览
      </button>
-     <button className="button secondary" disabled={busy} onClick={() => void downloadDocument()}><Download size={18} />下载题单</button>
+     <PracticePdfLink itemId={p.id}>下载题单 PDF</PracticePdfLink>
      {parent && <button ref={answerButton} className="button secondary" disabled={busy} aria-haspopup="dialog" onClick={() => setPreview("answers")}><BookOpen size={17} />查看参考答案</button>}
    </div>
    <details className="practice-paper-preview">
@@ -100,7 +77,7 @@ function PracticeDetail({item:p,parent,close,refresh}:{item:PracticeView;parent:
  {!!p.photos.length&&<details><summary>这次对应的答卷 · {p.photos.length}张</summary><div className="practice-photo-grid">{p.photos.map(photo=><PhotoPreviewButton key={photo.id} className="photo-preview-thumbnail" src={"/assistant-api/learning/practice/photos/"+photo.id} alt={photo.name}><img src={"/assistant-api/learning/practice/photos/"+photo.id} alt={photo.name} loading="lazy" /><span>查看完整答卷</span></PhotoPreviewButton>)}</div></details>}
  {p.result&&<section className="practice-results"><h3>逐题结果</h3><p className="reading-muted">复测通过率只统计已确认的对错；待确认的题先核对，不直接算错。</p>{p.result.answers.map((a,i)=><article key={a.questionId} className={"practice-verdict-"+a.verdict}><header><strong>第{i+1}题</strong><span>{{correct:"正确",wrong:"需要订正",blank:"未作答",uncertain:"待确认"}[a.verdict]}</span></header><p>{p.paper?.questions.find(q=>q.id===a.questionId)?.question}</p><p>识别到的作答：{a.studentAnswer||"未填写或未识别清楚"}</p>{a.verdict!=="uncertain"&&<p>参考答案：{a.expectedAnswer}</p>}<p>{a.explanation}</p>{parent&&<button className="text-button" onClick={()=>setReview(a)}>家长核对／更正</button>}</article>)}</section>}
  {parent&&p.status==="failed"&&p.retryAllowed&&<button className="button primary" disabled={busy} onClick={()=>void run(()=>call(`items/${p.id}/retry`,{}),"已重新排队，本轮最多尝试两次。")}><RefreshCw size={18}/>重试未完成处理</button>}{p.status==="failed"&&!parent&&<p className="reading-muted">请家长看看未完成原因并决定是否重试。</p>}{parent&&p.photos.length>0&&!working&&!p.rewarded&&p.rewardEligible&&<button className="text-button" disabled={busy} onClick={()=>{const reason=prompt("请核对完整答卷，说明确认实际完成的依据（这不会把待确认答案改为正确）：");if(reason?.trim())void run(()=>call(`items/${p.id}/complete`,{reason:reason.trim().slice(0,500)}),"已按家长确认记录完成，奖励仍受每科每日一次限制。");}}>识别有疑问，家长确认实际完成</button>}
- </div>{preview && (preview === "worksheet" || parent) && p.paper && <PracticePrintPreview answerItemId={preview === "answers" ? p.id : undefined} paper={p.paper} date={p.date} profileLabel={p.profileLabel} close={() => {
+ </div>{preview && (preview === "worksheet" || parent) && p.paper && <PracticePrintPreview itemId={p.id} answerItemId={preview === "answers" ? p.id : undefined} paper={p.paper} date={p.date} profileLabel={p.profileLabel} close={() => {
    setPreview(null);
    (preview === "answers" ? answerButton : printButton).current?.focus({ preventScroll: true });
  }}/>}{review&&<PracticeAnswerEditor itemId={p.id} answer={review} close={()=>setReview(null)} saved={async()=>{setReview(null);await refresh("家长更正已保存，复测统计已更新；不会重复发奖励。");}}/>}</dialog>;

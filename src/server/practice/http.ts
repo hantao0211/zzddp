@@ -13,6 +13,7 @@ import {studentProfile} from "../reading/student-profile";
 import {HomeworkError} from "../homework/store";
 import {PracticeStore} from "./store";
 import {CurriculumStore} from "./materials";
+import { renderPracticePdf } from "./pdf";
 import {practiceDocument} from "./document";
 const send=(res:ServerResponse,value:unknown)=>{res.writeHead(200,{"Content-Type":"application/json; charset=utf-8"});res.end(JSON.stringify(value));};
 async function body(request:IncomingMessage){if(request.headers["content-type"]?.split(";")[0]!=="application/json")throw new HomeworkError(415,"请求格式无效。");const parts:Buffer[]=[];let total=0;for await(const p of request){total+=p.length;if(total>8600000)throw new HomeworkError(413,"答卷图片太大，请压缩或分开上传。");parts.push(p);}try{return JSON.parse(Buffer.concat(parts).toString("utf8"));}catch{throw new HomeworkError(400,"资料信息不完整，请重试。");}}
@@ -162,8 +163,17 @@ export class PracticeHTTP{
   }
   res.setHeader("Cache-Control","private, no-store");
   if(answers&&url.searchParams.get("format")==="json"){send(res,paper);return;}
+  const html=practiceDocument(paper,this.store.view(id).profileLabel,row.date,answers);
+  if(url.searchParams.get("format")==="pdf"){
+    const pdf=await renderPracticePdf(html);
+    const name=`小步学习-${paper.subject}-${row.date}-${answers?"参考答案":"练习题单"}.pdf`;
+    res.writeHead(200,{"Content-Type":"application/pdf","Content-Length":pdf.length,
+      "Content-Disposition":`attachment; filename="practice-${answers?"answers":"worksheet"}.pdf"; filename*=UTF-8''${encodeURIComponent(name)}`,
+      "X-Content-Type-Options":"nosniff"});
+    res.end(pdf);return;
+  }
   res.writeHead(200,{"Content-Type":"text/html; charset=utf-8","Content-Security-Policy":"default-src 'none'; style-src 'unsafe-inline'; sandbox allow-modals"});
-  res.end(practiceDocument(paper,this.store.view(id).profileLabel,row.date,answers));return;
+  res.end(html);return;
  }
  if(action==="retry"&&req.method==="POST"){z.object({}).strict().parse(await body(req));send(res,this.store.retry(id,viewer));return;}
  if(action==="complete"&&req.method==="POST"){const v=z.object({reason:z.string().trim().min(1).max(500)}).strict().parse(await body(req));send(res,this.store.manualComplete(id,v.reason,viewer));return;}

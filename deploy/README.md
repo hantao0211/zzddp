@@ -40,7 +40,7 @@ HOST=0.0.0.0 PORT=3080 node server.cjs public
 
 真实作业空间支持家庭访问码、服务器私有原件、后台AI分科、备忘录作业清单、跨批次查缺、处理状态和换设备查看。小助手支持真实问答、语音识别及朗读。
 
-后台使用固定Node.js 22.23.5（内置SQLite），依赖Ubuntu官方 `imagemagick libheif-examples poppler-utils`。安装 `xiaobu-assistant.service` 和Nginx的学习上传代理配置，不能只更新静态页面。私有数据位于 `/var/lib/xiaobu-assistant/learning`，不得随发布目录替换。详见 [作业整理说明](../docs/homework.md)。
+后台使用固定Node.js 22.23.5（内置SQLite），依赖Ubuntu官方 `imagemagick libheif-examples poppler-utils weasyprint fonts-wqy-zenhei`。安装 `xiaobu-assistant.service` 和Nginx的学习上传代理配置，不能只更新静态页面。私有数据位于 `/var/lib/xiaobu-assistant/learning`，不得随发布目录替换。详见 [作业整理说明](../docs/homework.md)。
 
 独立家庭账号和家长管理已接通，真实针对练习尚未接入；真实自动批改、错因分析与错题归档由私有ASSISTANT_AUTO_GRADING=1启用；示例体验保留原有浏览器资料。HTTP与HTTPS浏览器资料隔离，旧文件不会自动迁移；保留原HTTP入口用于查看下载，真实上传仅走HTTPS。
 
