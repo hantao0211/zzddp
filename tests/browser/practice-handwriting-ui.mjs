@@ -60,7 +60,7 @@ for (const engine of [chromium, webkit]) {
   }
   await page.emulateMedia({media:"screen"});
   await page.getByRole("button",{name:"返回练习"}).click();
-  assert.match(await page.getByRole("link",{name:"下载题单 PDF"}).getAttribute("href"), /format=pdf/);
+  assert.ok(await page.getByRole("button",{name:"下载题单 PDF"}).isEnabled());
   console.log(engine.name(),"worksheet, inline blanks, subquestions and PDF link passed");
  }finally{await browser.close();}
 }

@@ -5,7 +5,7 @@ import {accountRequest} from "./account-login";
 import {StepAmount} from "./growth-tokens";
 import {XiaobuMascot} from "./xiaobu-mascot";
 import { PhotoPreviewButton } from "./photo-preview";
-import { PracticePdfLink, PracticePrintPreview } from "./practice-print-preview";
+import { PracticePdfDownload, PracticePrintPreview } from "./practice-print-preview";
 import {TutorialButton} from "./study-tutorial";
 import {preparePracticePhoto} from "./practice-photos";
 import { formatPracticeQuestionText } from "@/domain/practice-question-text";
@@ -61,7 +61,7 @@ function PracticeDetail({item:p,parent,close,refresh}:{item:PracticeView;parent:
      <button ref={printButton} className="button primary" disabled={busy} aria-haspopup="dialog" onClick={() => setPreview("worksheet")}>
        <Printer size={18} />打印预览
      </button>
-     <PracticePdfLink itemId={p.id}>下载题单 PDF</PracticePdfLink>
+     <PracticePdfDownload key={p.id} itemId={p.id}>下载题单 PDF</PracticePdfDownload>
      {parent && <button ref={answerButton} className="button secondary" disabled={busy} aria-haspopup="dialog" onClick={() => setPreview("answers")}><BookOpen size={17} />查看参考答案</button>}
    </div>
    <details className="practice-paper-preview">

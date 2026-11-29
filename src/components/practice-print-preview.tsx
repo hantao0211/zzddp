@@ -33,11 +33,57 @@ function PracticePrintSheet({ paper, profileLabel, date, answers }: SheetProps &
   </section>;
 }
 
-export function PracticePdfLink({itemId, answers=false, children}: {itemId:string; answers?:boolean; children:string}) {
-  const href = `/assistant-api/learning/practice/items/${encodeURIComponent(itemId)}/document?format=pdf${answers ? "&answers=1" : ""}`;
-  return <a className="button secondary" href={href} download><Download size={17} aria-hidden="true"/>{children}</a>;
-}
+export function PracticePdfDownload({itemId, answers = false, children}: {itemId: string; answers?: boolean; children: string}) {
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState("");
+  const [saved, setSaved] = useState<{url: string; name: string}>();
+  const request = useRef<AbortController | null>(null);
+  const blobUrl = useRef("");
+  useEffect(() => () => {
+    request.current?.abort();
+    if (blobUrl.current) URL.revokeObjectURL(blobUrl.current);
+  }, []);
 
+  async function download() {
+    if (request.current) return;
+    const controller = new AbortController();
+    request.current = controller;
+    setBusy(true);
+    setError("");
+    try {
+      const href = `/assistant-api/learning/practice/items/${encodeURIComponent(itemId)}/document?format=pdf${answers ? "&answers=1" : ""}`;
+      const response = await fetch(href, {credentials: "same-origin", cache: "no-store", signal: controller.signal});
+      if (!response.ok) {
+        const result = await response.json().catch(() => null);
+        throw new Error(typeof result?.error === "string" ? result.error : "下载失败，请重试。");
+      }
+      const file = await response.blob();
+      if (file.type.split(";")[0] !== "application/pdf" || await file.slice(0, 5).text() !== "%PDF-") {
+        throw new Error("收到的文件格式有误，请重新下载。");
+      }
+      if (controller.signal.aborted) return;
+      const encoded = /filename\*=UTF-8''([^;]+)/i.exec(response.headers.get("Content-Disposition") || "")?.[1];
+      const name = encoded ? decodeURIComponent(encoded) : (answers ? "参考答案.pdf" : "练习题单.pdf");
+      const url = URL.createObjectURL(file);
+      blobUrl.current = url;
+      setSaved({url, name});
+      const link = document.createElement("a");
+      link.href = url;
+      link.download = name;
+      document.body.append(link);
+      link.click();
+      link.remove();
+    } catch (cause) {
+      if (!controller.signal.aborted) setError(cause instanceof TypeError ? "连接未成功，请重试。" : cause instanceof Error ? cause.message : "下载失败，请重试。");
+    } finally {
+      if (!controller.signal.aborted) setBusy(false);
+      request.current = null;
+    }
+  }
+  if (saved) return <a className="button secondary" href={saved.url} download={saved.name}><Download size={17} aria-hidden="true"/>再次保存 PDF</a>;
+  return <><button type="button" className="button secondary" onClick={download} disabled={busy}><Download size={17} aria-hidden="true"/>{busy ? "正在生成 PDF…" : children}</button>
+    {error && <span role="alert">{error}</span>}</>;
+}
 export function PracticePrintPreview({ close, itemId, answerItemId, ...sheet }: SheetProps & { close: () => void; itemId:string; answerItemId?: string }) {
   const dialog = useRef<HTMLDialogElement>(null);
   const back = useRef<HTMLButtonElement>(null);
@@ -80,7 +126,7 @@ export function PracticePrintPreview({ close, itemId, answerItemId, ...sheet }: 
         <button ref={back} type="button" className="button secondary" onClick={dismiss}>
           <BackLabel>返回练习</BackLabel>
         </button>
-        {ready && <PracticePdfLink itemId={itemId} answers={!!answerItemId}>下载 PDF</PracticePdfLink>}
+        {ready && <PracticePdfDownload key={answerItemId ?? itemId} itemId={itemId} answers={!!answerItemId}>下载 PDF</PracticePdfDownload>}
         <button type="button" className="button primary" disabled={!ready} onClick={() => window.print()}>
           <Printer size={18} aria-hidden="true" />打印
         </button>

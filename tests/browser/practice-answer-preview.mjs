@@ -59,7 +59,7 @@ try {
    assert.equal(await pencil.evaluate(el=>getComputedStyle(el).animationName),'none');
    assert.equal(await detail.getByText('小步正在出题',{exact:true}).isVisible(),true);
    practiceStatus='ready';
-   await detail.getByRole('link',{name:'下载题单 PDF'}).waitFor();
+   await detail.getByRole('button',{name:'下载题单 PDF'}).waitFor();
    assert.equal(await pencil.count(),0);
   }
   const entry=page.getByRole('button',{name:'查看参考答案',exact:true});

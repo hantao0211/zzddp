@@ -30,6 +30,12 @@ test("authenticated worksheet PDF and parent key use A4, Chinese text, and revie
     const address=server.address();assert.ok(address && typeof address==="object");
     const url=`http://127.0.0.1:${address.port}/assistant-api/learning/practice/items/${id}/document?format=pdf`;
     assert.equal((await fetch(url+"&answers=1")).status,403);
+    const repeats = await Promise.all(Array.from({length: 4}, async () => {
+      const response = await fetch(url);
+      assert.equal(response.status, 200);
+      return Buffer.from(await response.arrayBuffer());
+    }));
+    for (const pdf of repeats) assert.deepEqual(pdf, repeats[0]);
     for (const answers of [false,true]) {
       const res=await fetch(url+(answers?"&answers=1":""),{headers:{"x-test-role":answers?"parent":"child"}});
       assert.equal(res.status,200);assert.equal(res.headers.get("content-type"),"application/pdf");
