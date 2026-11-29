@@ -15,7 +15,8 @@ export function isHomeworkDayComplete(snapshot: HomeworkSnapshot): boolean {
   if (snapshot.pending || (snapshot.status !== "processed" && snapshot.status !== "needs_rescan") || !report?.memoId || report.date !== snapshot.date || !report.tasks.length || report.unclassified.length) return false;
   const memo = snapshot.uploads.find(upload => upload.kind === "memo");
   if (!memo || memo.id !== report.memoId || memo.status !== "processed") return false;
-  if (report.tasks.some(task => taskSubmission(task) !== "self" && (needsWrittenCompletionUpdate(task, snapshot.writtenCompletionEnabled) || needsReviewTraceUpdate(task, snapshot.reviewPolicy)))) return false;
+  const confirmedByParent = (id: string) => snapshot.completionFeedback?.[id]?.latest?.status === "confirmed";
+  if (report.tasks.some(task => !confirmedByParent(task.id) && taskSubmission(task) !== "self" && (needsWrittenCompletionUpdate(task, snapshot.writtenCompletionEnabled) || needsReviewTraceUpdate(task, snapshot.reviewPolicy)))) return false;
   // A superseded or optional upload can still need attention after every current task is done.
   if (snapshot.status === "needs_rescan") {
     if (snapshot.memoEdits?.length) return false;
@@ -26,5 +27,5 @@ export function isHomeworkDayComplete(snapshot: HomeworkSnapshot): boolean {
     }
   }
   const rows = homeworkSummary(snapshot)?.rows;
-  return !!rows?.length && rows.every(row => row.photo.tone === "good" && row.activity.tone === "good");
+  return !!rows?.length && rows.every(row => row.activity.tone === "good" && (row.photo.tone === "good" || confirmedByParent(row.id)));
 }

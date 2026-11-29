@@ -45,6 +45,31 @@ test("daily homework reward needs actual completion, not receipt, correctness or
  } finally { f.cleanup(); }
 });
 
+test("a parent confirming linked work releases the daily reward exactly once", () => {
+ const f = fixture();
+ try {
+  const report = f.seed().report!;
+  const task = report.tasks[0];
+  task.coverage = "uncertain";
+  task.writtenCompletion!.status = "unclear";
+  f.homework.publish({ id:-1, date:day, revision:f.homework.revision(day), kind:"organize", upload_id:null, attempts:1 }, report, "processed", "");
+  const rewards = new HomeworkRewards(f.homework, f.reading);
+  rewards.tick();
+  assert.equal(f.reading.balance(), 0);
+  const token = f.homework.snapshot(day).completionFeedback![task.id].token;
+  f.homework.feedback.submit({ date:day, taskId:task.id, token, reason:"writing", note:"", confirm:true, previousId:null }, { ...child, role:"parent" });
+  const current = f.homework.snapshot(day);
+  assert.ok(isHomeworkDayComplete(current));
+  const other = structuredClone(task);
+  other.id += "-other";
+  current.report!.tasks.push(other);
+  assert.equal(isHomeworkDayComplete(current), false);
+  rewards.tick(); rewards.tick();
+  assert.equal(f.reading.balance(), 1);
+  assert.ok(f.reading.homeworkRewardStatus(day).earned);
+ } finally { f.cleanup(); }
+});
+
 test("automatic credit is exactly one per assignment day, survives restart, and does not retroactively reward archives", () => {
  const f = fixture();
  try {
