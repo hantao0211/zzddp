@@ -101,10 +101,12 @@ export class HomeworkWorker {
       return;
     }
     const uploadTarget = resolveUploadTarget(this.store, upload.id);
+    const withdrawn = this.store.db.prepare("SELECT 1 FROM homework_page_withdrawals WHERE upload_id=?").get(upload.id);
     const extracted: ExtractedHomework = { pages: [] };
     const extractedBatches = await mapParallel(Array.from({ length: Math.ceil(pages.length / 6) }, (_, i) => i * 6), HOMEWORK_CONCURRENCY, async offset => {
       const batch = pages.slice(offset, offset + 6);
-      const result = await this.cached(uploadTarget ? `extract:target-v1:${upload.id}:${offset}:${knowledge.revision}:${createHash("sha256").update(JSON.stringify(uploadTarget)).digest("hex")}` : `extract:v2:${upload.id}:${offset}:${knowledge.revision}`, async () => {
+      const key = uploadTarget ? `extract:target-v1:${upload.id}:${offset}:${knowledge.revision}:${createHash("sha256").update(JSON.stringify(uploadTarget)).digest("hex")}` : `extract:v2:${upload.id}:${offset}:${knowledge.revision}`;
+      const result = await this.cached(withdrawn ? key + ":" + batch.map(p=>p.id).join(",") : key, async () => {
         const value = await ai.run("extract_homework", ExtractedHomeworkSchema, { selectedDate: upload.date, knowledge, ...(uploadTarget ? { uploadTarget: { ...uploadTarget, requirement: assignmentRequirement(uploadTarget.requirement) }, targetInstructions: SELECTED_SUBMISSION_POLICY } : {}), pages: batch.map((p) => ({ fileId: p.id, page: p.number })) }, () => this.pipeline.images(batch));
         if (value.pages.length !== batch.length || new Set(value.pages.map((p) => p.fileId)).size !== batch.length || value.pages.some((p) => !batch.some((b) => b.id === p.fileId))) throw new AIServiceError("INVALID_PAGES", true, "AI页面识别未完整，正在重试。");
         return value;

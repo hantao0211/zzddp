@@ -1,5 +1,6 @@
 import { HomeworkDayPlanInputSchema, HomeworkWeekdaysSchema, resolveHomeworkDayPlan } from "../../domain/homework-calendar";
 import { selectedSubmissionReport } from "./selected-submission";
+import { setupWithdrawals } from "./withdraw-page";
 import { HomeworkUsageLog } from "./usage";
 import type { VerifiedClue } from "./feedback-lessons";
 import { CompletionFeedbackStore } from "./completion-feedback";
@@ -22,7 +23,7 @@ import { DailyReportSchema, ExtractedHomeworkSchema, shanghaiDay, type DailyRepo
 
 export class HomeworkError extends Error { constructor(public status: number, message: string) { super(message); } }
 export type UploadRow = { id: string; date: string; kind: "memo" | "homework"; created_at: string; status: UploadView["status"]; note: string; result: string | null; subjects: string; ai_ms: number };
-export type FileRow = { id: string; upload_id: string; name: string; size: number; sha256: string; stored: number; mime: string | null };
+export type FileRow = { id: string; upload_id: string; name: string; size: number; sha256: string; partial?: number; stored: number; mime: string | null };
 export type PageRow = { id: string; file_id: string; number: number };
 export type Job = { id: number; kind: "recognize" | "organize"; upload_id: string | null; date: string; revision: number; attempts: number };
 const hash = (v: unknown) => createHash("sha256").update(JSON.stringify(v)).digest("hex");
@@ -62,6 +63,7 @@ export class HomeworkStore {
       CREATE INDEX IF NOT EXISTS jobs_queue ON jobs(status,next_at,id); CREATE INDEX IF NOT EXISTS uploads_date ON uploads(date);
       PRAGMA user_version=1;`);
     this.usage = new HomeworkUsageLog(this);
+    setupWithdrawals(this.db);
     this.grading = new GradingStore(this);
     this.feedback = new CompletionFeedbackStore(this);
     this.completions = new TaskCompletions(this);
@@ -73,17 +75,17 @@ export class HomeworkStore {
     this.resumeQuotaWork();
   }
   transaction<T>(fn: () => T): T { this.db.exec("BEGIN IMMEDIATE"); try { const result = fn(); this.db.exec("COMMIT"); return result; } catch (e) { this.db.exec("ROLLBACK"); throw e; } }
-  upload(id: string) { return this.db.prepare("SELECT * FROM uploads WHERE id=?").get(id) as UploadRow | undefined; }
-  files(id: string) { return this.db.prepare("SELECT * FROM files WHERE upload_id=? ORDER BY rowid").all(id) as FileRow[]; }
-  file(id: string) { return this.db.prepare("SELECT * FROM files WHERE id=?").get(id) as FileRow | undefined; }
-  pages(fileId: string) { return this.db.prepare("SELECT * FROM pages WHERE file_id=? ORDER BY number").all(fileId) as PageRow[]; }
-  page(id: string) { return this.db.prepare("SELECT * FROM pages WHERE id=?").get(id) as PageRow | undefined; }
+  upload(id: string) { return this.db.prepare("SELECT * FROM submitted_uploads WHERE id=?").get(id) as UploadRow | undefined; }
+  files(id: string) { return this.db.prepare("SELECT * FROM submitted_files WHERE upload_id=? ORDER BY sort_order").all(id) as FileRow[]; }
+  file(id: string) { return this.db.prepare("SELECT * FROM submitted_files WHERE id=?").get(id) as FileRow | undefined; }
+  pages(fileId: string) { return this.db.prepare("SELECT * FROM submitted_pages WHERE file_id=? ORDER BY number").all(fileId) as PageRow[]; }
+  page(id: string) { return this.db.prepare("SELECT * FROM submitted_pages WHERE id=?").get(id) as PageRow | undefined; }
   view(id: string): UploadView {
     const u = this.upload(id); if (!u) throw new HomeworkError(404, "没有找到这份资料。");
     const scopeSource = u.kind === "homework" ? this.scopes.sourceForUpload(u) : undefined;
     const result = u.result ? u.kind === "memo" ? effectiveMemo(this, u).result : JSON.parse(u.result) : null;
     const issues: UploadView["issues"] = result ? u.kind === "memo" ? result.uncertainties.map((message: string) => ({ pageId: null, message })) : result.pages.flatMap((p: { fileId: string; readable: boolean; subject: string | null; uncertainties: string[] }) => [...(!p.readable ? ["这一页关键内容看不清，请对准整页补拍。"] : []), ...(!p.subject ? ["这一页暂不能确定科目。"] : []), ...p.uncertainties].map((message) => ({ pageId: p.fileId, message }))) : [];
-    return { scopeSource, ...(readUploadTarget(this, u.id) ? { target: readUploadTarget(this, u.id) } : {}), id: u.id, date: u.date, kind: u.kind, createdAt: u.created_at, status: u.status, note: u.status === "processed" ? u.note.replace("正在对照已上传作业", "可在当天作业查看查缺结果").replace("正在对照当天备忘录查缺", "可在当天作业查看查缺结果") : u.note, subjects: JSON.parse(u.subjects), aiMs: u.ai_ms, issues, files: this.files(id).map((f) => ({ id: f.id, name: f.name, size: f.size, stored: !!f.stored, pages: this.pages(f.id).map((p) => ({ id: p.id, number: p.number })) })) };
+    return { scopeSource, ...(readUploadTarget(this, u.id) ? { target: readUploadTarget(this, u.id) } : {}), id: u.id, date: u.date, kind: u.kind, createdAt: u.created_at, status: u.status, note: u.status === "processed" ? u.note.replace("正在对照已上传作业", "可在当天作业查看查缺结果").replace("正在对照当天备忘录查缺", "可在当天作业查看查缺结果") : u.note, subjects: JSON.parse(u.subjects), aiMs: u.ai_ms, issues, files: this.files(id).map((f) => ({ id: f.id, name: f.name, size: f.size, stored: !!f.stored, ...(f.partial ? {partial:true} : {}), pages: this.pages(f.id).map((p) => ({ id: p.id, number: p.number })) })) };
   }
   begin(input: UploadInput) {
     if (input.targetTaskId && input.kind !== "homework") throw new HomeworkError(400, "备忘录不能指定作业。");
@@ -153,11 +155,18 @@ export class HomeworkStore {
   }
   recognized(job: Job, result: unknown, subjects: string[], needsRescan: boolean, aiMs: number, note: string) {
     this.transaction(() => {
+      if (this.db.prepare("SELECT 1 FROM homework_page_withdrawals WHERE upload_id=?").get(job.upload_id!)) {
+        if (!this.upload(job.upload_id!)) { this.done(job); return; }
+        const pages = (result as import("../../domain/homework").ExtractedHomework).pages.filter(p => this.page(p.fileId));
+        result = { pages };
+        subjects = [...new Set(pages.flatMap(p => p.subject ? [p.subject] : []))];
+        needsRescan = pages.some(p => !p.readable || !p.subject);
+      }
       this.db.prepare("UPDATE uploads SET status=?,result=?,subjects=?,ai_ms=ai_ms+?,note=? WHERE id=?").run(needsRescan ? "needs_rescan" : "processed", JSON.stringify(result), JSON.stringify(subjects), aiMs, note, job.upload_id!);
       this.done(job); this.bump(job.date);
     });
   }
-  uploads(date: string) { return this.db.prepare("SELECT * FROM uploads WHERE date=? AND status!='uploading' ORDER BY created_at,rowid").all(date) as UploadRow[]; }
+  uploads(date: string) { return this.db.prepare("SELECT * FROM submitted_uploads WHERE date=? AND status!='uploading' ORDER BY created_at,sort_order").all(date) as UploadRow[]; }
   busy(date: string) { return !!this.db.prepare("SELECT id FROM jobs WHERE date=? AND kind='recognize' AND status IN ('queued','running') LIMIT 1").get(date); }
   claim(): Job | undefined {
     return this.transaction(() => {
@@ -222,6 +231,7 @@ export class HomeworkStore {
   }
   fail(job: Job, note: string, retry: boolean, budget = false, attemptLimit = 3) {
     this.transaction(() => {
+      if (job.upload_id && !this.upload(job.upload_id)) { this.done(job); return; }
       if (budget) this.db.prepare("INSERT OR IGNORE INTO homework_quota_waits(job_id) VALUES(?)").run(job.id);
       else this.db.prepare("DELETE FROM homework_quota_waits WHERE job_id=?").run(job.id);
       const again = budget || (retry && job.attempts < attemptLimit);
@@ -246,7 +256,7 @@ export class HomeworkStore {
     if (u.date === date) return;
     this.transaction(() => {
       // A recognized memo keeps its literal date; correcting the selected date needs no new vision call.
-      const fingerprint = hash({ date, kind: u.kind, files: this.files(id).map(({ size, sha256 }) => ({ size, sha256 })) });
+      const fingerprint = this.db.prepare("SELECT 1 FROM homework_page_withdrawals WHERE upload_id=?").get(id) ? id : hash({ date, kind: u.kind, files: this.files(id).map(({ size, sha256 }) => ({ size, sha256 })) });
       if (this.db.prepare("SELECT id FROM uploads WHERE fingerprint=? AND id!=?").get(fingerprint, id)) throw new HomeworkError(409, "目标日期已有相同资料，无需重复迁移。");
       this.db.prepare("UPDATE uploads SET date=?,fingerprint=? WHERE id=?").run(date, fingerprint, id);
       this.db.prepare("UPDATE jobs SET date=? WHERE upload_id=?").run(date, id);
@@ -271,7 +281,7 @@ export class HomeworkStore {
     const settings = this.db.prepare("SELECT weekdays FROM homework_calendar_settings WHERE id=1").get() as { weekdays: string } | undefined;
     const weekdays = settings ? HomeworkWeekdaysSchema.parse(JSON.parse(settings.weekdays)) : [1];
     const saved = this.db.prepare("SELECT no_homework FROM homework_day_plans WHERE date=?").get(date) as { no_homework: number } | undefined;
-    const hasWork = !!this.db.prepare("SELECT id FROM uploads WHERE date=? LIMIT 1").get(date)
+    const hasWork = !!this.db.prepare("SELECT id FROM submitted_uploads WHERE date=? LIMIT 1").get(date)
       || !!this.db.prepare("SELECT date FROM days WHERE date=? AND report IS NOT NULL").get(date);
     return resolveHomeworkDayPlan(date, weekdays, saved ? !!saved.no_homework : null, hasWork);
   }
@@ -290,8 +300,8 @@ export class HomeworkStore {
   }
   snapshot(date: string): HomeworkSnapshot {
     const day = this.db.prepare("SELECT * FROM days WHERE date=?").get(date) as { status: string; note: string; report: string | null } | undefined;
-    const all = this.db.prepare("SELECT id FROM uploads WHERE date=? ORDER BY created_at DESC,rowid DESC").all(date) as { id: string }[];
-    const dates = (this.db.prepare("SELECT date FROM uploads UNION SELECT date FROM homework_day_plans ORDER BY date DESC").all() as { date: string }[]).map((r) => r.date);
+    const all = this.db.prepare("SELECT id FROM submitted_uploads WHERE date=? ORDER BY created_at DESC,sort_order DESC").all(date) as { id: string }[];
+    const dates = (this.db.prepare("SELECT date FROM submitted_uploads UNION SELECT date FROM homework_day_plans ORDER BY date DESC").all() as { date: string }[]).map((r) => r.date);
     const pending = !!this.db.prepare("SELECT id FROM jobs WHERE date=? AND status IN ('queued','running') AND (kind='recognize' OR revision=(SELECT revision FROM days WHERE date=jobs.date)) LIMIT 1").get(date);
     let report = day?.report ? reviewReportConclusion(DailyReportSchema.parse(JSON.parse(day.report)), this.reviewPolicy) : null;
     if (report) {

@@ -25,8 +25,8 @@ export class AdminHTTP {
       const store = this.learning?.store;
       const days = store ? (store.db.prepare("SELECT date,status,note,report FROM days ORDER BY date DESC LIMIT 60").all() as { date: string; status: string; note: string; report: string | null }[]).map(d => {
         const report = d.report ? JSON.parse(d.report) : null;
-        const uploads = store.db.prepare("SELECT COUNT(*) AS n FROM uploads WHERE date=?").get(d.date) as { n: number };
-        const files = store.db.prepare("SELECT COUNT(*) AS n FROM files f JOIN uploads u ON u.id=f.upload_id WHERE u.date=? AND f.stored=1").get(d.date) as { n: number };
+        const uploads = store.db.prepare("SELECT COUNT(*) AS n FROM submitted_uploads WHERE date=?").get(d.date) as { n: number };
+        const files = store.db.prepare("SELECT COUNT(*) AS n FROM submitted_files f JOIN uploads u ON u.id=f.upload_id WHERE u.date=? AND f.stored=1").get(d.date) as { n: number };
         return { date: d.date, status: d.status, note: d.note, tasks: report?.tasks.length || 0, uploads: uploads.n, originals: files.n, grading: store.grading.summary(d.date) };
       }) : [];
       const jobCounts = store?.db.prepare("SELECT status,COUNT(*) AS count FROM jobs GROUP BY status").all() || [];

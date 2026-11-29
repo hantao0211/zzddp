@@ -1,3 +1,4 @@
+import { withdrawHomeworkPage } from "./withdraw-page";
 import { MistakeSortSchema } from "../../domain/mistake-sort";
 import { noteFailure } from "../diagnostics/events";
 import { GradeReviewSchema } from "../../domain/grade-review";
@@ -150,11 +151,18 @@ export class HomeworkHTTP {
       }
       const write = path.match(/^\/files\/([a-f0-9-]{36})$/);
       if (write && req.method === "PUT") { await this.receive(req, res, write[1]); return; }
+      const withdrawal = path.match(/^\/pages\/([a-f0-9-]{36}-p\d{1,3})\/withdraw$/);
+      if (withdrawal && req.method === "POST") {
+        if (!viewer) throw new HomeworkError(403,"请先登录学习账号。");
+        const {date} = z.object({date:DaySchema}).strict().parse(await input(req));
+        withdrawHomeworkPage(this.store,withdrawal[1],date,viewer.id);
+        json(res,{removed:true}); return;
+      }
       const read = path.match(/^\/(files|pages)\/([a-f0-9-]{36}(?:-p\d{1,3})?)$/);
       if (read && req.method === "GET") {
         const page = read[1] === "pages" ? this.store.page(read[2]) : undefined;
         const file = this.store.file(page ? page.file_id : read[2]);
-        if (!file?.stored || (read[1] === "pages" && !page)) throw new HomeworkError(404, "原件或预览不存在。");
+        if (!file?.stored || (!page && file.partial) || (read[1] === "pages" && !page)) throw new HomeworkError(404, "原件或预览不存在。");
         const variant = url.searchParams.get("size") || "full";
         if (page && !["full", "thumb", "screen"].includes(variant)) throw new HomeworkError(400, "图片尺寸选项无效。");
         const filePath = page && variant !== "full" ? await this.store.previews.get(page.id, variant as "thumb" | "screen") : join(this.store.directory, page ? "pages" : "originals", read[2] + (page ? ".jpg" : ""));

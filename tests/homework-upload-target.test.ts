@@ -1,3 +1,4 @@
+import { withdrawHomeworkPage } from "../src/server/homework/withdraw-page";
 import assert from "node:assert/strict";
 import test from "node:test";
 import { createHash } from "node:crypto";
@@ -135,5 +136,50 @@ test("adding one missed photo rechecks the original automatic match together wit
     assert.equal(after.report!.tasks[0].writtenCompletion?.status,"done");
     assert.equal(homeworkSummary(after)!.rows[0].uploadLabel,undefined);
     assert.equal(after.report!.tasks[1].evidence.length,0);
+  } finally { f.cleanup(); }
+});
+
+test("withdrawing a submitted photo survives reorganization, restart and a fresh upload", async () => {
+  const f = fixture();
+  try {
+    f.memo(); await f.drain();
+    const task = f.store().snapshot(date).report!.tasks[0];
+    const first = f.upload("keep",task.id), second = f.upload("withdraw",task.id);
+    await f.drain();
+    const page = second.files[0].id + "-p1", kept = first.files[0].id + "-p1";
+    const revision = f.store().revision(date);
+    assert.throws(()=>withdrawHomeworkPage(f.store(),page,"2026-11-21","child"),HomeworkError);
+    withdrawHomeworkPage(f.store(),page,date,"child");
+    withdrawHomeworkPage(f.store(),page,date,"child");
+    assert.equal(f.store().revision(date),revision+1);
+    assert.ok(!f.store().page(page));
+    assert.deepEqual(f.store().snapshot(date).report!.tasks[0].evidence.map(e=>e.fileId),[kept]);
+    f.restart(); await f.drain();
+    const snap = f.store().snapshot(date);
+    assert.ok(!snap.uploads.some(u=>u.id===second.id));
+    assert.deepEqual(snap.report!.tasks[0].evidence.map(e=>e.fileId),[kept]);
+    const again = f.upload("withdraw",task.id);
+    assert.notEqual(again.id,second.id);
+    await f.drain();
+    assert.ok(f.store().snapshot(date).report!.tasks[0].evidence.some(e=>e.fileId===again.files[0].id+"-p1"));
+  } finally { f.cleanup(); }
+});
+
+test("removing one PDF page during recognition preserves its siblings and rejects stale page evidence", () => {
+  const f = fixture();
+  try {
+    const store = f.store(), upload = f.upload("multiple"), fileId = upload.files[0].id;
+    const job = store.claim()!;
+    const pages = [1,2,3].map(number=>({number,id:fileId+"-p"+number,file_id:fileId}));
+    store.setPages(fileId,pages);
+    withdrawHomeworkPage(store,pages[1].id,date,"parent");
+    store.recognized(job,{pages:pages.map(p=>({fileId:p.id,subject:"数学",readable:true,book:null,printedPage:null,content:"模拟照片",uncertainties:[]}))},["数学"],false,1,"");
+    assert.deepEqual(store.view(upload.id).files[0].pages.map(p=>p.number),[1,3]);
+    assert.equal(store.view(upload.id).files[0].partial,true);
+    assert.deepEqual(JSON.parse(store.upload(upload.id)!.result!).pages.map((p:{fileId:string})=>p.fileId),[pages[0].id,pages[2].id]);
+    const memo = f.memo();
+    const mf = memo.files[0].id;
+    store.setPages(mf,[{id:mf+"-p1",number:1,file_id:mf}]);
+    assert.throws(()=>withdrawHomeworkPage(store,mf+"-p1",date,"parent"),HomeworkError);
   } finally { f.cleanup(); }
 });

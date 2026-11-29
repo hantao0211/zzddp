@@ -22,7 +22,12 @@ try {
   const send=body=>route.fulfill({contentType:'application/json',body:JSON.stringify(body)});
   if(path.endsWith('/status'))return send({authenticated:true,available:true,accounts:true,viewer});
   if(path.endsWith('/reading/state'))return send(null);
+  if(path.endsWith('/practice/exams'))return send({items:[],total:0});
   if(path.endsWith('/memories'))return send({items:[]});
+  if(path.endsWith('/work-b-page/withdraw') && request.method()==='POST'){
+   assert.deepEqual(request.postDataJSON(),{date});task.evidence=task.evidence.filter(e=>e.fileId!=='work-b-page');
+   uploads.splice(uploads.findIndex(u=>u.id==='work-b'),1);return send({removed:true});
+  }
   if(path.includes('/learning/pages/')){photoRequests.push(path+url.search);if(failThumb&&url.searchParams.get('size')==='thumb'){failThumb=false;return route.fulfill({status:503,contentType:'application/json',body:'{}'});}return route.fulfill({contentType:'image/png',body:png});}
   if(path.endsWith('/learning/state'))return send({date:url.searchParams.get('date')||date,status:'processed',note:'',pending:false,dates:[date],quota:{calls:0,limit:100},uploads,report:{date,memoId:'memo',updatedAt:'',tasks:[task],uncertainties:[],unassigned:[],unclassified:[],familyNotes:[]}});
   throw Error('Unexpected mock API '+path);
@@ -92,6 +97,13 @@ try {
   assert.ok(await status().evaluate(d=>d.scrollWidth<=d.clientWidth));
   await status().getByRole('heading',{name:'语文 · 2号本订正签字',exact:true}).scrollIntoViewIfNeeded();await page.screenshot({path:output+`/task-evidence-${width}.png`});
  }
+ const remove=status().getByRole('button',{name:'删除照片2',exact:true});
+ await remove.click();await status().getByRole('button',{name:'取消',exact:true}).click();
+ assert.deepEqual(writes,[]);
+ await remove.click();await status().getByRole('button',{name:'确认删除',exact:true}).click();
+ await status().getByRole('heading',{name:/已对应照片.*1张/}).waitFor();
+ assert.equal(await status().getByRole('button',{name:'删除照片2',exact:true}).count(),0);
+ assert.deepEqual(writes,['/assistant-api/learning/pages/work-b-page/withdraw']);
  await status().getByRole('button',{name:'关闭',exact:true}).click();
  // If no concrete cause was recorded, the UI says so and does not invent a missing page.
  task.evidence=[];task.missing=[];task.coverage='uncertain';await page.evaluate(()=>window.dispatchEvent(new Event('focus')));await page.getByText('待匹配',{exact:true}).waitFor();await open();await status().getByText(/没有说明具体缺哪一页/).waitFor();assert.equal(await status().getByRole('img').count(),0);
@@ -100,6 +112,6 @@ try {
  await page.getByRole('button',{name:'返回首页',exact:true}).click();await open();
  // Date changes and repeat opens cannot leave the old task evidence on screen.
  await status().getByRole('button',{name:'关闭',exact:true}).click();for(let i=0;i<3;i++){await open();await status().waitFor();await status().getByRole('button',{name:'关闭',exact:true}).click();}
- assert.deepEqual(writes,[]);assert.deepEqual(errors,[]);
+ assert.deepEqual(writes,["/assistant-api/learning/pages/work-b-page/withdraw"]);assert.deepEqual(errors,[]);
  console.log('TASK_EVIDENCE_UI_OK=true same-page-photo,zoom,pinned-close,nested-dialog,escape,retry,focus-restore,exact-cause,matched-thumbnails,private-original-and-download,memo-evidence,no-unrelated-photos,live-dialog-updates,no-invented-missing-page,all-uploads-fallback,repeat-open,320-390-768-1280,no-writes');
 }finally{await browser.close();}

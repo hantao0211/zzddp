@@ -23,7 +23,7 @@ export class HomeworkConversation {
   constructor(readonly store: HomeworkStore, private pipeline?: Pick<ImagePipeline, "images">) {}
   private memo(date: string) { return this.store.uploads(date).filter((u) => u.kind === "memo").at(-1); }
   context(date?: string, owner?: string, withRequirements = false): HomeworkChatContext {
-    const availableDates = (this.store.db.prepare("SELECT DISTINCT date FROM uploads WHERE status!='uploading' ORDER BY date DESC").all() as { date: string }[]).map((r) => r.date);
+    const availableDates = (this.store.db.prepare("SELECT DISTINCT date FROM submitted_uploads WHERE status!='uploading' ORDER BY date DESC").all() as { date: string }[]).map((r) => r.date);
     const selected = date || availableDates[0] || shanghaiDay(this.store.now());
     const state = this.store.snapshot(selected), memo = this.memo(selected);
     const data = memo?.result ? effectiveMemo(this.store, memo) : undefined;

@@ -114,7 +114,7 @@ export class HomeworkScopes {
   forMistakes(rows: MistakeOrigin[]) {
     const days = new Map<string, Map<string, { subject: string; source: HomeworkScopeSource }[]>>();
     const uploadCache = new Map<string, { target?: ReturnType<HomeworkScopes["uploadTaskSource"]>; upload?: HomeworkScopeSource }>();
-    const pageOwner = this.store.db.prepare("SELECT u.* FROM pages p JOIN files f ON f.id=p.file_id JOIN uploads u ON u.id=f.upload_id WHERE p.id=? AND u.kind='homework'");
+    const pageOwner = this.store.db.prepare("SELECT u.* FROM submitted_pages p JOIN files f ON f.id=p.file_id JOIN uploads u ON u.id=f.upload_id WHERE p.id=? AND u.kind='homework'");
     const result = new Map<string, { task?: HomeworkScopeSource; upload?: HomeworkScopeSource }>();
     for (const row of rows) {
       if (!days.has(row.first_date)) {

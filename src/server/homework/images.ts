@@ -58,7 +58,9 @@ export class ServerImages implements ImagePipeline {
         if (statSync(output).size > 2 * 1024 * 1024) throw new HomeworkError(422, "图片内容过大，原件已保存，请分开拍摄页面。");
         pages.push({ id, file_id: file.id, number: i });
       }
-      this.store.setPages(file.id, pages); this.store.previews.prime(pages); return pages;
+      this.store.setPages(file.id, pages);
+      const submitted = this.store.pages(file.id);
+      this.store.previews.prime(submitted); return submitted;
     } finally { rmSync(temporary, { recursive: true, force: true }); }
   }
   images(pages: PageRow[]): AIImage[] { return pages.map((p) => ({ fileId: p.id, mimeType: "image/jpeg", base64: readFileSync(join(this.store.directory, "pages", p.id + ".jpg")).toString("base64") })); }
