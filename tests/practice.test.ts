@@ -22,6 +22,7 @@ import {studentProfile,saveStudentProfile} from "../src/server/reading/student-p
 import {PracticeStore} from "../src/server/practice/store";
 import {PracticeWorker,reconcilePractice} from "../src/server/practice/worker";
 import { formatPracticeQuestionText } from "../src/domain/practice-question-text";
+import { handwritingLayout } from "../src/domain/practice-handwriting";
 import {practiceDocument} from "../src/server/practice/document";
 import type {PracticePaper,PracticeGrade} from "../src/domain/practice";
 import type {StructuredAI} from "../src/server/ai/provider";
@@ -569,4 +570,15 @@ test("knowledge filters group historical points and retain the original study cu
     assert.equal(page("待分类").total,1);
     assert.deepEqual(page("短语与搭配").items.flatMap(item=>item.question.knowledgePoints).sort(),["listen to","write down"]);
   } finally { f.close(); }
+});
+
+test("handwriting space accounts for subject, authored blank length and response type", () => {
+ for (const subject of ["语文","英语"]) {
+  const [group] = handwritingLayout("请填空：____。", subject);
+  assert.equal(group.segments.find(s => s.width)?.width, 38);
+ }
+ assert.equal(handwritingLayout("____________________", "英语")[0].segments[1].width, 60);
+ assert.equal(handwritingLayout("写一段话介绍你的朋友。", "语文")[0].space, 70);
+ assert.equal(handwritingLayout("判断下列说法。", "数学")[0].space, 20);
+ assert.ok(handwritingLayout("计算 (35+48)×12。", "数学")[0].segments.every(s => !s.width));
 });

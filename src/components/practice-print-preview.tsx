@@ -1,4 +1,6 @@
 "use client";
+import { HandwritingQuestion } from "./practice-handwriting";
+import { handwritingCSS } from "@/domain/practice-handwriting";
 import { BackLabel } from "./back-label";
 import { useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
@@ -21,11 +23,11 @@ function PracticePrintSheet({ paper, profileLabel, date, answers }: SheetProps &
       <p>{date} · 预计{minutes}分钟{!answers && " · 姓名：____________　实际用时：________"}</p>
     </div>
     {paper.questions.map((question, index) => <article key={question.id}>
-      <h3>{index + 1}. {formatPracticeQuestionText(question.question)}</h3>
+      <h3>{answers ? `${index + 1}. ${formatPracticeQuestionText(question.question)}` : <HandwritingQuestion text={`${index + 1}. ${question.question}`} subject={paper.subject} />}</h3>
       {answers ? <div className="practice-document-answer">
         <p><strong>参考答案</strong>{answers.questions[index].answer}</p>
         <p><strong>解题思路</strong>{answers.questions[index].explanation}</p>
-      </div> : <div className="practice-document-space" aria-hidden="true" />}
+      </div> : null}
     </article>)}
     {!answers && <p className="practice-document-footer">做完后回到这份小练习上传答卷。</p>}
   </section>;
@@ -63,6 +65,7 @@ export function PracticePrintPreview({ close, answerItemId, ...sheet }: SheetPro
   }
 
   return createPortal(<div className="practice-print-host">
+    <style>{handwritingCSS}</style>
     <dialog ref={dialog} className="reading-dialog practice-print-dialog" aria-label={answerItemId ? "参考答案预览" : "题单预览"} onCancel={event => {
       event.preventDefault();
       event.stopPropagation();

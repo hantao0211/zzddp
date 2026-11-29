@@ -5,6 +5,7 @@ import {accountRequest} from "./account-login";
 import {StepAmount} from "./growth-tokens";
 import {XiaobuMascot} from "./xiaobu-mascot";
 import { PhotoPreviewButton } from "./photo-preview";
+import { prepareHandwritingDownload } from "./practice-handwriting";
 import { PracticePrintPreview } from "./practice-print-preview";
 import {TutorialButton} from "./study-tutorial";
 import {preparePracticePhoto} from "./practice-photos";
@@ -55,7 +56,7 @@ function PracticeDetail({item:p,parent,close,refresh}:{item:PracticeView;parent:
     const result = await response.json();
     throw Error(result.error || "题单暂时无法打开。");
    }
-   const blob = new Blob([await response.text()], { type: "text/html;charset=utf-8" });
+   const blob = new Blob([prepareHandwritingDownload(await response.text(), p.subject)], { type: "text/html;charset=utf-8" });
    const url = URL.createObjectURL(blob);
    const link = window.document.createElement("a");
    link.href = url;

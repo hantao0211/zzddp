@@ -26,7 +26,7 @@ try{
  const secondQuestion = "模拟题2：2+0等于几？\n（1） 写答案\n（2） 写过程\n作答区：\n（1） ____\n（2） ____";
  assert.equal(await previewItems.nth(0).textContent(), firstQuestion);
  assert.equal(await previewItems.nth(1).textContent(), secondQuestion);
- assert.ok(html.includes(firstQuestion), "Downloaded sheet keeps answer and option lines");
+ assert.equal(await page.evaluate(html => new DOMParser().parseFromString(html, "text/html").querySelector("article h2").textContent, html), "1. " + firstQuestion, "Downloaded sheet keeps answer and option lines");
  for (const width of [320, 390, 768, 1280]) {
   await page.setViewportSize({width, height: 844});
   await noOverflow(page);
