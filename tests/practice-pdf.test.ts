@@ -48,7 +48,11 @@ test("authenticated worksheet PDF and parent key use A4, Chinese text, and revie
       assert.ok(!text.includes("ORIGINAL-0"));
       const info=execFileSync("pdfinfo",["-"],{input,encoding:"utf8"});
       assert.match(info,/Page size:.*A4/);
-      if(!answers)assert.ok(Number(info.match(/Pages:\s+(\d+)/)?.[1])>=2);
+      if (!answers) {
+        assert.ok(Number(info.match(/Pages:\s+(\d+)/)?.[1]) >= 2);
+        const firstPage = execFileSync("pdftotext", ["-f","1","-l","1","-","-"], {input,encoding:"utf8"}).replace(/\s/g,"");
+        assert.ok(firstPage.includes("在横线上填数"), "first question shares the title page");
+      }
     }
   } finally { server.closeAllConnections();server.close();homework.close();reading.close();rmSync(dir,{recursive:true,force:true}); }
 });

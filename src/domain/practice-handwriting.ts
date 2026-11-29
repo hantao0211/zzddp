@@ -32,5 +32,9 @@ export function handwritingLayout(question: string, subject: string) {
 export const handwritingCSS = `
 .xb-writing-group { display:block; break-inside:avoid; padding-bottom:var(--work-space); }
 .xb-writing-group + .xb-writing-group { margin-top:2mm; }
+@media print {
+  article.xb-worksheet-question, .xb-worksheet-question > :first-child { break-inside:auto; break-after:auto; }
+  .xb-worksheet-question .xb-writing-group:first-child:not(:only-child) { break-after:avoid; }
+}
 .xb-writing-blank { display:inline-block; box-sizing:border-box; max-width:95%; height:9mm; margin:0 .5mm; overflow:hidden; vertical-align:baseline; border-bottom:1px solid currentColor; font-size:0; }
 `;

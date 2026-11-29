@@ -22,7 +22,7 @@ function PracticePrintSheet({ paper, profileLabel, date, answers }: SheetProps &
       <h2>{paper.title}{answers && " · 参考答案"}</h2>
       <p>{date} · 预计{minutes}分钟{!answers && " · 姓名：____________　实际用时：________"}</p>
     </div>
-    {paper.questions.map((question, index) => <article key={question.id}>
+    {paper.questions.map((question, index) => <article key={question.id} className={answers ? undefined : "xb-worksheet-question"}>
       <h3>{answers ? `${index + 1}. ${formatPracticeQuestionText(question.question)}` : <HandwritingQuestion text={`${index + 1}. ${question.question}`} subject={paper.subject} />}</h3>
       {answers ? <div className="practice-document-answer">
         <p><strong>参考答案</strong>{answers.questions[index].answer}</p>

@@ -1,5 +1,6 @@
 // Use an isolated static export; all account and practice responses are synthetic.
 import assert from "node:assert/strict";
+import { execFileSync } from "node:child_process";
 import { pathToFileURL } from "node:url";
 const { chromium, webkit } = await import(pathToFileURL(process.env.SMOKE_PLAYWRIGHT_PACKAGE).href);
 const base = new URL(process.env.SMOKE_BASE_URL);
@@ -55,6 +56,8 @@ for (const engine of [chromium, webkit]) {
   await check(print);
   if(engine===chromium){
     const pdf=await page.pdf({preferCSSPageSize:true});
+    const text = execFileSync("pdftotext", ["-f","1","-l","1","-","-"], {input:pdf,encoding:"utf8"}).replace(/\s/g,"");
+    assert.ok(text.includes("56×"), "first printed page contains the first exercise");
     assert.match(pdf.toString("latin1"),/\/MediaBox\s*\[0 0 59[456][.\d]* 84[12][.\d]*\]/);
     assert.ok((pdf.toString("latin1").match(/\/Type \/Page\b/g)||[]).length>=2);
   }
