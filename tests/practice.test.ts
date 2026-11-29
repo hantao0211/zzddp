@@ -1,6 +1,7 @@
 import { inkDetailSheet } from "../src/server/practice/exam-ink-detail";
 import { inflateSync } from "node:zlib";
 import { questionFromParts, assembleReadings, cropGeometry } from "../src/server/practice/exam-local-reading";
+import { examDateLabel } from "../src/domain/exam-date";
 import { checkRereadEvidence } from "../src/domain/assessment";
 import assert from "node:assert/strict";
 import test from "node:test";
@@ -186,6 +187,27 @@ test("system help retains structured existing workflows and accurately describes
 test("parent downgrading a wrong result to uncertain removes it from the verified practice mistake pool",async()=>{const f=setup();try{f.seed();const ai=fakeAI("wrong"),worker=new PracticeWorker(f.store,()=>ai.ai),p=f.store.create("数学",child);await worker.tick();f.store.submit(p.id,{photos:[{name:"答卷",image:jpeg()}]},child);await worker.tick();assert.equal(f.store.candidates().filter(c=>c.origin==="practice").length,1);f.store.reviewAnswer(p.id,"q1",{verdict:"uncertain",studentAnswer:"",expectedAnswer:"1",reason:"原字迹不足以判错"},parent);assert.equal(f.store.candidates().filter(c=>c.origin==="practice").length,0);assert.equal(f.store.view(p.id).result!.answers[0].verdict,"uncertain");assert.equal(f.reading.balance(),2);}finally{f.close();}});
 test("source reclassification during AI generation prevents publishing an extracurricular question set",async()=>{const f=setup();try{const id=f.seed(),provider=fakeAI(),p=f.store.create("数学",child);const ai:StructuredAI={async run(task,schema,metadata,images){const result=await provider.ai.run(task,schema,metadata,images);if(task==="verify_practice")f.store.classify(id,"extracurricular",parent);return result;}};await new PracticeWorker(f.store,()=>ai).tick();assert.equal(f.store.view(p.id).status,"failed");assert.equal(f.store.view(p.id).paper,null);assert.match(f.store.view(p.id).note,/归属/);assert.throws(()=>f.store.retry(p.id,parent),/课内错题/);}finally{f.close();}});
 test("parent confirmation requires actual answers and removes stale AI pending notes",async()=>{const f=setup();try{f.seed();const ai=fakeAI("uncertain"),worker=new PracticeWorker(f.store,()=>ai.ai),p=f.store.create("数学",child);await worker.tick();f.store.submit(p.id,{photos:[{name:"答卷",image:jpeg()}]},child);await worker.tick();assert.throws(()=>f.store.reviewAnswer(p.id,"q1",{verdict:"correct",studentAnswer:"",expectedAnswer:"1",reason:"核对"},parent),/实际作答/);f.store.reviewAnswer(p.id,"q1",{verdict:"correct",studentAnswer:"1",expectedAnswer:"1",reason:"核对完成"},parent);assert.equal(f.store.view(p.id).note,"家长已核对更正本次结果。");assert.equal(f.reading.balance(),2);}finally{f.close();}});
+
+test("undated papers show their original upload time until an exam date is supplied",()=>{
+  const f=setup();
+  try {
+    const exams=f.store.exams;
+    const manifest={pages:[{sha:"a".repeat(64),bytes:100}]};
+    const {exam}=exams.reserve(manifest);
+    const uploadedAt="2026-09-14T16:05:00.000Z";
+    f.store.db.prepare("UPDATE exams SET created_at=? WHERE id=?").run(uploadedAt,exam.id);
+    assert.equal(exams.reserve(manifest).uploadedAt,uploadedAt);
+    const row=exams.list(0,1).items[0];
+    assert.equal(row.date,null);
+    assert.equal(examDateLabel(row.date,row.uploadedAt),"上传于 2026-09-15 00:05");
+    const {id,pages,done,status,...meta}=exam;
+    exams.editMeta(id,{previous:meta,meta:{...meta,date:"2026-09-01",kind:"期中考试"}},parent.id);
+    const detail=exams.detail(id);
+    assert.equal(detail.uploadedAt,uploadedAt);
+    assert.equal(examDateLabel(detail.exam.date,detail.uploadedAt),"2026-09-01");
+    assert.equal(f.store.milestones.snapshot().exams[0].uploadedAt,uploadedAt);
+  }finally{f.close();}
+});
 
 test("marked exams retain independent pages, scoped mistakes, teacher evidence and dated statistics",()=>{
   const f=setup();

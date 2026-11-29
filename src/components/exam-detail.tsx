@@ -1,6 +1,7 @@
 "use client";
 import { useEffect, useRef, useState, type FormEvent } from "react";
 import { BookOpen, Check, ChevronRight, Clock3, FileImage, MessageCircle, Pencil, Plus, RotateCw, ScanLine } from "lucide-react";
+import { examDateLabel } from "@/domain/exam-date";
 import { examKinds, examReadingChecks, type ExamDetail, type ExamMeta, type ExamQuestion, type Observation } from "@/domain/assessment";
 import { homeworkPost, homeworkRequest } from "@/services/homework-gateway";
 import { examQuestionHeading } from "@/domain/exam-question-heading";
@@ -65,7 +66,7 @@ export function ExamWorkspace({detail,canManage,busy,act,notify,openMistakes,put
   const counts={all:questions.length,uncertain:questions.filter(q=>q.verdict==="uncertain").length,wrong:questions.filter(q=>q.verdict==="wrong").length};
   return <div className="exam-workspace">
     <div className={"exam-overview"+(exam.done<exam.pages?" is-partial":"")}><div><strong>{counts.wrong?"已收录 "+counts.wrong+" 道错题":exam.done===exam.pages?"已整理 "+counts.all+" 道题":"已整理 "+exam.done+" / "+exam.pages+" 页"}</strong>
-      <small>{[exam.subject,exam.grade&&exam.grade+"年级",exam.date].filter(Boolean).join(" · ")||"共 "+exam.pages+" 页"}</small></div>
+      <small>{[exam.subject,exam.grade&&exam.grade+"年级",examDateLabel(exam.date,detail.uploadedAt)].filter(Boolean).join(" · ")||"共 "+exam.pages+" 页"}</small></div>
       {counts.wrong>0&&<button className="text-button" onClick={openMistakes}><BookOpen size={15}/>错题本</button>}</div>
     <details className="exam-meta-panel"><summary>试卷资料</summary>
       {meta?<form className="exam-form" onSubmit={e=>{e.preventDefault();const value=readMeta(new FormData(e.currentTarget));act(async()=>{

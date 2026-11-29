@@ -10,11 +10,11 @@ export class ExamMilestones {
     store.reading.db.exec(`CREATE TABLE IF NOT EXISTS exam_goals(id TEXT PRIMARY KEY,spec TEXT NOT NULL,created TEXT NOT NULL,status TEXT NOT NULL DEFAULT 'active',earnedExam TEXT,actual REAL);`);
   }
   snapshot():MilestoneData{
-    const rows=this.store.db.prepare(`SELECT e.id,e.metadata,c.revision,c.data,
+    const rows=this.store.db.prepare(`SELECT e.id,e.metadata,e.created_at AS uploadedAt,c.revision,c.data,
         (SELECT count(*) FROM exam_questions q JOIN exam_pages p ON p.id=q.page_id WHERE p.exam_id=e.id AND q.verdict='wrong') AS wrong
       FROM exams e LEFT JOIN exam_context c ON c.exam_id=e.id WHERE json_extract(e.metadata,'$.kind') IN (?,?,?,?)
       ORDER BY json_extract(e.metadata,'$.date') DESC,e.created_at DESC,e.id`).all(...milestoneKinds);
-    const exams=rows.map(r=>({...JSON.parse(String(r.metadata)),id:r.id,revision:r.revision??0,context:r.data?JSON.parse(String(r.data)):emptyContext,wrong:r.wrong})) as ExamNode[];
+    const exams=rows.map(r=>({...JSON.parse(String(r.metadata)),id:r.id,uploadedAt:r.uploadedAt,revision:r.revision??0,context:r.data?JSON.parse(String(r.data)):emptyContext,wrong:r.wrong})) as ExamNode[];
     const goals=this.store.reading.db.prepare("SELECT * FROM exam_goals ORDER BY rowid DESC").all().map(({spec,...r})=>({...JSON.parse(String(spec)),...r})) as MilestoneGoal[];
     return {exams,goals};
   }

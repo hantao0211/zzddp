@@ -30,7 +30,7 @@ export const goalSchema=z.object({
   celebration:z.string().trim().max(120),
 }).strict().refine(g=>g.metric==="percent"?g.target<=100:Number.isInteger(g.target));
 export type GoalSpec=z.infer<typeof goalSchema>;
-export type ExamNode=ExamMeta & {id:string;kind:MilestoneKind;revision:number;context:ExamContext;wrong:number};
+export type ExamNode=ExamMeta & {uploadedAt:string;id:string;kind:MilestoneKind;revision:number;context:ExamContext;wrong:number};
 export type MilestoneGoal=GoalSpec & {id:string;created:string;status:"active"|"earned"|"cancelled";earnedExam:string|null;actual:number|null};
 export type MilestoneData={exams:ExamNode[];goals:MilestoneGoal[]};
 export function percent(e:Pick<ExamMeta,"score"|"maximum">){

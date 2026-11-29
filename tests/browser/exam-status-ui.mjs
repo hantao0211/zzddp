@@ -9,7 +9,7 @@ const viewer={id:"11111111-1111-4111-8111-111111111111",name:"模拟孩子",role
 const states=["整理中","已整理","待补传","识读未完成","等待识读"];
 const labels=["正在识读","已整理","待补传","识读已停止","等待识读"];
 const icons=["file-text","circle-check","upload","circle-alert","clock-3"];
-const exams=states.map((status,i)=>({id:String(i),date,subject:"数学",title:i?"模拟试卷"+i:"第一单元 运算关系与运算律",status,pages:i===3?2:1,done:i===1||i===3?1:0,firstFailedPage:i===3?1:null}));
+const exams=states.map((status,i)=>({id:String(i),date:i===0||i===3?null:date,uploadedAt:"2026-11-19T16:05:00Z",subject:"数学",title:i?"模拟试卷"+i:"第一单元 运算关系与运算律",status,pages:i===3?2:1,done:i===1||i===3?1:0,firstFailedPage:i===3?1:null}));
 const engine=process.env.SMOKE_BROWSER==="webkit"?webkit:chromium;
 const browser=await engine.launch({headless:true,args:engine===chromium?["--no-sandbox"]:[]});
 try{
@@ -36,7 +36,7 @@ try{
       return send({items:url.searchParams.has("latest")?archiveItems.slice(0,1):archiveItems.slice(offset,offset+10),total:archiveItems.length,stage:null});
     }
     if(url.pathname.endsWith("/practice/exams/extra-5"))return send({exam:archiveItems.at(-1),pages:[],questions:[]});
-    if(url.pathname.endsWith("/practice/exams/3"))return send({exam:exams[3],pages,questions});
+    if(url.pathname.endsWith("/practice/exams/3"))return send({exam:exams[3],uploadedAt:exams[3].uploadedAt,pages,questions});
     if(url.pathname.endsWith("/exam-pages/first-page/retry") && route.request().method()==="POST"){
       retries++;pages[0].status="queued";pages[0].note="";return send({saved:true});
     }
@@ -47,10 +47,14 @@ try{
   await page.goto(base+"/?studyDate="+date);
   const latest=page.locator(".exam-shelf > .exam-line");
   await latest.getByText("正在识读").waitFor();
+  assert.match(await latest.innerText(),/上传于 2026-11-20 00:05/);
   const initial=await latest.evaluate(el=>getComputedStyle(el).backgroundColor);
   await page.getByRole("button",{name:/全部试卷/}).click();
   const list=page.getByRole("dialog").locator(".exam-line");
   await list.nth(3).waitFor();
+  assert.match(await list.nth(3).innerText(),/上传于 2026-11-20 00:05/);
+  assert.match(await list.nth(1).innerText(),/2026-11-20 · 数学/);
+  assert.doesNotMatch(await list.nth(1).innerText(),/上传于/);
   const archive=page.getByRole("dialog",{name:"试卷档案"});
   const home=archive.getByRole("button",{name:"返回首页",exact:true});
   assert.equal(await home.locator("svg.lucide-arrow-left").count(),1);

@@ -1,4 +1,5 @@
 "use client";
+import { examDateLabel } from "@/domain/exam-date";
 import { NumberInput } from "./number-input";
 import { useState, type FormEvent } from "react";
 import { Award, BookOpen, Flag, Pencil, Plus, X } from "lucide-react";
@@ -76,7 +77,7 @@ export function ExamMilestonePanel({data,act,busy,canManage,openExam,initialSubj
     <select aria-label="里程碑科目" value={subject} onChange={e=>{setSubject(e.target.value);setEditing("");setAdding(false);}}>{choices.map(s=><option key={s}>{s}</option>)}</select></div>
     {tab==="scores"?<>
       {exams.length>0?<ScoreChart exams={exams}/>:<p>暂无{subject}重要考试。在试卷资料中选定期中、期末、模拟或其他重要考试，即可加入这里。</p>}
-      {exams.map(exam=><article className="exam-sheet mile-entry" key={exam.id}><small>{[exam.date??"日期待补",exam.grade&&exam.grade+"年级",exam.semester&&(exam.semester===1?"上学期":"下学期"),exam.kind].filter(Boolean).join(" · ")}</small>
+      {exams.map(exam=><article className="exam-sheet mile-entry" key={exam.id}><small>{[examDateLabel(exam.date,exam.uploadedAt)||"日期待补",exam.grade&&exam.grade+"年级",exam.semester&&(exam.semester===1?"上学期":"下学期"),exam.kind].filter(Boolean).join(" · ")}</small>
         <h3>{exam.title||exam.kind}</h3><div className="exam-tools"><strong>{exam.score===null?"成绩待补":exam.score+" 分"}{exam.maximum!==null&&" / 满分 "+exam.maximum}{percent(exam)!==null&&" · "+fmt(percent(exam)!)+"%"}</strong><button className="text-button" onClick={()=>openExam(exam.id)}><BookOpen size={15}/>试卷 · {exam.wrong} 道错题</button></div>
         {editing===exam.id?<ContextEditor exam={exam} busy={busy} act={act} close={()=>setEditing("")}/>:<><GroupFigures value={exam.context.classroom} label="班级"/><GroupFigures value={exam.context.year} label="年级"/>{canManage&&<button className="text-button" onClick={()=>setEditing(exam.id)}><Pencil size={15}/>{exam.revision?"修改":"补充"}班级与年级数据</button>}</>}
       </article>)}</>:<>

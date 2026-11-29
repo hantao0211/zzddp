@@ -53,20 +53,20 @@ export class Assessments {
   }
   list(offset:number,limit:number) {
     const db=this.store.db;
-    const rows=db.prepare(`SELECT e.id,e.metadata,count(*) pages,sum(p.status='done') done,
+    const rows=db.prepare(`SELECT e.id,e.metadata,e.created_at AS uploadedAt,count(*) pages,sum(p.status='done') done,
       group_concat(p.status) states, min(CASE WHEN p.status='failed' THEN p.number END) firstFailedPage FROM (SELECT * FROM exams ORDER BY date DESC,created_at DESC,id LIMIT ? OFFSET ?) e JOIN exam_pages p ON p.exam_id=e.id
-      GROUP BY e.id ORDER BY e.date DESC,e.created_at DESC,e.id`).all(limit,offset) as {id:string;metadata:string;pages:number;done:number;states:string;firstFailedPage:number|null}[];
+      GROUP BY e.id ORDER BY e.date DESC,e.created_at DESC,e.id`).all(limit,offset) as {id:string;metadata:string;uploadedAt:string;pages:number;done:number;states:string;firstFailedPage:number|null}[];
     return {items:rows.map(({metadata,states,...row})=>({...JSON.parse(metadata) as ExamMeta,...row,status:examStatus(states.split(","))})),total:Number(db.prepare("SELECT COUNT(*) n FROM exams").get()!.n)};
   }
   detail(id:string):ExamDetail {
-    const row=this.store.db.prepare("SELECT metadata FROM exams WHERE id=?").get(id);
+    const row=this.store.db.prepare("SELECT metadata,created_at FROM exams WHERE id=?").get(id);
     if(!row)throw new HomeworkError(404,"找不到这份试卷。");
     const pages=this.store.db.prepare("SELECT id,number,status,note,coverage FROM exam_pages WHERE exam_id=? ORDER BY number").all(id) as ExamPage[];
     const done=pages.filter(p=>p.status==="done").length;
     const exam:ExamRecord={...JSON.parse(String(row.metadata)),id,pages:pages.length,done,status:examStatus(pages.map(p=>p.status))};
     const questions=this.store.db.prepare("SELECT q.id,q.page_id,q.revision,q.payload,f.id feedback_id,f.revision feedback_revision,f.note,f.status,f.result,f.learned_subject FROM exam_questions q JOIN exam_pages p ON q.page_id=p.id LEFT JOIN exam_explanations f ON f.rowid=(SELECT max(rowid) FROM exam_explanations WHERE question_id=q.id) WHERE p.exam_id=? ORDER BY p.number,q.rowid").all(id);
     const savedChecks=this.store.db.prepare("SELECT f.id,q.page_id pageId,f.learned_subject subject,json_extract(f.result,'$.check') AS method FROM exam_explanations f JOIN exam_questions q ON q.id=f.question_id JOIN exam_pages p ON p.id=q.page_id WHERE p.exam_id=? AND f.learned_subject IS NOT NULL ORDER BY f.rowid").all(id).map(row=>({id:String(row.id),pageId:String(row.pageId),subject:String(row.subject),check:row.method as keyof typeof examReadingChecks}));
-    return {exam,pages,savedChecks,questions:questions.map(q=>({...JSON.parse(String(q.payload)),id:q.id,pageId:q.page_id,revision:q.revision,feedback:q.feedback_id?{
+    return {exam,uploadedAt:String(row.created_at),pages,savedChecks,questions:questions.map(q=>({...JSON.parse(String(q.payload)),id:q.id,pageId:q.page_id,revision:q.revision,feedback:q.feedback_id?{
       id:q.feedback_id,revision:q.feedback_revision,note:q.note,status:q.status,result:q.result?checkRereadEvidence(JSON.parse(String(q.result)),JSON.parse(String(q.payload)).question):null,learned:!!q.learned_subject
     }:undefined}))};
   }
