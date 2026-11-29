@@ -115,7 +115,7 @@ export class PracticeHTTP{
  if(exam&&req.method==="GET"){send(res,this.store.exams.detail(exam[1]));return;}
  const examPage=path.match(/^\/exam-pages\/([a-f0-9-]{36})\/(photo|retry|review|explain|learn)$/);
  if(examPage&&examPage[2]==="photo"&&req.method==="GET"){
-   const photo=this.store.exams.photo(examPage[1]);res.writeHead(200,{"Content-Type":photo.mime,"Cache-Control":"private, no-store","X-Content-Type-Options":"nosniff"});res.end(photo.bytes);return;
+   const photo=url.searchParams.get("size")==="screen"?await this.store.exams.screenPhoto(examPage[1]):this.store.exams.photo(examPage[1]);res.writeHead(200,{"Content-Type":photo.mime,"Content-Length":photo.bytes.length,"Cache-Control":"private, no-store","X-Content-Type-Options":"nosniff"});res.end(photo.bytes);return;
  }
  if(path==="/exams"&&req.method==="POST"){send(res,this.store.exams.reserve(await body(req)));return;}
  if(examPage&&examPage[2]==="photo"&&req.method==="PUT"){send(res,await this.store.exams.receive(examPage[1],req));return;}

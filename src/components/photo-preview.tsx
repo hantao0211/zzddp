@@ -53,31 +53,65 @@ function PhotoPreview({ src, alt, close }: { src: string; alt: string; close: ()
   </dialog>;
 }
 
-export function PhotoPreviewContent({src,alt}:{src:string;alt:string}) {
+type PhotoProps = { src: string; alt: string; fullSrc?: string };
+type LoadState = "loading" | "slow" | "ready" | "error";
+
+function ViewerImage({ src, alt, hidden, loaded }: PhotoProps & {
+  hidden: boolean; loaded: (status: LoadState) => void;
+}) {
+  const image = useRef<HTMLImageElement>(null);
+  useEffect(() => {
+    const element = image.current!;
+    if (element.complete) {
+      loaded(element.naturalWidth ? "ready" : "error");
+      return;
+    }
+    const timer = setTimeout(() => {
+      if (!element.complete) loaded("slow");
+    }, 15000);
+    return () => clearTimeout(timer);
+  }, [src, loaded]);
+  return <img ref={image} src={src} alt={alt} loading="eager"
+    style={hidden ? { visibility:"hidden", position:"absolute" } : undefined}
+    onLoad={() => loaded("ready")} onError={() => loaded("error")} />;
+}
+
+export function PhotoPreviewContent(props: PhotoProps) {
+  return <PhotoStage key={props.src} {...props}/>;
+}
+
+function PhotoStage({src, fullSrc, alt}: PhotoProps) {
   const stage = useRef<HTMLDivElement>(null);
   const [zoomed, setZoomed] = useState(false);
-  const [status, setStatus] = useState<"loading" | "ready" | "error">("loading");
+  const [preview, setPreview] = useState<LoadState>("loading");
+  const [full, setFull] = useState<LoadState>("loading");
   const [attempt, setAttempt] = useState(0);
+  const [fullAttempt, setFullAttempt] = useState(0);
+  const detail = zoomed && fullSrc;
+  const status = detail ? full : preview;
 
   function toggleZoom() {
-    setZoomed(value => !value);
-    stage.current?.scrollTo({ top: 0, left: 0, behavior: "instant" });
+    setZoomed(!zoomed);
+    setFull("loading");
+    stage.current?.scrollTo({ top:0, left:0, behavior:"instant" });
   }
-
+  function retry() {
+    if (detail) { setFull("loading"); setFullAttempt(n => n+1); }
+    else { setPreview("loading"); setAttempt(n => n+1); }
+  }
+  const notice = status === "error" ? "照片暂时无法打开。" : status === "slow" ? "照片加载较慢，可以继续等待或重试。" : detail ? "正在加载高清原图…" : "正在加载照片…";
+  const message = status !== "ready" && <div className="photo-viewer-error">
+    <p role={status === "error" ? "alert" : "status"}>{notice}</p>
+    {(status === "slow" || status === "error") && <button type="button" className="button primary" onClick={retry}>重试</button>}
+  </div>;
   return <>
-    <div ref={stage} className="photo-viewer-stage" data-zoom={zoomed}>
-      {status === "loading" && <p role="status">正在加载照片…</p>}
-      {status === "error" && <div className="photo-viewer-error">
-        <p role="alert">照片暂时无法打开。</p>
-        <button type="button" className="button primary" onClick={() => {
-          setStatus("loading");
-          setAttempt(value => value + 1);
-        }}>重试</button>
-      </div>}
-      <img key={attempt} src={src} alt={alt} decoding="async" hidden={status !== "ready"}
-        onLoad={() => setStatus("ready")} onError={() => setStatus("error")} />
+    <div ref={stage} className="photo-viewer-stage" data-zoom={zoomed && (!detail || full === "ready")}>
+      <ViewerImage key={"preview"+attempt} src={src} alt={alt} loaded={setPreview} hidden={preview !== "ready" || !!detail && full === "ready"}/>
+      {detail && <ViewerImage key={"full"+fullAttempt} src={detail} alt={alt} loaded={setFull} hidden={full !== "ready"}/>}
+      {!detail && message}
     </div>
-    {status === "ready" && <footer>
+    {(preview === "ready" || detail || (fullSrc && (preview === "slow" || preview === "error"))) && <footer>
+      {detail && message}
       <button type="button" className="photo-viewer-zoom" aria-pressed={zoomed} onClick={toggleZoom}>
         {zoomed ? <ZoomOut size={18} aria-hidden="true" /> : <ZoomIn size={18} aria-hidden="true" />}
         {zoomed ? "缩回整页" : "放大看细节"}

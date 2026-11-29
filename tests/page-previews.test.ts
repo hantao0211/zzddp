@@ -50,3 +50,27 @@ test("optimized photo HTTP revalidates only after authentication, supports small
   auth.logout(token);assert.equal((await send(`pages/${id}?size=thumb`,cookie,etag)).status,401);assert.deepEqual(await readFile(join(store.directory,"pages",id+".jpg")),full);assert.deepEqual(await readFile(join(store.directory,"originals",file.id)),original);
  }finally{await new Promise<void>(r=>{server.closeAllConnections();server.close(()=>r());});store.close();await rm(directory,{recursive:true,force:true});}
 });
+
+test("exam previews return JPEG derivatives, preserve original formats on fallback and keep originals intact", async () => {
+ const root = await mkdtemp(join(tmpdir(), "xiaobu-exam-preview-"));
+ const id = "11111111-1111-4111-8111-111111111111";
+ const original = Buffer.from("small synthetic png");
+ try {
+  await writeFile(join(root,id),original);
+  const jpeg = Buffer.alloc(60,42);
+  const previews = new PagePreviews(root, async (_source,screen,thumb) => {
+   await writeFile(screen,jpeg);
+   await writeFile(thumb,jpeg);
+  });
+  const result = await previews.examScreen(id,"image/png");
+  assert.equal(result.mime,"image/jpeg");
+  assert.deepEqual(await readFile(result.path),jpeg);
+  assert.deepEqual(await readFile(join(root,id)),original);
+  await assert.rejects(previews.examScreen("../" + id,"image/png"));
+  await writeFile(join(root,id),Buffer.from("replacement source"));
+  const failed = new PagePreviews(root,async()=>{throw Error("synthetic failure");});
+  assert.deepEqual(await failed.examScreen(id,"image/png"),{path:join(root,id),mime:"image/png"});
+ } finally {
+  await rm(root,{recursive:true,force:true});
+ }
+});

@@ -32,10 +32,11 @@ function PaperFields({meta}:{meta:ExamMeta}){
 
 type QuestionMode = "view"|"explain"|"edit";
 export type ExamSelection = {pageId:string;id?:string;form?:QuestionMode};
-export type ExamPhoto = {src:string;alt:string};
+export type ExamPhoto = {src:string;fullSrc:string;alt:string};
 type OpenPhoto = (photo:ExamPhoto, trigger:HTMLButtonElement)=>void;
 function Original({pageId,number,open}:{pageId:string;number:number;open:OpenPhoto}){
-  return <button className="text-button" onClick={e=>open({src:"/assistant-api/learning"+pagePath(pageId)+"/photo",alt:"试卷第"+number+"页"},e.currentTarget)}><FileImage size={16}/>查看原卷</button>;
+  const fullSrc = "/assistant-api/learning" + pagePath(pageId) + "/photo";
+  return <button className="text-button" onClick={e=>open({src:fullSrc+"?size=screen",fullSrc,alt:"试卷第"+number+"页"},e.currentTarget)}><FileImage size={16}/>查看原卷</button>;
 }
 type WorkspaceProps={
   detail:ExamDetail;canManage:boolean;busy:boolean;act:Act;notify:(text:string)=>void;

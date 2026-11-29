@@ -6,6 +6,8 @@ import type { IncomingMessage } from "node:http";
 import { z } from "zod";
 import { printedBlankCount, checkRereadEvidence, examReadingChecks, examReread, emptyExam, readExamHints, examMeta, examManifest, markedPage, observation, type ExamMeta, type ExamRecord, type ExamPage, type ExamDetail, type Observation } from "../../domain/assessment";
 import { AIServiceError, type AIImage, type StructuredAI } from "../ai/provider";
+import { PagePreviews } from "../homework/page-previews";
+import { readFile } from "node:fs/promises";
 import { detectMime } from "../homework/images";
 import { HomeworkError } from "../homework/store";
 import type { HomeworkExecution } from "../homework/execution";
@@ -25,8 +27,10 @@ function examStatus(states:string[]){
 
 export class Assessments {
   readonly directory:string;
+  private previews: PagePreviews;
   constructor(readonly store:PracticeStore) {
     this.directory=join(store.directory,"assessments"); mkdirSync(this.directory,{recursive:true,mode:0o700});
+    this.previews = new PagePreviews(this.directory);
     store.db.exec(`CREATE TABLE IF NOT EXISTS exams(id TEXT PRIMARY KEY,metadata TEXT NOT NULL,date TEXT NOT NULL,created_at TEXT NOT NULL);
       CREATE TABLE IF NOT EXISTS exam_photo_intakes(exam_id TEXT PRIMARY KEY REFERENCES exams(id), upload_day TEXT NOT NULL, locked TEXT NOT NULL DEFAULT '[]');
       CREATE TABLE IF NOT EXISTS exam_page_hints(page_id TEXT PRIMARY KEY REFERENCES exam_pages(id), hints TEXT NOT NULL);
@@ -122,6 +126,12 @@ export class Assessments {
     const path=join(this.directory,id);writeFileSync(path+".part",bytes,{mode:0o600});renameSync(path+".part",path);
     this.store.db.prepare("UPDATE exam_pages SET mime=?,status='queued' WHERE id=? AND status='awaiting'").run(mime,id);
     return {saved:true};
+  }
+  async screenPhoto(id: string) {
+    const page = this.page(id);
+    if (!page.mime) throw new HomeworkError(404,"该页尚未上传。");
+    const preview = await this.previews.examScreen(id, page.mime);
+    return {mime: preview.mime, bytes: await readFile(preview.path)};
   }
   photo(id:string){const p=this.page(id);if(!p.mime)throw new HomeworkError(404,"该页尚未上传。");return {mime:p.mime,bytes:readFileSync(join(this.directory,id))};}
   retry(id:string){const page=this.page(id);if(page.status!=="failed")throw new HomeworkError(409,"当前页面没有失败任务。");this.store.db.prepare("UPDATE exam_pages SET status='queued',note='' WHERE id=?").run(id);return {saved:true};}
