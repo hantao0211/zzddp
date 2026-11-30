@@ -551,3 +551,24 @@ test("printed vocabulary stays attached to dictation answers and can independent
     assert.equal(queue().find(q=>q.primaryPageId===ref).title,"单词默写");
   } finally {f.close()}
 });
+
+test("word copying accepts a single-word summary of two identical copies without calling the paid reviewer", async () => {
+  const f = fixture(undefined,"语文","词语抄写");
+  const first = {...question(f.page,"correct"), label:"春风（抄两遍）",question:"抄写词语两遍",studentAnswer:"春风，春风",expectedAnswer:"春风，春风",explanation:"两个词字形正确",causeExplanation:""};
+  const check = {...first,studentAnswer:"春风", expectedAnswer:"春风",questionId:"unused"};
+  try {
+    const {agreedWordCopies} = await import("../src/domain/copy-agreement");
+    assert.equal(agreedWordCopies("语文",f.page,first,{...check,studentAnswer:"春凤"}),null);
+    assert.equal(agreedWordCopies("语文",f.page,{...first,studentAnswer:"春风，春凤"},check),null);
+    assert.equal(agreedWordCopies("语文",f.page,first,{...check,explanation:"只写了一遍"}),null);
+    assert.equal(agreedWordCopies("英语",f.page,first,check),null);
+    const grader=new HomeworkGrader(f.store,()=>({async run(task,schema,input){
+      if(task==="grade_homework") return schema.parse({scopeComplete:true,note:"",questions:[first]});
+      assert.equal(task,"verify_homework_grading");
+      return schema.parse({scopeComplete:true,omittedLabels:[],checks:[{...check,questionId:(input as {questions:{questionId:string}[]}).questions[0].questionId}]});
+    }}),{images:()=>[]},undefined,{policy:{dailyQuestions:3,monthlyUsd:3},review:()=>assert.fail("formatting triggered a paid review")} as any);
+    await grader.tick();
+    assert.equal(f.store.grading.summary(date).correct,1);
+    assert.equal(f.store.grading.results(date).batches[0].result?.questions[0].studentAnswer,"春风，春风");
+  } finally { f.close(); }
+});

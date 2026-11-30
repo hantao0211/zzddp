@@ -192,3 +192,17 @@ test("a stated convention followed by a memory question is distinct from asking 
     assert.equal(f.memories.remember([candidate], rule+"，为什么系统还是在找词表？", date, [], true).saved.length,1);
   } finally { f.cleanup(); }
 });
+
+test("a declared copying convention stays subject-specific and can be disabled", () => {
+  const f = fixture(), quote = "词语抄写主要检查字形和错别字";
+  const candidate = MemoryCandidateSchema.parse({kind:"homework_grading",subject:"语文",trigger:"抄写",summary:quote,evidenceQuote:quote});
+  try {
+    assert.equal(f.memories.remember([candidate],quote+"，可以吗？",date,[],true).saved.length,0);
+    const saved = f.memories.remember([candidate],quote,date,[],true).saved;
+    assert.equal(saved.length,1);
+    assert.deepEqual(f.memories.forJudgment("homework_grading",["语文"],"词语抄写"),[{subject:"语文",convention:quote}]);
+    assert.deepEqual(f.memories.forJudgment("homework_grading",["英语"],"词语抄写"),[]);
+    f.memories.revoke(saved[0].id);
+    assert.deepEqual(f.memories.forJudgment("homework_grading",["语文"],"词语抄写"),[]);
+  } finally { f.cleanup(); }
+});
