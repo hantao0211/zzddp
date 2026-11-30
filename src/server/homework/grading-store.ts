@@ -16,7 +16,10 @@ import { GRADING_VERSION, GradingResultSchema, emptyCounts, type GradingResult, 
 import type { GradeReview, GradePreview } from "../../domain/grade-review";
 import { HomeworkError, type HomeworkStore } from "./store";
 import type { DailyReport } from "../../domain/homework";
-export type GradingSource = { regradesRunId?: string; familyRules?: HomeworkRule[]; date: string; title: string; subject: string; assigned: boolean; requirements: string[]; taskIds: string[]; primaryPageId: string; pages: { id: string; file_id: string; number: number }[]; expectedLabels: string[] };
+export function hasCountingDiagram(text: string) {
+  return /数一数|图案|分组|圈一圈|圈出|每.{1,4}一份|(?:图形|图中|下图|图上).{0,12}(数量|个数|共有|一共|多少|分数)/u.test(text);
+}
+export type GradingSource = { regradesRunId?: string; assignmentSheets?: (string | null)[]; countDiagram?: boolean; familyRules?: HomeworkRule[]; date: string; title: string; subject: string; assigned: boolean; requirements: string[]; taskIds: string[]; primaryPageId: string; pages: { id: string; file_id: string; number: number }[]; expectedLabels: string[] };
 export type GradingRun = { id: string; primary_page_id?: string; source: string; status: string; attempts: number; result: string | null; note: string };
 const digest = (v: unknown) => createHash("sha256").update(JSON.stringify(v)).digest("hex");
 export class GradingStore {
@@ -58,7 +61,7 @@ export class GradingStore {
     const normalize = (text: string) => text.normalize("NFKC").replace(/\s+/g, " ").trim();
     return digest({ version: GRADING_VERSION, subject: source.subject, title: normalize(source.title), assigned: source.assigned,
       requirements: source.requirements.map(normalize).sort(), ...(source.familyRules?.length ? {familyRules:source.familyRules} : {}),
-      primary: source.pages.filter(p => p.id === source.primaryPageId).map(p => this.pageKey(p)), pages: source.pages.map(p => this.pageKey(p)) });
+      assignmentSheets: source.assignmentSheets, countDiagram: source.countDiagram, primary: source.pages.filter(p => p.id === source.primaryPageId).map(p => this.pageKey(p)), pages: source.pages.map(p => this.pageKey(p)) });
   }
   /** Keep history and originals; only equivalent active work is folded into one run. */
   private deduplicate(date: string) {
@@ -130,7 +133,7 @@ export class GradingStore {
   queueDay(date: string, report: DailyReport | null) {
     if (!this.store.autoGradingEnabled) return;
     const scoped = this.selectedScope(report); report = scoped.report;
-    const pages = this.store.uploads(date).filter(u => u.kind === "homework" && u.result).flatMap(u => (JSON.parse(u.result!).pages as { fileId: string; subject: string | null; book: string | null }[]).map(p => {
+    const pages = this.store.uploads(date).filter(u => u.kind === "homework" && u.result).flatMap(u => (JSON.parse(u.result!).pages as { fileId: string; subject: string | null; book: string | null; printedPage?: string | null; content?: string }[]).map(p => {
       const target = resolveUploadTarget(this.store, u.id);
       const assigned = target && report?.tasks.some(t => t.id === target.taskId && t.evidence.some(e => e.fileId === p.fileId));
       return { ...p, subject: p.subject || (assigned ? target.subject : null), page: this.store.page(p.fileId) };
@@ -152,8 +155,18 @@ export class GradingStore {
       const related = report?.tasks.filter(t => t.evidence.some(e => e.fileId === primary.fileId)) || [];
       const written = related.filter(isWrittenTask);
       if (related.length && !written.length) continue;
-      const context = [pages[index - 1], primary, pages[index + 1]].filter(p => p?.page && p.subject === primary.subject && (p === primary || p.page!.file_id === primary.page!.file_id));
+      const linked = new Set(written.flatMap(task => task.evidence.map(e => e.fileId)));
+      const candidates = pages.filter(p => p.page && p.subject === primary.subject && !scoped.excluded.has(p.fileId)
+        && (linked.size ? linked.has(p.fileId) : p.page.file_id === primary.page!.file_id
+          && !report?.tasks.some(task => task.evidence.some(e => e.fileId === p.fileId))));
+      const sheet = (p: typeof primary) => p.printedPage?.trim().match(/^(?:第\s*)?(\d{1,4})(?:\s*页)?$/)?.[1] ?? null;
+      // Use printed order when available. Keep upload order for unnumbered sheets.
+      if (candidates.every(p => sheet(p) !== null)) candidates.sort((a, b) => Number(sheet(a)) - Number(sheet(b)));
+      const position = candidates.findIndex(p => p.fileId === primary.fileId);
+      const context = candidates.slice(Math.max(0, position - 1), position + 2);
       const source: GradingSource = { date, title: written.map(t => t.title).join("、") || primary.book || "已上传作业", subject: primary.subject, assigned: !!written.length, requirements: written.map(t => t.inferredScope ? `${t.requirement}；${t.inferredMeaning?.description||""}检查范围根据已传作业推断：${t.inferredScope.description}；${t.inferredScope.note}` : t.requirement), taskIds: written.map(t => t.id), primaryPageId: primary.fileId, pages: context.map(p => p.page!), expectedLabels: written.flatMap(t => t.writtenCompletion?.parts.filter(p => p.evidence.fileId === primary.fileId).map(p => p.label) || []) };
+      if (primary.subject === "数学" && hasCountingDiagram([primary.content, ...source.expectedLabels].join(" "))) source.countDiagram = true;
+      if (linked.size && candidates.length > 1) source.assignmentSheets = candidates.map(sheet);
       // Freeze conventions for this page across retries and independent checks.
       const prior = sourcesByPage.get(primary.fileId);
       const rules = prior?.subject === primary.subject ? prior.familyRules || [] : memories.forJudgment("homework_grading", [primary.subject], [source.title, ...source.requirements].join(" "));

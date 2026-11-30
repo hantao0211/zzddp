@@ -15,7 +15,7 @@ export function detectMime(bytes: Buffer): string {
   if (bytes.toString("ascii", 4, 8) === "ftyp" && /heic|heix|hevc|hevx|mif1|msf1/.test(bytes.toString("ascii", 8, 64))) return "image/heic";
   throw new HomeworkError(415, "文件内容不是支持的照片或PDF。请选择JPG、PNG、WebP、HEIC或PDF原件。");
 }
-export interface ImagePipeline { convert(file: FileRow): Promise<PageRow[]>; images(pages: PageRow[]): AIImage[] }
+export interface ImagePipeline { countDetails?(page: PageRow): Promise<AIImage[]>; convert(file: FileRow): Promise<PageRow[]>; images(pages: PageRow[]): AIImage[] }
 export class ServerImages implements ImagePipeline {
   constructor(private store: HomeworkStore) {}
   private async run(command: string, args: string[]) {
@@ -62,6 +62,16 @@ export class ServerImages implements ImagePipeline {
       const submitted = this.store.pages(file.id);
       this.store.previews.prime(submitted); return submitted;
     } finally { rmSync(temporary, { recursive: true, force: true }); }
+  }
+  async countDetails(page: PageRow): Promise<AIImage[]> {
+    const input = join(this.store.directory, "pages", page.id + ".jpg");
+    const details: AIImage[] = [];
+    for (const [name, gravity] of [["top", "North"], ["bottom", "South"]]) {
+      const { stdout } = await exec("/usr/bin/convert", [input, "-gravity", gravity, "-crop", "100%x58%+0+0",
+        "+repage", "-strip", "-quality", "90", "jpeg:-"], { encoding: "buffer", timeout: 15000, maxBuffer: 4 * 1024 * 1024 });
+      details.push({ fileId: page.id + ":detail-" + name, mimeType: "image/jpeg", base64: stdout.toString("base64") });
+    }
+    return details;
   }
   images(pages: PageRow[]): AIImage[] { return pages.map((p) => ({ fileId: p.id, mimeType: "image/jpeg", base64: readFileSync(join(this.store.directory, "pages", p.id + ".jpg")).toString("base64") })); }
 }

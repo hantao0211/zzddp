@@ -37,6 +37,19 @@ export function equivalentAnswer(a: string, b: string) {
   const fraction = (v: string) => /^[-+]?\d{1,30}(?:\/\d{1,30})?$/.test(v) ? v.split("/").map(BigInt) : null;
   const p = fraction(x), q = fraction(y); return !!p && !!q && (p[1] ?? 1n) !== 0n && (q[1] ?? 1n) !== 0n && p[0] * (q[1] ?? 1n) === q[0] * (p[1] ?? 1n);
 }
+/** A unit printed directly after the only blank is part of the question. */
+export function printedUnitAgreement(first: z.infer<typeof GradingQuestionSchema>, second: z.infer<typeof GradingVerificationSchema>["checks"][number]) {
+  if ([first, second].some(q => q.kind !== "objective" || q.verdict !== "correct" || q.confidence === "low")) return false;
+  const stem = first.question.normalize("NFKC");
+  if (blankCount(stem) !== 1) return false;
+  const unit = stem.match(/(?:\(\s*\)|_{2,})\s*(千米|厘米|毫米|米|千克|克|分钟|小时|支|本|个|张|只|箱|份|元)/u)?.[1];
+  if (!unit) return false;
+  const values = [first.studentAnswer, second.studentAnswer, first.expectedAnswer, second.expectedAnswer].map(answer => {
+    const text = answer.normalize("NFKC").trim();
+    return text.endsWith(unit) ? text.slice(0,-unit.length).trim() : text;
+  });
+  return first.studentAnswer.trim() !== second.studentAnswer.trim() && values.every(v => /^-?\d+(?:\.\d+|\/[1-9]\d*)?$/u.test(v) && v === values[0]);
+}
 export function reconcileQuestion(id: string, first: z.infer<typeof GradingQuestionSchema>, second: z.infer<typeof GradingVerificationSchema>["checks"][number]): GradedQuestion {
   if (first.kind === "subjective" || second.kind === "subjective") return { ...first, id, verdict: "feedback", confidence: "medium", explanation: second.explanation || first.explanation, verification: "subjective", cause: "原因待确认" };
   if (singleCalculation(first.question) && [first, second].some(mixedCalculationReading)) {
@@ -60,7 +73,7 @@ export function reconcileQuestion(id: string, first: z.infer<typeof GradingQuest
   const numeric = (s: string) => !/[，,;；\n]/.test(s) && !/\d\s+\d/.test(s) && /^[-+]?\d{1,30}(?:\/\d{1,30})?$/.test(normalized(s));
   const consistent = [first, second].every(q => q.verdict !== "correct" || !numeric(q.studentAnswer) || !numeric(q.expectedAnswer) || equivalentAnswer(q.studentAnswer, q.expectedAnswer));
   const agreed = consistent && first.confidence === "high" && second.confidence === "high" && first.verdict === second.verdict && (first.verdict === "correct" ? sameStudent || (sameReference && !ordered.some(Boolean)) : first.verdict === "blank" ? true : sameStudent && sameReference);
-  if ((!agreed && !matchingCorrectAnswer(first, second)) || !["correct", "wrong", "blank"].includes(first.verdict)) return { ...first, id, verdict: "uncertain", confidence: "low", verification: "uncertain", explanation: "两次识别或独立解答未取得一致结果，尚未判对错。" };
+  if ((!agreed && !matchingCorrectAnswer(first, second) && !printedUnitAgreement(first, second)) || !["correct", "wrong", "blank"].includes(first.verdict)) return { ...first, id, verdict: "uncertain", confidence: "low", verification: "uncertain", explanation: "两次识别或独立解答未取得一致结果，尚未判对错。" };
   return { ...first, ...second, id, verification: "agreed", cause: first.cause === second.cause ? second.cause : "原因待确认", causeExplanation: first.cause === second.cause ? second.causeExplanation : "已确认答案有误，但仅凭这次作答还不能确定错因。" };
 }
 

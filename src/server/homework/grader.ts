@@ -6,14 +6,14 @@ import type { GradingStage } from "../../domain/grading-failure";
 import { mapParallel } from "../work/concurrency";
 import { HomeworkExecution } from "./execution";
 import { createHash } from "node:crypto";
-import { GradingInspectionSchema, GradingVerificationSchema, GRADING_VERSION, equivalentAnswer, reconcileQuestion, type GradingResult } from "../../domain/grading";
+import { GradingInspectionSchema, GradingVerificationSchema, GRADING_VERSION, equivalentAnswer, printedUnitAgreement, reconcileQuestion, type GradingResult } from "../../domain/grading";
 import { AIServiceError, type StructuredAI } from "../ai/provider";
 import { HomeworkError, type HomeworkStore } from "./store";
 import type { ImagePipeline } from "./images";
-import type { GradingSource } from "./grading-store";
+import { hasCountingDiagram, type GradingSource } from "./grading-store";
 export class HomeworkGrader {
   private execution: HomeworkExecution;
-  constructor(private store: HomeworkStore, ai: () => StructuredAI, private images: Pick<ImagePipeline, "images">, execution?: HomeworkExecution, private modelPolicy?: ReviewPolicy) { this.execution = execution || new HomeworkExecution(store, ai); }
+  constructor(private store: HomeworkStore, ai: () => StructuredAI, private images: Pick<ImagePipeline, "images" | "countDetails">, execution?: HomeworkExecution, private modelPolicy?: ReviewPolicy) { this.execution = execution || new HomeworkExecution(store, ai); }
   private cached<T>(key: string, work: () => Promise<T>): Promise<T> { return this.execution.cached(key, work); }
   async tick() {
     const run = this.store.grading.claim(); if (!run) return false;
@@ -31,8 +31,11 @@ export class HomeworkGrader {
       const { regradesRunId: _previousRun, ...assignment } = source;
       const inputSource = { ...assignment, expectedLabels, requirements: source.requirements.map(assignmentRequirement), pages: source.pages.map(p => ({ fileId: p.id, page: p.number })) };
       const { expectedLabels: _expectedLabels, taskIds: _taskIds, ...verificationSource } = inputSource;
+      const primary = source.pages.find(p => p.id === source.primaryPageId)!;
+      let details = source.countDiagram && this.images.countDetails ? await this.images.countDetails(primary) : [];
+      const verificationImages = () => [...images(), ...details];
       const first = await this.cached(`grade-first:${GRADING_VERSION}:${run.id}`, async () => {
-        const value = await ai.run("grade_homework", GradingInspectionSchema, inputSource, images);
+        const value = await ai.run("grade_homework", GradingInspectionSchema, inputSource, verificationImages);
         for (const q of value.questions) {
           if (!q.evidence.some(e => e.fileId === source.primaryPageId) || q.evidence.some(e => !source.pages.some(p => p.id === e.fileId && (e.page === null || e.page === p.number)))) throw new AIServiceError("INVALID_GRADING_EVIDENCE", true, "批改题目没有对应原图。");
         }
@@ -42,11 +45,14 @@ export class HomeworkGrader {
       const questions = first.questions.map(q => ({ ...q, id: createHash("sha256").update(run.id + ":" + q.label).digest("hex") }));
       let result: GradingResult = { version: GRADING_VERSION, scopeComplete: first.scopeComplete && !expectedLabels.length, note: first.note, questions: [] };
       const routed = new Set<string>();
+      const isFigureCount = (q: {question: string; label: string; explanation: string}) =>
+        source.subject === "数学" && hasCountingDiagram(q.question + q.label + q.explanation);
+      if (!details.length && questions.some(isFigureCount) && this.images.countDetails) details = await this.images.countDetails(primary);
       if (questions.length) {
         stage = "verification";
         const second = await this.cached(`grade-verify-blind-v2:${GRADING_VERSION}:${run.id}`, async () => {
           // No first verdict or proposed reference answer is sent to the second solver.
-          const value = await ai.run("verify_homework_grading", GradingVerificationSchema, { source: verificationSource, questions: blindGradingQuestions(questions) }, images);
+          const value = await ai.run("verify_homework_grading", GradingVerificationSchema, { source: verificationSource, questions: blindGradingQuestions(questions) }, verificationImages);
           if (value.checks.length !== questions.length || new Set(value.checks.map(q => q.questionId)).size !== questions.length || value.checks.some(c => !questions.some(q => q.id === c.questionId))) throw new AIServiceError("INVALID_GRADING_VERIFICATION", true, "批改复核题目未完整对应。");
           return value;
         });
@@ -58,13 +64,13 @@ export class HomeworkGrader {
             if(graded.kind!=="objective") continue;
             const original=questions[i], blind=second.checks.find(c=>c.questionId===original.id)!;
             const opposed=[original.verdict,blind.verdict].includes("correct") && [original.verdict,blind.verdict].some(v=>v==="wrong" || v==="blank");
-            const distinct=original.studentAnswer.trim()!==blind.studentAnswer.trim() && !equivalentAnswer(original.studentAnswer,blind.studentAnswer);
+            const distinct=!printedUnitAgreement(original,blind) && original.studentAnswer.trim()!==blind.studentAnswer.trim() && !equivalentAnswer(original.studentAnswer,blind.studentAnswer);
             if(!opposed && !distinct) continue;
             routed.add(original.id);
             const evidenceIds=new Set(original.evidence.map(e=>e.fileId));
             const pages=source.pages.filter(p=>evidenceIds.has(p.id));
             const target=blindGradingQuestions(questions,[original]);
-            const photo=this.images.images(pages);
+            const photo=[...this.images.images(pages), ...(isFigureCount(original) ? details : [])];
             const identity=[pages.map((p)=>[this.store.file(p.file_id)?.sha256 ?? p.id,p.number]),source.subject,source.title,source.assigned,verificationSource.requirements,source.familyRules,original.label,i];
             const metadata={source:{...verificationSource,pages:verificationSource.pages.filter(p=>evidenceIds.has(p.fileId)),focus:true},questions:target};
             const review=await policy.review(identity,source.title+" · "+original.label,distinct?"识读冲突":"正误冲突",metadata,photo,original.id,run.id);
@@ -86,13 +92,13 @@ export class HomeworkGrader {
         stage = "recheck";
         const focusInput = { source: { ...verificationSource, focus: true }, questions: blindGradingQuestions(questions, pending) };
         const recheck = async (stage: string) => this.cached(`grade-focus-blind-v2-${stage}:${GRADING_VERSION}:${run.id}`, async () => {
-          const value = await ai.run("verify_homework_grading", GradingVerificationSchema, focusInput, images);
+          const value = await ai.run("verify_homework_grading", GradingVerificationSchema, focusInput, verificationImages);
           if (value.checks.length !== pending.length || new Set(value.checks.map(q => q.questionId)).size !== pending.length || value.checks.some(c => !pending.some(q => q.id === c.questionId))) throw new AIServiceError("INVALID_GRADING_FOCUS", true, "自动复查未完整对应题目。");
           return value;
         });
         const [one, two] = await mapParallel(["one", "two"], 2, recheck);
         result.questions = result.questions.map(q => {
-          if (q.verdict !== "uncertain") return q;
+          if (q.verdict !== "uncertain" || routed.has(q.id)) return q;
           const a = one.checks.find(c => c.questionId === q.id)!, b = two.checks.find(c => c.questionId === q.id)!;
           return reconcileFocusedQuestion(questions.find(original => original.id === q.id)!, a, b, source.subject);
         });

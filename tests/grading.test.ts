@@ -396,3 +396,47 @@ test("paid independent review resolves a real conflict, enforces limits and reus
     assert.equal(policy.daily().provider,"deepseek");
   } finally {f.close()}
 });
+
+test("separate uploads share context only for matching written work and keep local file page numbers", async () => {
+  const f = fixture();
+  try {
+    const add = (hash: string, printedPage: string, content: string) => {
+      const upload = f.store.begin({date, kind:"homework", files:[{name:"sheet.png",size:1,sha256:hash.repeat(64)}]});
+      const file = upload.files[0].id, id = file + "-p1";
+      f.store.stored(file, "image/png"); f.store.setPages(file,[{id,file_id:file,number:1}]); f.store.finalize(upload.id);
+      f.store.recognized(f.store.claim()!, {pages:[{fileId:id, readable:true,subject:"数学",book:"练习",printedPage,content,uncertainties:[]}]}, ["数学"],false,0,"");
+      f.store.db.exec("UPDATE jobs SET status='done'");
+      return id;
+    };
+    const unrelated = add("b","11","一道计算题"), preceding = add("c","11","数一数图中的三角形");
+    const task = (id: string, pages: string[]) => ({id, subject:"数学",title:id,requirement:"完成练习",format:"written",coverage:"complete",missing:[],
+      evidence:pages.map(fileId=>({fileId,page:1,excerpt:"图上作答"})),memoEvidence:[]});
+    const report=DailyReportSchema.parse({date,memoId:"memo",updatedAt:"",tasks:[task("甲",[f.page,preceding]),task("乙",[unrelated])],unclassified:[],uncertainties:[],unassigned:[]});
+    f.store.transaction(()=>f.store.grading.queueDay(date,report));
+    const runs=f.store.db.prepare("SELECT source FROM grading_runs WHERE active=1").all().map(row=>JSON.parse(String(row.source)));
+    assert.equal(runs.length,3);
+    for(const run of runs){
+      if(run.primaryPageId===unrelated){assert.deepEqual(run.pages.map((p:{id:string})=>p.id),[unrelated]);continue;}
+      assert.deepEqual(run.assignmentSheets,["11","12"]);
+      assert.deepEqual(run.pages.map((p:{id:string;number:number})=>[p.id,p.number]),[[preceding,1],[f.page,1]]);
+      assert.equal(Boolean(run.countDiagram),run.primaryPageId===preceding);
+    }
+    report.tasks[0].evidence = report.tasks[0].evidence.filter(e => e.fileId === f.page);
+    f.store.transaction(()=>f.store.grading.queueDay(date,report));
+    const remaining=f.store.db.prepare("SELECT source FROM grading_runs WHERE active=1 AND primary_page_id=?").get(f.page)!;
+    assert.deepEqual(JSON.parse(String(remaining.source)).pages.map((p:{id:string})=>p.id),[f.page],
+      "A page removed from the assignment must not be counted as present");
+  } finally { f.close(); }
+});
+
+test("independent numeric readings can echo a unit printed after a single blank",()=>{
+  const first={...question("image","correct"),question:"彩纸用了（ ）张。",studentAnswer:"7张",expectedAnswer:"7张"};
+  const blind={...first,questionId:"q",studentAnswer:"7",expectedAnswer:"7"};
+  assert.equal(reconcileQuestion("q",first,blind).verdict,"correct");
+  assert.equal(reconcileQuestion("q",first,{...blind,confidence:"medium"}).verdict,"correct");
+  assert.equal(reconcileQuestion("q",first,{...blind,confidence:"low"}).verdict,"uncertain");
+  for(const stem of ["彩纸用了多少？请写单位。","彩纸用了（ ）张，还剩（ ）张。"]){
+    assert.equal(reconcileQuestion("q",{...first,question:stem},blind).verdict,"uncertain");
+  }
+  assert.equal(reconcileQuestion("q",first,{...blind,studentAnswer:"8",expectedAnswer:"8"}).verdict,"uncertain");
+});
