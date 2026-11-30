@@ -1,6 +1,7 @@
 "use client";
 import { useState } from "react";
 import { CircleHelp, ClipboardList, Download, Image, ImagePlus, Maximize2, Sparkles } from "lucide-react";
+import { taskGradingStatus } from "@/domain/grading";
 import type { HomeworkSnapshot } from "@/domain/homework";
 import type { HomeworkSummaryRow } from "@/domain/homework-summary";
 import { homeworkTaskDetail, type TaskEvidencePhoto } from "@/domain/homework-task-detail";
@@ -27,9 +28,11 @@ function EvidencePhotos({ photos, removal }: { photos: TaskEvidencePhoto[]; remo
 export function HomeworkTaskStatus({ snapshot, row, allUploads, onUpload, saved, canManage = false }: { snapshot: HomeworkSnapshot; row: HomeworkSummaryRow; canManage?: boolean; allUploads: () => void; onUpload?: () => void; saved?: () => Promise<void> }) {
   const task = snapshot.report?.tasks.find(t => t.id === row.id);
   const detail = task ? homeworkTaskDetail(snapshot, task) : null;
+  const counts = snapshot.grading?.tasks[row.id];
+  const grade = taskGradingStatus(counts);
   return <div className="task-status-body"><h3>{row.subject} · {row.displayTitle||row.title}</h3>{row.displayTitle&&<p className="hw-secondary">备忘录原记：{row.title}</p>}
-    <div className="task-status-badges"><StatusIndicator kind={row.selfTask && !row.photoCount ? "neutral" : row.photo.tone === "good" || row.photo.text === "已关联" ? "received" : "uncertain"}>照片 · {row.photo.text}</StatusIndicator><StatusIndicator kind={row.activity.tone === "good" ? "done" : ["未做", "未做完"].includes(row.activity.text) ? "blank" : "uncertain"}>{row.activity.text}</StatusIndicator></div>
-    {snapshot.grading?.tasks[row.id] && <TaskGradingReview date={snapshot.date} taskId={row.id} counts={snapshot.grading.tasks[row.id]} canManage={canManage} />}
+    <div className="task-status-badges">{grade && <StatusIndicator kind={grade.kind}>批改 · {grade.label}</StatusIndicator>}<StatusIndicator kind={row.selfTask && !row.photoCount ? "neutral" : row.photo.tone === "good" || row.photo.text === "已关联" ? "received" : "uncertain"}>照片 · {row.photo.text}</StatusIndicator><StatusIndicator kind={row.activity.tone === "good" ? "done" : ["未做", "未做完"].includes(row.activity.text) ? "blank" : "uncertain"}>完成情况 · {row.activity.text}</StatusIndicator></div>
+    {counts && <TaskGradingReview key={snapshot.date+":"+row.id} date={snapshot.date} taskId={row.id} counts={counts} canManage={canManage} />}
     {row.selfTask && row.completionToken && saved && <TaskCompleteButton row={row} date={snapshot.date} saved={saved} />}
     {saved && snapshot.completionFeedback?.[row.id] && <CompletionFeedbackForm key={snapshot.completionFeedback[row.id].token} date={snapshot.date} taskId={row.id} feedback={snapshot.completionFeedback[row.id]} finding={task?.feedbackFinding} checks={task?.referencedChecks} canManage={canManage} pending={snapshot.pending} saved={saved} />}
     {(task?.inferredScope||task?.inferredMeaning)&&<section className="task-inferred-scope" aria-label="推断的作业要求"><strong><Sparkles size={17} aria-hidden="true"/>根据作业推断</strong>{task?.inferredMeaning&&<p>{task.inferredMeaning.description}</p>}{task?.inferredScope&&<p>{task.inferredScope.description}</p>}<details><summary>推断依据</summary>{task?.inferredMeaning?.evidence.map((e,i)=><p key={i}>页面写有：{e.excerpt}</p>)}{task?.inferredScope&&<p>{task.inferredScope.note}</p>}</details></section>}
