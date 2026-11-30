@@ -36,6 +36,11 @@ function ReviewItem({batch, question:q, canManage, expanded}: {batch:GradingBatc
     <p>{q.question}</p>
     {noted && <><p>孩子的作答 · {q.studentAnswer || "未辨清"}</p><p>存疑原因 · {dissent || q.explanation || issue.label}</p></>}
     {q.verdict === "uncertain" && <p>{issue.help}</p>}
+    <PhotoPreviewButton src={pagePhotoUrl(batch.primaryPageId,"full")} alt={q.label+"所在的原图"}>查看本题原图</PhotoPreviewButton>
+    {preview && <GradeReviewPreview key={preview.id} preview={preview} canConfirm={canManage}/>}
+    {needsReview && canManage && version && <FamilyGradeReview key={version} runId={batch.id} questionId={q.id} version={version}
+      initiallyOpen={!preview} decisionReadings={basis} initial={{original:q.studentAnswer,expected:q.expectedAnswer,correction:q.familyReview?.correction || ""}}/>}
+    {needsReview && !canManage && <p className="hw-secondary">家长登录后可以为这题判定对错。</p>}
     {needsReview && readings.length > 0 && <details open={!noted}><summary>各轮批改依据</summary>
     <ul className={styles.rounds}>{readings.map(r => <li key={r.stage}>
       <strong>{readingStageLabels[r.stage]} · {verdictText[r.verdict]}</strong>
@@ -45,11 +50,6 @@ function ReviewItem({batch, question:q, canManage, expanded}: {batch:GradingBatc
     </li>)}</ul></details>}
     {!noted && !readings.length && <p>这题保存的作答 · {q.studentAnswer || "未辨清"}</p>}
     {!noted && q.explanation && <p className="hw-secondary">{q.explanation}</p>}
-    <PhotoPreviewButton src={pagePhotoUrl(batch.primaryPageId,"full")} alt={q.label+"所在的原图"}>查看本题原图</PhotoPreviewButton>
-    {preview && <GradeReviewPreview key={preview.id} preview={preview} canConfirm={canManage}/>}
-    {needsReview && canManage && version && <FamilyGradeReview key={version} runId={batch.id} questionId={q.id} version={version}
-      initial={{original:q.studentAnswer,expected:q.expectedAnswer,correction:q.familyReview?.correction || ""}}/>}
-    {q.verdict === "uncertain" && !canManage && <p className="hw-secondary">请家长登录后核对这题。</p>}
   </details>;
 }
 

@@ -2,6 +2,7 @@
 import { Check, ChevronDown, ClipboardCheck, ScanEye, X } from "lucide-react";
 import styles from "./grade-review.module.css";
 import { useState } from "react";
+import type { GradingReading } from "@/domain/grading";
 import type { GradePreview } from "@/domain/grade-review";
 import { homeworkPost } from "@/services/homework-gateway";
 
@@ -41,13 +42,21 @@ export function GradeReviewPreview({preview, canConfirm, onSaved}: {preview: Gra
   </section>;
 }
 
-export function FamilyGradeReview({runId,questionId,version,initial,initiallyOpen = false,signature = false}: {signature?:boolean;initiallyOpen?:boolean;runId:string;questionId:string;version:string;initial:{original:string;expected:string;correction:string}}) {
+export function FamilyGradeReview({runId,questionId,version,initial,initiallyOpen = false,signature = false,decisionReadings}: {decisionReadings?:GradingReading[];signature?:boolean;initiallyOpen?:boolean;runId:string;questionId:string;version:string;initial:{original:string;expected:string;correction:string}}) {
+  const decision = decisionReadings !== undefined && !signature;
   const [open,setOpen] = useState(initiallyOpen);
+  const [chosen,setChosen] = useState<"correct"|"wrong">();
+  const [reason,setReason] = useState("");
+  function choose(verdict:"correct"|"wrong") {
+    setChosen(verdict);
+    const reading = decisionReadings?.find(r=>r.verdict === verdict && r.studentAnswer.trim() === initial.original.trim() && r.explanation?.trim());
+    setReason(reading?.explanation?.slice(0,600) ?? "");
+  }
   const [error,setError] = useState("");
   const [busy,setBusy] = useState(false);
   const [preview,setPreview] = useState<GradePreview>();
   if (preview) return <GradeReviewPreview key={preview.id} preview={preview} canConfirm />;
-  if (!open) return <button type="button" className="text-button" onClick={() => setOpen(true)}>家长核对这题</button>;
+  if (!open) return <button type="button" className="text-button" onClick={() => setOpen(true)}>{decision ? "家长判定这题" : "家长核对这题"}</button>;
   return <form className={styles.panel} aria-label="家长核对" onSubmit={async event => {
     event.preventDefault();
     const data = new FormData(event.currentTarget);
@@ -57,16 +66,16 @@ export function FamilyGradeReview({runId,questionId,version,initial,initiallyOpe
     } catch (cause) { setError(cause instanceof Error ? cause.message : "未生成预览，请重试。"); }
     finally { setBusy(false); }
   }}>
-    <header className={styles.heading}><ClipboardCheck size={18} aria-hidden="true" /><strong>家长核对</strong></header>
+    <header className={styles.heading}><ClipboardCheck size={18} aria-hidden="true" /><strong>{decision ? "家长判定" : "家长核对"}</strong></header>
     {signature ? <><input type="hidden" name="verdict" value="record" /><input type="hidden" name="expected" value="" /><input type="hidden" name="correction" value="" /><label className={styles.field}>卷面签名及日期<input name="original" defaultValue={initial.original} maxLength={600} /></label></> : <fieldset className={styles.verdict}>
       <legend>孩子的原答</legend>
       <div className={styles.choices}>
-        <label><input type="radio" name="verdict" value="correct" required /><span><Check size={16} aria-hidden="true" />正确</span></label>
-        <label><input type="radio" name="verdict" value="wrong" required /><span><X size={16} aria-hidden="true" />错误</span></label>
+        <label><input type="radio" name="verdict" value="correct" onChange={decision ? ()=>choose("correct") : undefined} required /><span><Check size={16} aria-hidden="true" />正确</span></label>
+        <label><input type="radio" name="verdict" value="wrong" onChange={decision ? ()=>choose("wrong") : undefined} required /><span><X size={16} aria-hidden="true" />错误</span></label>
       </div>
     </fieldset>}
-    <label className={styles.field}>核对依据
-      <textarea name="evidence" required rows={2} maxLength={600} placeholder={signature ? "例如：页末可以看到签名和日期。" : "例如：原答旁有红叉，下方另写了订正。"} />
+    {(!decision || chosen) && <><label className={styles.field}>{decision ? "判定依据（可编辑）" : "核对依据"}
+      <textarea name="evidence" {...(decision ? {value:reason,onChange:(e:React.ChangeEvent<HTMLTextAreaElement>)=>setReason(e.target.value)} : {})} required rows={2} maxLength={600} placeholder={signature ? "例如：页末可以看到签名和日期。" : "例如：原答旁有红叉，下方另写了订正。"} />
     </label>
     {!signature && <details className={styles.extra}><summary>补充答案与订正<span>选填</span><ChevronDown size={16} aria-hidden="true" /></summary>
       <div className={styles.fields}>
@@ -76,9 +85,9 @@ export function FamilyGradeReview({runId,questionId,version,initial,initiallyOpe
       </div>
     </details>}
     <div className={styles.actions}>
-      <button type="button" className="text-button" disabled={busy} onClick={() => setOpen(false)}>取消</button>
-      <button type="submit" className="button primary compact" disabled={busy}><ScanEye size={16} aria-hidden="true" />{busy ? "正在生成…" : "预览更正"}</button>
-    </div>
+      <button type="button" className="text-button" disabled={busy} onClick={() => { setChosen(undefined); setReason(""); setOpen(false); }}>取消</button>
+      <button type="submit" className="button primary compact" disabled={busy}><ScanEye size={16} aria-hidden="true" />{busy ? "正在生成…" : decision ? "预览判定" : "预览更正"}</button>
+    </div></>}
     {error && <p role="alert" className="form-error">{error}</p>}
   </form>;
 }
