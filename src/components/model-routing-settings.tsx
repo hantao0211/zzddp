@@ -5,10 +5,15 @@ import { useState } from "react";
 import { accountRequest } from "./account-login";
 import { reviewModels, type ModelOverview } from "../domain/model-policy";
 
+const pageSize = 5;
 const usd = (value:number) => "$" + value.toLocaleString("en-US",{maximumFractionDigits:4});
 export function ModelRoutingSettings({data,refresh}:{data:ModelOverview;refresh:()=>Promise<void>}) {
   const [draft,setDraft]=useState(data.policy);
   const [busy,setBusy]=useState(false),[message,setMessage]=useState("");
+  const [page,setPage]=useState(0);
+  const pages=Math.ceil(data.recent.length/pageSize);
+  const current=Math.min(page,Math.max(0,pages-1));
+  const visible=data.recent.slice(current*pageSize,(current+1)*pageSize);
   return <section className="card"><h2><Workflow size={22} aria-hidden="true" />双模型与费用</h2>
     <p>DeepSeek 负责日常任务。识读或正误出现冲突时，可让 OpenAI 独立核对原图。</p>
     <form onSubmit={async e=>{
@@ -27,9 +32,19 @@ export function ModelRoutingSettings({data,refresh}:{data:ModelOverview;refresh:
       {message && <p role="status">{message}</p>}
     </form>
     <p>本月预算占用 {usd(data.usedUsd)} / {usd(data.policy.monthlyUsd)} · 今日已申请 {data.today} 题</p>
-    <details><summary>复核用量明细</summary><small>按北京时间统计。预估按返回的 token 计算，预算占用还包括缓存写入余量；用量未返回时保留本次预留。</small>{data.recent.length===0?<p>还没有 OpenAI 复核记录。</p>:data.recent.map((r,i)=><article key={i} className="admin-day">
-      <strong>{r.title}</strong><p>{r.day} · {r.reason} · {r.model}</p>
-      <small>{r.outcome || ({failed:"调用失败",interrupted:"调用中断",running:"复核中"}[r.status] ?? "已完成")} · {r.estimate===null?"预留":"预估"} {usd(r.estimate ?? r.amount)}</small>
-    </article>)}</details>
+    <details onToggle={event=>{if(!event.currentTarget.open)setPage(0);}}>
+      <summary>复核用量明细{data.recent.length>0 && ` · 最近 ${data.recent.length} 条`}</summary>
+      <small>按北京时间统计。预估按返回的 token 计算，预算占用还包括缓存写入余量；用量未返回时保留本次预留。</small>
+      {pages>1 && <div className="review-usage-pages" role="group" aria-label="复核用量分页">
+        <button type="button" className="text-button" disabled={current===0} onClick={()=>setPage(current-1)}>上一页</button>
+        <span aria-live="polite">第 {current+1} / {pages} 页</span>
+        <button type="button" className="text-button" disabled={current+1>=pages} onClick={()=>setPage(current+1)}>下一页</button>
+      </div>}
+      {visible.length===0?<p>还没有 OpenAI 复核记录。</p>:visible.map((r,i)=><article key={current*pageSize+i} className="review-usage-row">
+        <strong>{r.title}</strong>
+        <small>{r.day} · {r.reason} · {r.model}</small>
+        <small>{r.outcome || ({failed:"调用失败",interrupted:"调用中断",running:"复核中"}[r.status] ?? "已完成")} · {r.estimate===null?"预留":"预估"} {usd(r.estimate ?? r.amount)}</small>
+      </article>)}
+    </details>
   </section>;
 }
