@@ -98,7 +98,7 @@ export class GradingStore {
     if (source.subject !== "英语" || !result.questions.some(q => q.verdict === "uncertain" && /默写|听写/.test(q.label + q.question))) return changes;
     const lookup = this.store.db.prepare("SELECT result FROM analysis_cache WHERE key=?");
     const first = lookup.get("grade-first:" + result.version + ":" + runId);
-    const second = lookup.get("grade-verify-blind-v2:" + result.version + ":" + runId);
+    const second = lookup.get((result.pageLocated ? "grade-verify-blind-v3:" : "grade-verify-blind-v2:") + result.version + ":" + runId);
     if (!first || !second) return changes;
     const inspection = GradingInspectionSchema.parse(JSON.parse(String(first.result)));
     const blind = GradingVerificationSchema.parse(JSON.parse(String(second.result)));
@@ -145,6 +145,7 @@ export class GradingStore {
     for (const saved of this.store.db.prepare("SELECT id,source,result FROM grading_runs WHERE active=1 AND status='done' AND result IS NOT NULL ORDER BY rowid DESC").all() as { id:string; source: string; result: string }[]) {
       const previous = JSON.parse(saved.source) as GradingSource; if (this.contentKey(previous) !== key) continue;
       const result = GradingResultSchema.parse(JSON.parse(saved.result)); if (result.version !== GRADING_VERSION) continue;
+      if (source.pages.length > 1 && !result.pageLocated) continue;
       const agreements = this.savedDictationAgreements(saved.id, previous, result);
       result.questions = result.questions.map(q => agreements.get(q.id) ?? q);
       const remap = new Map(previous.pages.map((page, i) => [page.id, source.pages[i]]));

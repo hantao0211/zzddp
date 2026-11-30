@@ -2,7 +2,7 @@ import { agreedDictationCorrection } from "../../domain/dictation-agreement";
 import type { ReviewPolicy } from "../ai/review-policy";
 import { record } from "../diagnostics/events";
 import { assignmentRequirement, isMemoTrackingPart } from "../../domain/memo-assignment";
-import { blindGradingQuestions, reconcileFocusedQuestion } from "../../domain/grading-verification";
+import { blindGradingQuestions, reconcileFocusedQuestion, verificationPages } from "../../domain/grading-verification";
 import type { GradingStage } from "../../domain/grading-failure";
 import { mapParallel } from "../work/concurrency";
 import { HomeworkExecution } from "./execution";
@@ -44,6 +44,12 @@ export class HomeworkGrader {
         return value;
       });
       const questions = first.questions.map(q => ({ ...q, id: createHash("sha256").update(run.id + ":" + q.label).digest("hex") }));
+      const locationVersion = source.pages.length > 1 ? "v3" : "v2";
+      const verify = (selected: Pick<typeof questions[number], "id" | "label" | "evidence">[], focus = false) => {
+        const pages = verificationPages(source.pages, source.primaryPageId, selected);
+        const metadata = { source: { ...verificationSource, pages: pages.map(p => ({ fileId:p.id, page:p.number })), focus }, questions: blindGradingQuestions(questions, selected) };
+        return ai.run("verify_homework_grading", GradingVerificationSchema, metadata, () => [...this.images.images(pages), ...details]);
+      };
       let result: GradingResult = { version: GRADING_VERSION, scopeComplete: first.scopeComplete && !expectedLabels.length, note: first.note, questions: [] };
       const agreedCorrections = new Set<string>();
       const routed = new Set<string>();
@@ -52,9 +58,9 @@ export class HomeworkGrader {
       if (!details.length && questions.some(isFigureCount) && this.images.countDetails) details = await this.images.countDetails(primary);
       if (questions.length) {
         stage = "verification";
-        const second = await this.cached(`grade-verify-blind-v2:${GRADING_VERSION}:${run.id}`, async () => {
+        const second = await this.cached(`grade-verify-blind-${locationVersion}:${GRADING_VERSION}:${run.id}`, async () => {
           // No first verdict or proposed reference answer is sent to the second solver.
-          const value = await ai.run("verify_homework_grading", GradingVerificationSchema, { source: verificationSource, questions: blindGradingQuestions(questions) }, verificationImages);
+          const value = await verify(questions);
           if (value.checks.length !== questions.length || new Set(value.checks.map(q => q.questionId)).size !== questions.length || value.checks.some(c => !questions.some(q => q.id === c.questionId))) throw new AIServiceError("INVALID_GRADING_VERIFICATION", true, "批改复核题目未完整对应。");
           return value;
         });
@@ -76,11 +82,11 @@ export class HomeworkGrader {
             if(!opposed && !distinct) continue;
             routed.add(original.id);
             const evidenceIds=new Set(original.evidence.map(e=>e.fileId));
-            const pages=source.pages.filter(p=>evidenceIds.has(p.id));
+            const pages=verificationPages(source.pages, source.primaryPageId, [original]).filter(p=>evidenceIds.has(p.id));
             const target=blindGradingQuestions(questions,[original]);
             const photo=[...this.images.images(pages), ...(isFigureCount(original) ? details : [])];
-            const identity=[pages.map((p)=>[this.store.file(p.file_id)?.sha256 ?? p.id,p.number]),source.subject,source.title,source.assigned,verificationSource.requirements,source.familyRules,original.label,i];
-            const metadata={source:{...verificationSource,pages:verificationSource.pages.filter(p=>evidenceIds.has(p.fileId)),focus:true},questions:target};
+            const identity=[pages.map((p)=>[this.store.file(p.file_id)?.sha256 ?? p.id,p.number]),source.subject,source.title,source.assigned,verificationSource.requirements,source.familyRules,original.label,i,...(locationVersion==="v3" ? [locationVersion] : [])];
+            const metadata={source:{...verificationSource,pages:pages.map(p=>({ fileId:p.id, page:p.number })),focus:true},questions:target};
             const review=await policy.review(identity,source.title+" · "+original.label,distinct?"识读冲突":"正误冲突",metadata,photo,original.id,run.id);
             if(!review){
               result.questions[i]={...graded,verdict:"uncertain",confidence:"low",verification:"uncertain",explanation:"两次核对有分歧，本次跨模型复核未完成，留待确认。"};
@@ -101,9 +107,8 @@ export class HomeworkGrader {
       const pending = result.questions.filter(q => q.verdict === "uncertain" && !routed.has(q.id));
       if (pending.length) {
         stage = "recheck";
-        const focusInput = { source: { ...verificationSource, focus: true }, questions: blindGradingQuestions(questions, pending) };
-        const recheck = async (stage: string) => this.cached(`grade-focus-blind-v2-${stage}:${GRADING_VERSION}:${run.id}`, async () => {
-          const value = await ai.run("verify_homework_grading", GradingVerificationSchema, focusInput, verificationImages);
+        const recheck = async (stage: string) => this.cached(`grade-focus-blind-${locationVersion}-${stage}:${GRADING_VERSION}:${run.id}`, async () => {
+          const value = await verify(pending, true);
           if (value.checks.length !== pending.length || new Set(value.checks.map(q => q.questionId)).size !== pending.length || value.checks.some(c => !pending.some(q => q.id === c.questionId))) throw new AIServiceError("INVALID_GRADING_FOCUS", true, "自动复查未完整对应题目。");
           return value;
         });
@@ -119,6 +124,7 @@ export class HomeworkGrader {
       if (omitted.length) { result.scopeComplete = false; result.note += `${result.note ? "；" : ""}尚未完整覆盖的作答部分：${omitted.join("、")}`; }
       if (!source.assigned) result.questions = result.questions.map(q => q.verdict === "blank" ? { ...q, verdict: "uncertain", verification: "uncertain", explanation: "尚未明确布置范围，不将空白题认定为漏做。" } : q);
       stage = "saving";
+      if (locationVersion === "v3") result.pageLocated = true;
       this.store.grading.save(run, result);
       record({ event: "homework.grade", ref: run.id.slice(0, 8), attempt: run.attempts });
     } catch (error) {

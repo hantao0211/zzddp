@@ -1,7 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { equivalentAnswer, GradingVerificationSchema, GradingQuestionSchema, type GradedQuestion } from "../src/domain/grading";
-import { blindGradingQuestions, reconcileFocusedQuestion } from "../src/domain/grading-verification";
+import { blindGradingQuestions, reconcileFocusedQuestion, verificationPages } from "../src/domain/grading-verification";
 import { gradingDisplayQuestion, gradingTakeaway, mistakeQuestionSummary } from "../src/domain/grading-display";
 const first = { ...GradingQuestionSchema.parse({ kind: "objective", studentAnswer: "挡地", expectedAnswer: "当地", label: "第9题：当地", question: "第9题词语默写，曾识别挡地", evidence: [{ fileId: "synthetic-page", page: 1, excerpt: "被误识为挡地" }], verdict: "wrong", confidence: "medium", explanation: "字形看不清", knowledgePoints: ["词语默写"], cause: "书写或单位", causeExplanation: "误判偏旁", nextStep: "订正" }), id: "synthetic-question" };
 const check = { ...first, confidence: "high" as const, questionId: first.id };
@@ -117,4 +117,16 @@ test("alternate target spellings need concrete evidence and matching high-confid
  }
  assert.equal(agreedDictationCorrection("英语","work",{...a,evidence:[]},b),null);
  assert.equal(agreedDictationCorrection("语文","work",a,b),null);
+});
+test("同号翻译按大题和照片定位，跨页材料仍供核对", () => {
+ const pages = [{id:"photo-a"}, {id:"photo-b"}];
+ const translation = {...first, label:"三、短语翻译 第1题（示例文本）", evidence:[{fileId:"photo-b", page:1, excerpt:"手写译文"}]};
+ const locator = blindGradingQuestions([translation])[0].locator;
+ assert.equal(locator.section, "三"); assert.equal(locator.part, "短语翻译");
+ assert.doesNotMatch(JSON.stringify(locator), /示例文本|手写译文/);
+ assert.deepEqual(verificationPages(pages, "photo-b", [translation]), [pages[1]]);
+ const passage = {...translation, label:"一、回答问题 第1题"};
+ assert.deepEqual(verificationPages(pages, "photo-b", [passage]), [pages[1], pages[0]]);
+ const linked = {...translation, evidence:[...translation.evidence, {fileId:"photo-a", page:1, excerpt:"阅读材料"}]};
+ assert.deepEqual(verificationPages(pages, "photo-b", [linked]), [pages[1], pages[0]]);
 });

@@ -5,8 +5,9 @@ import { GradingInspectionSchema, GradingVerificationSchema, type GradingReading
 export function reviewReadings(db: DatabaseSync, runId: string, result: GradingResult | null, display = false) {
   const pending = new Set(result?.questions.filter(q => q.verdict === "uncertain" || q.verdict === "passedWithNote" || (display && q.dictationCorrection)).map(q => q.id));
   if (!pending.size || !result) return undefined;
+  const version = result.pageLocated ? "v3" : "v2";
   const stages = {
-    verification: "grade-verify-blind-v2", focusOne: "grade-focus-blind-v2-one", focusTwo: "grade-focus-blind-v2-two",
+    verification: `grade-verify-blind-${version}`, focusOne: `grade-focus-blind-${version}-one`, focusTwo: `grade-focus-blind-${version}-two`,
   } as const;
   const readings: Record<string, GradingReading[]> = {};
   const lookup = db.prepare("SELECT result FROM analysis_cache WHERE key=?");
