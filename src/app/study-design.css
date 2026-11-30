@@ -220,3 +220,5 @@
 @media (max-width: 480px) {
   .study-shell .reading-book-date { grid-template-columns: minmax(0,1fr); gap: 0; }
 }
+
+.task-status-badges .task-detail-jump{min-height:44px;padding:0;text-decoration:none}.task-detail-jump .status-indicator::after{content:"›";margin-inline-start:.2em}

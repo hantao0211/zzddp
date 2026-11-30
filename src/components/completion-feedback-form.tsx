@@ -37,7 +37,7 @@ export function CompletionFeedbackForm({date,taskId,feedback,finding,checks,canM
       {latest.status === "reviewed" && finding && <p>{finding}</p>}
       {!!latest.learned?.length && <div><strong>小步学到了</strong><ul>{latest.learned.map(check=><li key={check}>{check}</li>)}</ul></div>}
       {latest.status === "interrupted" && <p>反馈已保存，可以重新复查。</p>}</div>}
-    <button type="button" className="button secondary compact" aria-expanded={open} onClick={()=>setOpen(!open)}><MessageSquareText size={16}/>{open ? "收起反馈" : latest ? "补充或更正" : "这里判错了"}</button>
+    <button type="button" className="button secondary compact" aria-expanded={open} onClick={()=>setOpen(!open)}><MessageSquareText size={16}/>{open ? "收起反馈" : latest ? "补充或更正" : "反馈完成情况"}</button>
     {open && <div className="hw-upload-form"><label>哪里看错了？<select value={reason} onChange={e=>setReason(e.target.value as FeedbackReason)}>
       <option value="">选一个原因</option>{Object.entries(feedbackReasons).map(([key,value])=><option key={key} value={key}>{value}</option>)}</select></label>
       <label>{reason === "other" ? "说说哪处要再看看" : "补充一句（选填）"}<input value={note} maxLength={240} onChange={e=>setNote(e.target.value)} placeholder="例如：最后一行是改错后又写了两遍"/></label>

@@ -80,6 +80,24 @@ test("failed grading keeps receipts intact and bounded retries preserve budget",
   } finally { f.close(); }
 });
 
+test("a parent page retry queues exactly one eligible failed run on its own date", () => {
+  const f = fixture();
+  try {
+    const run = f.store.grading.claim()!;
+    f.store.grading.fail(run,false,false);
+    f.store.db.prepare("INSERT INTO grading_runs(id,date,primary_page_id,source,status,created_at,updated_at) SELECT 'sibling',date,'second-page',source,'failed',created_at,updated_at FROM grading_runs WHERE id=?").run(run.id);
+    assert.equal(f.store.grading.retry("2026-11-16",run.id),0);
+    assert.equal(f.store.grading.retry(date,"unknown"),0);
+    assert.equal(f.store.grading.retry(date,run.id),1);
+    assert.equal(f.store.grading.retry(date,run.id),0);
+    assert.equal(f.store.grading.summary(date).failed,1);
+    f.store.db.exec("UPDATE grading_runs SET attempts=6 WHERE id='sibling'");
+    assert.equal(f.store.grading.retry(date,"sibling"),0);
+    f.store.db.exec("UPDATE grading_runs SET attempts=2,active=0 WHERE id='sibling'");
+    assert.equal(f.store.grading.retry(date,"sibling"),0);
+  } finally { f.close(); }
+});
+
 test("superseded grading cannot create a current mistake and forged photo references are rejected", async () => {
   const f = fixture();
   try {

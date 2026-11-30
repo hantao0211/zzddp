@@ -10,7 +10,7 @@ const task = { id:'memo:task:0', subject:'语文', title:'2号本订正签字', 
 const upload = (id,kind) => ({ id,date,kind,status:'processed',note:'',createdAt:'',subjects:['语文'],aiMs:0,issues:[],files:[{id:id+'-file',name:id+'.png',size:100,stored:true,pages:[{id:id+'-page',number:1}]}] });
 const uploads = [upload('memo','memo'),upload('work-a','homework'),upload('work-b','homework'),upload('other-task','homework')];
 const png = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+jA5sAAAAASUVORK5CYII=','base64');
-const errors=[],writes=[],photoRequests=[];let mixed = false;
+const errors=[],writes=[],photoRequests=[];let mixed = false, queued = false;
 const engine=process.env.SMOKE_BROWSER==='webkit'?webkit:chromium;
 const browser = await engine.launch({headless:true,args:engine===chromium?['--no-sandbox']:[]});
 try {
@@ -24,10 +24,13 @@ try {
   if(path.endsWith('/practice/exams'))return send({items:[],total:0});
   if(path.endsWith('/memories'))return send({items:[]});
   if(path.includes('/learning/pages/')){photoRequests.push(path+url.search);return route.fulfill({contentType:'image/png',body:png});}
-  const counts={uncertain:0,correct:0,wrong:mixed?1:0,blank:0,feedback:0,pending:0,failed:1,incomplete:0};
+  if(path.endsWith('/grading/retry-page')){
+   assert.equal(viewer.role,'parent'); assert.deepEqual(request.postDataJSON(),{date,runId:'failed'}); queued=true;return send({queued:1});
+  }
+  const counts={uncertain:0,correct:0,wrong:mixed?1:0,blank:0,feedback:0,pending:queued?1:0,failed:queued?0:1,incomplete:0};
   const grading={...counts,enabled:true,tasks:{[task.id]:counts}};
   if(path.endsWith('/learning/grading')){
-   const failed={id:"failed",title:task.title,subject:task.subject,taskIds:[task.id],primaryPageId:"work-a-page",status:"failed",attempts:2,retryAllowed:true,result:null,
+   const failed={id:"failed",title:task.title,subject:task.subject,taskIds:[task.id],primaryPageId:"work-a-page",status:queued?"queued":"failed",attempts:2,retryAllowed:true,result:null,
      failure:{stage:"inspection",reason:"未收到可用的回复",nextStep:"原件已保存，可请家长重试。"}};
    const done={id:"done",title:task.title,subject:task.subject,taskIds:[task.id],primaryPageId:"work-b-page",status:"done",
      result:{scopeComplete:true,questions:[{id:"q",label:"第2词",question:"默写",verdict:"wrong",studentAnswer:"a",expectedAnswer:"b"}]}};
@@ -36,7 +39,10 @@ try {
   if(path.endsWith('/learning/state'))return send({date:url.searchParams.get('date')||date,grading,status:'processed',note:'',pending:false,dates:[date],quota:{calls:0,limit:100},uploads,report:{date,memoId:'memo',updatedAt:'',tasks:[task],uncertainties:[],unassigned:[],unclassified:[],familyNotes:[]}});
   return send({items:[],total:0});
  });
+ for (const role of ["parent","child"]){
+ viewer.role=role;
  for (mixed of [false,true]){
+  queued=false;
   await page.goto(base+'/?studyDate='+date,{waitUntil:'networkidle'});
   await page.getByRole("button",{name:"查看详情",exact:true}).click();
   await page.locator(".hw-task").filter({hasText:"批改未完成"}).click();
@@ -56,9 +62,17 @@ try {
   await photo.getByRole("img").waitFor();
   assert.ok(photoRequests.some(s=>s.endsWith("/work-a-page")));
   await photo.getByRole("button",{name:"关闭照片"}).click();
-  await failure.getByRole("button",{name:"查看当天未批完的页"}).click();
-  await dialog.waitFor({state:"hidden"});
+  await dialog.getByRole('button',{name:/查看对应照片，/}).click();
+  assert.equal(await dialog.locator('.task-status-evidence').evaluate(el=>el===document.activeElement),true);
+  await dialog.getByRole('button',{name:/查看完成情况，/}).click();
+  assert.equal(await dialog.locator('.task-status-completion').evaluate(el=>el===document.activeElement),true);
+  const retry=failure.getByRole("button",{name:"重试这页批改",exact:true});
+  if(role==='child'){ assert.equal(await retry.count(),0);continue;}
+  await retry.click();
+  await dialog.getByText(/等待系统确认.*1页/).waitFor();
+  assert.equal(await dialog.isVisible(),true);
  }
- assert.deepEqual(errors,[]);assert.deepEqual(writes,[]);
- console.log("Failed-only and mixed assignments: failed page, stage, reason, original photo and navigation verified.");
+ }
+ assert.deepEqual(errors,[]);assert.deepEqual(writes,Array(2).fill('/assistant-api/learning/grading/retry-page'));
+ console.log('Passed parent and child, in-place page retry and both status shortcuts.');
 }finally{await browser.close()}

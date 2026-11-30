@@ -4,7 +4,7 @@ import { CircleAlert, ClipboardCheck } from "lucide-react";
 import { readingStageLabels, type GradedQuestion, type GradingBatchView, type GradingReading, type GradingSummary } from "@/domain/grading";
 import { GRADING_STAGE_LABELS } from "@/domain/grading-failure";
 import type { TaskEvidencePhoto } from "@/domain/homework-task-detail";
-import { homeworkRequest } from "@/services/homework-gateway";
+import { homeworkPost, homeworkRequest } from "@/services/homework-gateway";
 import { pagePhotoUrl } from "@/services/homework-photo";
 import { FamilyGradeReview, GradeReviewPreview } from "./grade-review-preview";
 import { PhotoPreviewButton } from "./photo-preview";
@@ -53,6 +53,37 @@ function ReviewItem({batch, question:q, canManage, expanded}: {batch:GradingBatc
   </details>;
 }
 
+function FailedPage({date, batch, label, canManage}: {date:string; batch:GradingBatchView; label:string; canManage:boolean}) {
+  const [state,setState] = useState<"idle"|"sending"|"queued">("idle");
+  const [error,setError] = useState("");
+  async function retry() {
+    if (state !== "idle") return;
+    setState("sending"); setError("");
+    try {
+      await homeworkPost("/grading/retry-page",{date,runId:batch.id});
+      setState("queued");
+      window.dispatchEvent(new Event("xiaobu:homework-updated"));
+    } catch (e) {
+      setError(e instanceof Error ? e.message : "重试未提交。"); setState("idle");
+    }
+  }
+  const reason = batch.failure;
+  const limit = batch.retryAllowed === false;
+  return <div className={styles.problemPage}>
+    <strong>{label}</strong>
+    <p>{reason && reason.stage !== "unknown" ? GRADING_STAGE_LABELS[reason.stage] + "时中断" : "本页批改中断"}{batch.attempts ? ` · 已尝试 ${batch.attempts} 次` : ""}</p>
+    <p>{reason?.reason || "这页没有保存具体失败原因。"}</p>
+    {limit ? <p>这页已达到重试上限，请联系维护人员。</p> :
+      reason && ["HTTP_401","HTTP_403","BUDGET_LIMIT","INVALID_IMAGES","SUPERSEDED"].includes(reason.code) ? <p>{reason.nextStep}</p> :
+      <p>{canManage ? "原图已保存，只重试这一页。" : "原图已保存，家长可以重试这一页。"}</p>}
+    <div className={styles.actions}>
+      {canManage && !limit && <button className="button primary compact" type="button" onClick={retry} disabled={state!=="idle"}>{state==="idle" ? "重试这页批改" : state==="sending" ? "正在提交…" : "已排队"}</button>}
+      <PhotoPreviewButton src={pagePhotoUrl(batch.primaryPageId,"full")} alt={label}>查看这张原图</PhotoPreviewButton>
+    </div>
+    {error && <p role="alert">{error}</p>}
+  </div>;
+}
+
 export function TaskGradingReview({date,taskId,counts,canManage,photos,openFailedPages}: {date:string;taskId:string;photos:TaskEvidencePhoto[];openFailedPages:()=>void;counts:GradingSummary["tasks"][string];canManage:boolean}) {
   const [revision, setRevision] = useState(0);
   const [batches,setBatches] = useState<GradingBatchView[] | null>(null);
@@ -68,7 +99,6 @@ export function TaskGradingReview({date,taskId,counts,canManage,photos,openFaile
     if (!needsItems) return;
     const controller = new AbortController();
     setError("");
-    setBatches(null);
     homeworkRequest<{batches:GradingBatchView[]}>(`/grading?date=${date}&taskId=${encodeURIComponent(taskId)}`,{signal:controller.signal})
       .then(data => { if (!controller.signal.aborted) setBatches(data.batches.filter(b=>b.taskIds?.includes(taskId))); })
       .catch(e => { if (!controller.signal.aborted) setError(e instanceof Error ? e.message : "题目暂未加载。"); });
@@ -90,13 +120,7 @@ export function TaskGradingReview({date,taskId,counts,canManage,photos,openFaile
   return <section className={styles.panel} aria-label="逐题核对">
     {failed > 0 && <section aria-label="未完成的批改">
       <h4><CircleAlert size={18} aria-hidden="true"/>批改未完成 · {failed}页</h4>
-      {failedPages?.map(b => <div key={b.id} className={styles.problemPage}>
-        <strong>{photoLabel(b)}</strong>
-        <p>{b.failure && b.failure.stage !== "unknown" ? GRADING_STAGE_LABELS[b.failure.stage] + "时中断" : "本页批改中断"}{b.attempts ? ` · 已尝试 ${b.attempts} 次` : ""}</p>
-        <p>{b.failure?.reason || "这页没有保存具体失败原因。"}</p>
-        <p>{b.retryAllowed === false ? "原图已保存。本页已达到重试上限，可请家长联系维护人员。" : b.failure?.nextStep || "原图已保存，可请家长到批改页重试。"}</p>
-        <PhotoPreviewButton src={pagePhotoUrl(b.primaryPageId,"full")} alt={photoLabel(b)}>查看这张原图</PhotoPreviewButton>
-      </div>)}
+      {failedPages?.map(b => <FailedPage key={b.id} date={date} batch={b} label={photoLabel(b)} canManage={canManage}/>)}
       {canManage && failedPages?.some(b=>b.retryAllowed !== false) && <button className="text-button" onClick={openFailedPages}>查看当天未批完的页</button>}
       {!!items?.length && <p>其余页面已有 {items.length} 题批改结果。</p>}
     </section>}
@@ -110,7 +134,7 @@ export function TaskGradingReview({date,taskId,counts,canManage,photos,openFaile
       <h4><ClipboardCheck size={18} aria-hidden="true"/>{label} · {count}题</h4>
       {items?.filter(i=>i.question.verdict===verdict).map(({batch,question}) =>
         <ReviewItem key={batch.id+":"+question.id} batch={batch} question={question} canManage={canManage}
-          expanded={verdict === "passedWithNote" && count === 1}/>)}
+          expanded={(verdict === "passedWithNote" || verdict === "uncertain") && uncertain + passedWithNote === 1}/>)}
     </section>)}
     {needsItems && !batches && !error && <p role="status">正在读取题目…</p>}
     {(error || items && ((failedPages?.length ?? 0) < failed || (partialPages?.length ?? 0) < incomplete || groups.some(([v,,n]) => n > items.filter(i=>i.question.verdict===v).length))) &&

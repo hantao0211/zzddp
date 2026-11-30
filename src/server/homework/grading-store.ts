@@ -340,10 +340,10 @@ export class GradingStore {
       this.store.db.prepare("INSERT INTO grading_diagnostics(run_id,code,stage,attempts,failed_at,source) VALUES(?,?,?,?,?,'runtime') ON CONFLICT(run_id) DO UPDATE SET code=excluded.code,stage=excluded.stage,attempts=excluded.attempts,failed_at=excluded.failed_at,source=excluded.source").run(run.id, info.code, info.stage, run.attempts, failedAt);
     });
   }
-  retry(date: string) {
+  retry(date: string, runId?: string) {
     if (!this.store.autoGradingEnabled) return 0;
     this.reconcileSelectedScope(date);
-    return Number(this.store.db.prepare("UPDATE grading_runs SET status='queued',next_at=0,note='' WHERE active=1 AND date=? AND status='failed' AND attempts<6").run(date).changes);
+    return Number(this.store.db.prepare("UPDATE grading_runs SET status='queued',next_at=0,note='' WHERE active=1 AND date=? AND status='failed' AND attempts<6 AND (? IS NULL OR id=?)").run(date, runId ?? null, runId ?? null).changes);
   }
   summary(date: string): GradingSummary {
     const summary: GradingSummary = { ...emptyCounts(), enabled: this.store.autoGradingEnabled, pending: 0, failed: 0, pages: 0, finished: 0, incomplete: 0, tasks: {} };

@@ -10,3 +10,4 @@
 .item[open] { padding-bottom: .75rem; }
 .problemPage { padding: .7rem .85rem; margin-block: .5rem; border-radius: 8px; background: var(--field-bg); }
 .problemPage p { margin-block: .35rem; }
+.actions { display: flex; flex-wrap: wrap; align-items: center; gap: .3rem 1rem; margin-top: .5rem; }

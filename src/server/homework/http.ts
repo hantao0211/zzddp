@@ -101,6 +101,14 @@ export class HomeworkHTTP {
         if (!value.success) throw new HomeworkError(400, "请选择要重新批改的页面。");
         json(res, this.store.grading.regradeWithCurrentRules(value.data.runId)); return;
       }
+      if (path === "/grading/retry-page" && req.method === "POST") {
+        if (!isParent(viewer)) throw new HomeworkError(403, "请家长重试这页批改。");
+        const value = z.object({date:DaySchema,runId:z.string().min(1).max(200)}).strict().safeParse(await input(req));
+        if (!value.success) throw new HomeworkError(400, "请选择要重试的作业页。");
+        const queued = this.store.grading.retry(value.data.date, value.data.runId);
+        if (!queued) throw new HomeworkError(409, "这页当前无法重试，请查看最新批改状态。");
+        json(res, {queued}); return;
+      }
       if (path === "/grading/retry" && req.method === "POST") {
         const date = DaySchema.safeParse((await input(req))?.date);
         if (!date.success) throw new HomeworkError(400, "请选择有效日期。");

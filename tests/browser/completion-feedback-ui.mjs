@@ -29,7 +29,7 @@ try {
   await page.goto(base+"/?studyDate="+date);
   await page.getByRole("button",{name:"查看模拟听写的完成情况",exact:true}).click();
   const dialog=page.getByRole("dialog");
-  await dialog.getByRole("button",{name:"这里判错了"}).click();
+  await dialog.getByRole("button",{name:"反馈完成情况"}).click();
   await dialog.getByLabel("哪里看错了？").selectOption("correction");
   await dialog.getByLabel("补充一句（选填）").fill("另起一行重写了两遍");
   if(role==="parent"){
