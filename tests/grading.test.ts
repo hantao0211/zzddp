@@ -10,7 +10,7 @@ import { DailyReportSchema } from "../src/domain/homework";
 import { GradingQuestionSchema, reconcileQuestion, equivalentAnswer, readAutoGrading } from "../src/domain/grading";
 import { AIServiceError, type StructuredAI } from "../src/server/ai/provider";
 const date = "2026-11-17";
-function fixture(convention?: string, subject: "数学" | "语文" = "数学", title = "模拟数学") {
+function fixture(convention?: string, subject: "数学" | "语文" | "英语" = "数学", title = "模拟数学") {
   const directory = mkdtempSync(join(tmpdir(), "xiaobu-grade-")), store = new HomeworkStore(directory, Date.now, null, false, true);
   const u = store.begin({ date, kind: "homework", files: [{ name: "synthetic.png", size: 1, sha256: "a".repeat(64) }] });
   const file = u.files[0].id, page = file + "-p1"; store.stored(file, "image/png"); store.setPages(file, [{ id: page, file_id: file, number: 1 }]); store.finalize(u.id);
@@ -477,4 +477,31 @@ test("assignment review separates active work and scopes a parent's confirmation
     const result = f.store.grading.results(date,id).batches[0].result!;
     assert.deepEqual(result.questions.map(q=>q.verdict),["uncertain","correct"]);
   } finally { f.close(); }
+});
+
+test("dictation routes genuinely disputed spellings, and accepts independently agreed originals and corrections", async () => {
+  for (const disputed of [false, true]) {
+    const f = fixture(undefined,"英语","模拟单词听写");
+    let paid = 0;
+    const first = {...question(f.page),label:"听写第3词",question:"听写所给动词",studentAnswer:"lok（订正：look）",expectedAnswer:"look",
+      evidence:[{fileId:f.page,page:1,excerpt:"右列3. 手写作答"},{fileId:f.page,page:1,excerpt:"目标词：look"}]};
+    const ai: StructuredAI = {async run(task,schema,meta) {
+      if (task==="grade_homework") return schema.parse({scopeComplete:true,note:"",questions:[first]});
+      const input = meta as {questions:{questionId:string;locator:{pages:{column?:string;row?:number}[]}}[]};
+      assert.equal(input.questions[0].locator.pages[0].column,"右");
+      assert.equal(input.questions[0].locator.pages[0].row,3);
+      assert.ok(!JSON.stringify(input.questions).includes("look"));
+      return schema.parse({scopeComplete:true,omittedLabels:[],checks:[{...first,questionId:input.questions[0].questionId,
+        studentAnswer:(disputed?"louk":"lok")+"（原）；look（订正）"}]});
+    }};
+    const policy = {policy:{dailyQuestions:3,monthlyUsd:3},async review(){paid++;return null}} as unknown as import("../src/server/ai/review-policy").ReviewPolicy;
+    try {
+      const grader = new HomeworkGrader(f.store,()=>ai,{images:()=>[]},undefined,policy);
+      await grader.tick();
+      const q = f.store.grading.results(date).batches[0].result!.questions[0];
+      assert.equal(paid, disputed ? 1 : 0);
+      assert.equal(q.verdict,disputed ? "uncertain" : "wrong");
+      if (!disputed) assert.match(q.explanation,/原答「lok」拼写错误，已订正为「look」/);
+    } finally { f.close(); }
+  }
 });

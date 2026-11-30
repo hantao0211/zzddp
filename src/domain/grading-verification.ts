@@ -10,7 +10,11 @@ export function blindGradingQuestions(questions: Question[], selected: Pick<Ques
     numbers: q.label.match(/\d+/g)?.slice(0, 5) || [],
     ...(/^[ABC]级第\d+题[（(]\d+[）)]$/u.test(q.label) ? { printedLabel: q.label } : {}),
     part: q.label.match(/涂色|画图|填空|选择|计算|判断|默写|听写|抄写|作文/)?.[0] || null,
-    pages: q.evidence.map(e => ({ fileId: e.fileId, page: e.page })),
+    pages: q.evidence.map(e => {
+      // Forward a printed location per image, never the answer-bearing evidence excerpt.
+      const location = /^\s*(左|右)(?:列|栏)\s*(?:第\s*)?(\d{1,3})(?!\d)/u.exec(e.excerpt);
+      return { fileId:e.fileId, page:e.page, ...(location && {column:location[1], row:Number(location[2])}) };
+    }),
   } }));
 }
 export function reconcileFocusedQuestion(original: Question, one: Check, two: Check, subject: string): GradedQuestion {

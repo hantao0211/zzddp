@@ -104,3 +104,17 @@ test("side-by-side calculations use the numbered subquestion and its own result"
  assert.equal(settleReviewedQuestion(q,[one,{...two,expectedAnswer:"1/2"},{...mixed}]).verdict,"uncertain");
  assert.equal(reconcileFocusedQuestion(q,mixed,mixed,"数学").verdict,"uncertain");
 });
+
+test("alternate target spellings need concrete evidence and matching high-confidence reads", async () => {
+ const { agreedDictationCorrection } = await import("../src/domain/dictation-agreement");
+ const a={...first,label:"听写第2词",studentAnswer:"gon（订正：gone/go）",expectedAnswer:"go/gone（go或gone均可）",
+   confidence:"high" as const,evidence:[{fileId:"ref",page:1,excerpt:"听写 2 go/gone"}]};
+ const b={...check,studentAnswer:"gon（原）；gone、go（订正）",expectedAnswer:"go / gone"};
+ assert.equal(agreedDictationCorrection("英语","work",a,b)?.verdict,"wrong");
+ for (const changed of [{...b,expectedAnswer:"go"},{...b,studentAnswer:"gon（原）；good（订正）"},{...b,confidence:"low" as const},
+    {...b,studentAnswer:"gon（原）；go（订正）"},{...b,verdict:"correct" as const}]) {
+   assert.equal(agreedDictationCorrection("英语","work",a,changed),null);
+ }
+ assert.equal(agreedDictationCorrection("英语","work",{...a,evidence:[]},b),null);
+ assert.equal(agreedDictationCorrection("语文","work",a,b),null);
+});

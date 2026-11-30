@@ -3,7 +3,7 @@ import type { DatabaseSync } from "node:sqlite";
 import { GradingInspectionSchema, GradingVerificationSchema, type GradingReading, type GradingResult } from "../../domain/grading";
 
 export function reviewReadings(db: DatabaseSync, runId: string, result: GradingResult | null, display = false) {
-  const pending = new Set(result?.questions.filter(q => q.verdict === "uncertain" || q.verdict === "passedWithNote").map(q => q.id));
+  const pending = new Set(result?.questions.filter(q => q.verdict === "uncertain" || q.verdict === "passedWithNote" || (display && q.dictationCorrection)).map(q => q.id));
   if (!pending.size || !result) return undefined;
   const stages = {
     verification: "grade-verify-blind-v2", focusOne: "grade-focus-blind-v2-one", focusTwo: "grade-focus-blind-v2-two",

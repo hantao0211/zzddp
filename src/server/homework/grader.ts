@@ -1,3 +1,4 @@
+import { agreedDictationCorrection } from "../../domain/dictation-agreement";
 import type { ReviewPolicy } from "../ai/review-policy";
 import { record } from "../diagnostics/events";
 import { assignmentRequirement, isMemoTrackingPart } from "../../domain/memo-assignment";
@@ -44,6 +45,7 @@ export class HomeworkGrader {
       });
       const questions = first.questions.map(q => ({ ...q, id: createHash("sha256").update(run.id + ":" + q.label).digest("hex") }));
       let result: GradingResult = { version: GRADING_VERSION, scopeComplete: first.scopeComplete && !expectedLabels.length, note: first.note, questions: [] };
+      const agreedCorrections = new Set<string>();
       const routed = new Set<string>();
       const isFigureCount = (q: {question: string; label: string; explanation: string}) =>
         source.subject === "数学" && hasCountingDiagram(q.question + q.label + q.explanation);
@@ -56,13 +58,18 @@ export class HomeworkGrader {
           if (value.checks.length !== questions.length || new Set(value.checks.map(q => q.questionId)).size !== questions.length || value.checks.some(c => !questions.some(q => q.id === c.questionId))) throw new AIServiceError("INVALID_GRADING_VERIFICATION", true, "批改复核题目未完整对应。");
           return value;
         });
-        result = { version: GRADING_VERSION, scopeComplete: first.scopeComplete && second.scopeComplete && !second.omittedLabels.length, note: [...new Set([first.note, ...second.omittedLabels.map(l => `尚未完整识别：${l}`)].filter(Boolean))].join("；"), questions: questions.map(q => reconcileQuestion(q.id, q, second.checks.find(c => c.questionId === q.id)!)) };
+        result = { version: GRADING_VERSION, scopeComplete: first.scopeComplete && second.scopeComplete && !second.omittedLabels.length, note: [...new Set([first.note, ...second.omittedLabels.map(l => `尚未完整识别：${l}`)].filter(Boolean))].join("；"), questions: questions.map(q => {
+          const check = second.checks.find(c => c.questionId === q.id)!;
+          const agreed = agreedDictationCorrection(source.subject, source.primaryPageId, q, check);
+          if (agreed) agreedCorrections.add(q.id);
+          return agreed ?? reconcileQuestion(q.id, q, check);
+        }) };
 
         const policy=this.modelPolicy;
         if(policy && policy.policy.dailyQuestions>0 && policy.policy.monthlyUsd>0){
           const crossChecks: typeof second.checks = [];
           for(const [i, graded] of result.questions.entries()){
-            if(graded.kind!=="objective") continue;
+            if(graded.kind!=="objective" || agreedCorrections.has(graded.id)) continue;
             const original=questions[i], blind=second.checks.find(c=>c.questionId===original.id)!;
             const opposed=[original.verdict,blind.verdict].includes("correct") && [original.verdict,blind.verdict].some(v=>v==="wrong" || v==="blank");
             const distinct=!printedUnitAgreement(original,blind) && original.studentAnswer.trim()!==blind.studentAnswer.trim() && !equivalentAnswer(original.studentAnswer,blind.studentAnswer);

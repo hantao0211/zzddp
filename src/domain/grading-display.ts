@@ -20,6 +20,7 @@ export function gradingTakeaway(q: GradedQuestion, readings: GradingReading[] = 
   if (q.verdict === "correct") return "";
   if (q.verdict === "blank") return "这题还空着，补上答案吧。";
   if (q.verdict === "wrong") {
+    if (q.dictationCorrection && !q.familyReview) return q.explanation;
     const written = numericSlots(q.studentAnswer), expected = numericSlots(q.expectedAnswer);
     if (written && expected && written.length === expected.length && written.length === blankCount(q.question)) {
       const changes = expected.flatMap((value, i) => written[i] !== value ? [`第${i + 1}空填了 ${written[i]}，应填 ${value}`] : []);

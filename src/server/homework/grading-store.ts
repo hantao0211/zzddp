@@ -1,3 +1,4 @@
+import { agreedDictationCorrection } from "../../domain/dictation-agreement";
 import type { MistakeSort } from "../../domain/mistake-sort";
 import { isSignatureRecord, signatureRecord, signatureReview } from "../../domain/grading-signature";
 import type { HomeworkRule } from "../../domain/memory";
@@ -12,7 +13,7 @@ import { resolveUploadTarget } from "./upload-target";
 import { randomUUID, createHash } from "node:crypto";
 import { readFileSync, statSync } from "node:fs";
 import { join } from "node:path";
-import { GRADING_VERSION, GradingResultSchema, emptyCounts, type GradingResult, type GradingSummary, type GradingBatchView, type MistakeView } from "../../domain/grading";
+import { GRADING_VERSION, GradingInspectionSchema, GradingVerificationSchema, GradingResultSchema, emptyCounts, type GradingResult, type GradingSummary, type GradingBatchView, type MistakeView } from "../../domain/grading";
 import type { GradeReview, GradePreview } from "../../domain/grade-review";
 import { HomeworkError, type HomeworkStore } from "./store";
 import type { DailyReport } from "../../domain/homework";
@@ -92,14 +93,60 @@ export class GradingStore {
       throw error;
     }
   }
+  private savedDictationAgreements(runId: string, source: GradingSource, result: GradingResult) {
+    const changes = new Map<string, GradingResult["questions"][number]>();
+    if (source.subject !== "英语" || !result.questions.some(q => q.verdict === "uncertain" && /默写|听写/.test(q.label + q.question))) return changes;
+    const lookup = this.store.db.prepare("SELECT result FROM analysis_cache WHERE key=?");
+    const first = lookup.get("grade-first:" + result.version + ":" + runId);
+    const second = lookup.get("grade-verify-blind-v2:" + result.version + ":" + runId);
+    if (!first || !second) return changes;
+    const inspection = GradingInspectionSchema.parse(JSON.parse(String(first.result)));
+    const blind = GradingVerificationSchema.parse(JSON.parse(String(second.result)));
+    for (const q of result.questions) {
+      if (q.familyReview || q.verdict !== "uncertain") continue;
+      const a = inspection.questions.find(item => item.label === q.label);
+      const b = blind.checks.find(item => item.questionId === q.id);
+      if (!a || !b || createHash("sha256").update(runId + ":" + a.label).digest("hex") !== q.id) continue;
+      const agreed = agreedDictationCorrection(source.subject, source.primaryPageId, a, b);
+      if (agreed) changes.set(q.id, agreed);
+    }
+    return changes;
+  }
+
+  // Called inside a maintenance transaction for the explicitly selected questions only.
+  repairDictationQuestions(runId: string, questionIds: string[]) {
+    const run = this.store.db.prepare("SELECT * FROM grading_runs WHERE active=1 AND status='done' AND id=?").get(runId) as GradingRun | undefined;
+    if (!run?.result) throw new Error("所选批次已更新");
+    const result = GradingResultSchema.parse(JSON.parse(run.result));
+    const source = JSON.parse(run.source) as GradingSource;
+    const changes = this.savedDictationAgreements(runId, source, result);
+    const time = new Date(this.store.now()).toISOString();
+    for (const id of questionIds) {
+      const index = result.questions.findIndex(q=>q.id === id);
+      const updated = changes.get(id);
+      if (!updated || this.store.db.prepare("SELECT 1 FROM grading_previews WHERE run_id=? AND question_id=? AND applied=0").get(runId,id)) throw new Error("所选题目不满足自动更正条件");
+      this.store.db.prepare("INSERT INTO grading_reviews(id,run_id,question_id,previous_question,reason,created_at) VALUES(?,?,?,?,?,?)")
+        .run(randomUUID(),runId,id,JSON.stringify(result.questions[index]),JSON.stringify({actor:"system",reason:"两轮默写原答和订正核对一致"}),time);
+      result.questions[index] = updated;
+      this.syncMistake(run,source,updated);
+      if (this.store.db.prepare("SELECT 1 FROM sqlite_master WHERE name='model_reviews' AND type='table'").get()) {
+        this.store.db.prepare("UPDATE model_reviews SET outcome=? WHERE substr(key,66)=? AND probe=0 AND json_extract(result,'$.questionId')=?")
+          .run("原答错误，已订正",runId,id);
+      }
+    }
+    this.store.db.prepare("UPDATE grading_runs SET result=?,updated_at=? WHERE id=?").run(JSON.stringify(result),time,runId);
+  }
+
   reuseCompleted(run: GradingRun): GradingResult | null {
     const source = JSON.parse(run.source) as GradingSource;
     if (!source.pages?.some(page => page.id === source.primaryPageId)) return null;
     if (source.regradesRunId) return null;
     const key = this.contentKey(source);
-    for (const saved of this.store.db.prepare("SELECT source,result FROM grading_runs WHERE active=1 AND status='done' AND result IS NOT NULL ORDER BY rowid DESC").all() as { source: string; result: string }[]) {
+    for (const saved of this.store.db.prepare("SELECT id,source,result FROM grading_runs WHERE active=1 AND status='done' AND result IS NOT NULL ORDER BY rowid DESC").all() as { id:string; source: string; result: string }[]) {
       const previous = JSON.parse(saved.source) as GradingSource; if (this.contentKey(previous) !== key) continue;
       const result = GradingResultSchema.parse(JSON.parse(saved.result)); if (result.version !== GRADING_VERSION) continue;
+      const agreements = this.savedDictationAgreements(saved.id, previous, result);
+      result.questions = result.questions.map(q => agreements.get(q.id) ?? q);
       const remap = new Map(previous.pages.map((page, i) => [page.id, source.pages[i]]));
       if (result.questions.some(q => q.evidence.some(e => !remap.has(e.fileId)))) continue;
       return { ...result, questions: result.questions.map(q => ({ ...q, id: createHash("sha256").update(run.id + ":" + q.label).digest("hex"), evidence: q.evidence.map(e => ({ ...e, fileId: remap.get(e.fileId)!.id, page: e.page === null ? null : remap.get(e.fileId)!.number })) })) };
@@ -268,6 +315,7 @@ export class GradingStore {
       if (row.applied) return receipt;
       const time = new Date(this.store.now()).toISOString();
       this.store.db.prepare("INSERT INTO grading_reviews(id,run_id,question_id,previous_question,reason,created_at) VALUES(?,?,?,?,?,?)").run(id,run.id,q.id,JSON.stringify(q),JSON.stringify({actor,review}),time);
+      delete q.dictationCorrection;
       Object.assign(q,{ studentAnswer:review.original,expectedAnswer:review.expected,explanation:review.evidence,verdict:review.verdict,verification:"agreed",confidence:"high",familyReview:{correction:review.correction,evidence:review.evidence},cause:"原因待确认",causeExplanation:"",nextStep:"" });
       if (signature) Object.assign(q,signatureRecord(q));
       this.store.db.prepare("UPDATE grading_runs SET result=?,updated_at=? WHERE id=?").run(JSON.stringify(result),time,run.id);
