@@ -54,6 +54,8 @@ function UploadStatusLabel({ status }: { status: UploadView["status"] }) {
 }
 
 function taskListStatus(task: DailyReport["tasks"][number], snapshot: HomeworkSnapshot | null): { kind: StatusKind; label: string } {
+  const gradeCounts = snapshot?.grading?.tasks[task.id];
+  if (gradeCounts && (gradeCounts.pending || gradeCounts.uncertain)) return taskGradingStatus(gradeCounts)!;
   if (snapshot?.completionFeedback?.[task.id]?.latest?.status === "confirmed") return { kind: "done", label: "已做完（家长确认）" };
   if (taskSubmission(task) === "self") {
     if (task.selfCompletion) return { kind: "done", label: "已完成（手动）" };

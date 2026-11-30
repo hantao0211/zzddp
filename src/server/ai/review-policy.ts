@@ -63,12 +63,12 @@ export class ReviewPolicy {
       if (check && check.questionId!==id) throw new HomeworkError(404,"这条复核记录无法定位到原题。");
       return {...base,unfinished:true,question:{...item,id,verdict:"uncertain",verification:"uncertain",confidence:"low",
         explanation:"该批次没有保存最终判定。",causeExplanation:"",nextStep:""},
-        readings:check ? [{...check,stage:"verification"}] : []};
+        readings:check ? [{...check,stage:"crossModel"}] : []};
     }
     const result=GradingResultSchema.parse(JSON.parse(String(row.result)));
     const id=JSON.parse(String(row.item)).id;
     const question=result.questions.find(q=>q.id===id)!;
-    const readings=reviewReadings(this.store.db,String(row.id),result)?.[question.id] || [];
+    const readings=reviewReadings(this.store.db,String(row.id),result,true)?.[question.id] || [];
     return {...base,question,readings};
   }
   private waiting(message: string): never { throw new HomeworkError(409,message); }

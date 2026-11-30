@@ -62,7 +62,7 @@ for (const disagree of [false, true]) test(`grading pipeline ${disagree ? "disag
     assert.equal(firstCalls, 1); assert.equal(verifyCalls, disagree ? 3 : 1); assert.equal(f.store.upload(f.u.id)!.result, raw);
     if (disagree) {
       const batch = f.store.grading.results(date).batches[0];
-      assert.deepEqual(batch.readings?.[batch.result!.questions[0].id].map(r => r.stage), ["verification", "focusOne", "focusTwo"]);
+      assert.deepEqual(batch.readings?.[batch.result!.questions[0].id].map(r => r.stage), ["inspection", "verification", "focusOne", "focusTwo"]);
     }
     if (!disagree) {
       assert.equal(book.items[0].question.cause, "计算错误"); assert.equal(book.items[0].occurrences, 1);
@@ -453,4 +453,28 @@ test("independent numeric readings can echo a unit printed after a single blank"
     assert.equal(reconcileQuestion("q",{...first,question:stem},blind).verdict,"uncertain");
   }
   assert.equal(reconcileQuestion("q",first,{...blind,studentAnswer:"8",expectedAnswer:"8"}).verdict,"uncertain");
+});
+
+test("assignment review separates active work and scopes a parent's confirmation to one question", async () => {
+  const { taskGradingStatus } = await import("../src/domain/grading");
+  const f = fixture();
+  const id = "assignment-a";
+  try {
+    f.store.db.prepare("UPDATE grading_runs SET source=json_set(source,'$.taskIds',json_array(?))").run(id);
+    const status = () => taskGradingStatus(f.store.grading.summary(date).tasks[id])?.label;
+    assert.equal(status(),"等待系统确认");
+    const run = f.store.grading.claim()!;
+    assert.equal(status(),"系统正在确认");
+    const questions = ["one","two"].map(id=>({...question(f.page),id, label:id, verdict:"uncertain" as const, verification:"uncertain" as const}));
+    f.store.grading.save(run,{version:"grading-v2",scopeComplete:true,note:"",questions});
+    assert.equal(status(),"2题待家长确认");
+    assert.deepEqual(f.store.grading.results(date,"assignment-b").batches,[]);
+    const batch = f.store.grading.results(date,id).batches[0];
+    assert.deepEqual(batch.taskIds,[id]);
+    const preview = f.store.grading.proposeReview(run.id,"two",batch.reviewVersions!.two,{original:"5",expected:"5",correction:"",verdict:"correct",evidence:"核对原图可见作答为5。"});
+    f.store.grading.confirmReview(preview.id,"parent");
+    assert.equal(status(),"1题待家长确认");
+    const result = f.store.grading.results(date,id).batches[0].result!;
+    assert.deepEqual(result.questions.map(q=>q.verdict),["uncertain","correct"]);
+  } finally { f.close(); }
 });

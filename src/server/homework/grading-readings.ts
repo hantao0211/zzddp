@@ -1,7 +1,8 @@
+import { createHash } from "node:crypto";
 import type { DatabaseSync } from "node:sqlite";
-import { GradingVerificationSchema, type GradingReading, type GradingResult } from "../../domain/grading";
+import { GradingInspectionSchema, GradingVerificationSchema, type GradingReading, type GradingResult } from "../../domain/grading";
 
-export function reviewReadings(db: DatabaseSync, runId: string, result: GradingResult | null) {
+export function reviewReadings(db: DatabaseSync, runId: string, result: GradingResult | null, display = false) {
   const pending = new Set(result?.questions.filter(q => q.verdict === "uncertain" || q.verdict === "passedWithNote").map(q => q.id));
   if (!pending.size || !result) return undefined;
   const stages = {
@@ -18,5 +19,30 @@ export function reviewReadings(db: DatabaseSync, runId: string, result: GradingR
       if (pending.has(questionId)) (readings[questionId] ??= []).push({ stage, studentAnswer, expectedAnswer, verdict, confidence, explanation });
     }
   }
+  if (display) {
+    const first = lookup.get(`grade-first:${result.version}:${runId}`);
+    if (first) {
+      const parsed = GradingInspectionSchema.safeParse(JSON.parse(String(first.result)));
+      for (const q of parsed.data?.questions ?? []) {
+        const id = createHash("sha256").update(runId + ":" + q.label).digest("hex");
+        if (pending.has(id)) (readings[id] ??= []).unshift(observation("inspection", q));
+      }
+    }
+    const cross = lookup.get(`grade-cross:${result.version}:${runId}`);
+    const checks = cross ? GradingVerificationSchema.shape.checks.parse(JSON.parse(String(cross.result))) : [];
+    if (db.prepare("SELECT 1 FROM sqlite_master WHERE type='table' AND name='model_reviews'").get()) {
+      for (const row of db.prepare("SELECT result FROM model_reviews WHERE substr(key,66)=? AND probe=0 AND result IS NOT NULL").all(runId)) {
+        const check = GradingVerificationSchema.shape.checks.element.safeParse(JSON.parse(String(row.result)));
+        if (check.success && !checks.some(c => c.questionId === check.data.questionId)) checks.push(check.data);
+      }
+    }
+    for (const check of checks) {
+      if (pending.has(check.questionId)) (readings[check.questionId] ??= []).push(observation("crossModel", check));
+    }
+  }
   return readings;
+}
+
+function observation(stage: GradingReading["stage"], {studentAnswer, expectedAnswer, verdict, confidence, explanation}: Omit<GradingReading,"stage">): GradingReading {
+  return {stage, studentAnswer, expectedAnswer, verdict, confidence, explanation};
 }

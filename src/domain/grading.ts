@@ -18,9 +18,10 @@ export type GradedQuestion = z.infer<typeof GradedQuestionSchema>;
 export const GradingResultSchema = z.object({ version: z.enum(["grading-v1", "grading-v2"]), scopeComplete: z.boolean(), note: z.string(), questions: z.array(GradedQuestionSchema).max(80) });
 export type GradingResult = z.infer<typeof GradingResultSchema>;
 export type GradingCounts = { passedWithNote?: number; correct: number; wrong: number; blank: number; uncertain: number; feedback: number };
-export type GradingSummary = GradingCounts & { enabled: boolean; pending: number; failed: number; pages: number; finished: number; incomplete: number; tasks: Record<string, GradingCounts & { pending: number; failed: number; incomplete: number }> };
-export type GradingReading = Pick<GradedQuestion, "studentAnswer" | "expectedAnswer" | "confidence" | "verdict" | "explanation"> & { stage: "verification" | "focusOne" | "focusTwo" };
-export type GradingBatchView = { rulesChanged?: boolean; reviewVersions?: Record<string,string>; previews?: Record<string, import("./grade-review").GradePreview>; readings?: Record<string, GradingReading[]>; failure?: GradingFailure | null; attempts?: number; retryAllowed?: boolean; id: string; title: string; subject: string; status: string; note: string; primaryPageId: string; result: GradingResult | null };
+export type GradingSummary = GradingCounts & { enabled: boolean; pending: number; failed: number; pages: number; finished: number; incomplete: number; tasks: Record<string, GradingCounts & { running?: number; pending: number; failed: number; incomplete: number }> };
+export type GradingReading = Pick<GradedQuestion, "studentAnswer" | "expectedAnswer" | "confidence" | "verdict" | "explanation"> & { stage: "inspection" | "crossModel" | "verification" | "focusOne" | "focusTwo" };
+export const readingStageLabels = {inspection:"初次批改",verification:"独立核对",focusOne:"复查一",focusTwo:"复查二",crossModel:"OpenAI 独立复核"} as const;
+export type GradingBatchView = { taskIds?: string[]; rulesChanged?: boolean; reviewVersions?: Record<string,string>; previews?: Record<string, import("./grade-review").GradePreview>; readings?: Record<string, GradingReading[]>; failure?: GradingFailure | null; attempts?: number; retryAllowed?: boolean; id: string; title: string; subject: string; status: string; note: string; primaryPageId: string; result: GradingResult | null };
 export type MistakeProvenance =
   | { kind: "assignment" | "practice" | "exam"; title: string }
   | { kind: "unmatched"; title?: string };
@@ -77,12 +78,16 @@ export function reconcileQuestion(id: string, first: z.infer<typeof GradingQuest
   return { ...first, ...second, id, verification: "agreed", cause: first.cause === second.cause ? second.cause : "原因待确认", causeExplanation: first.cause === second.cause ? second.causeExplanation : "已确认答案有误，但仅凭这次作答还不能确定错因。" };
 }
 
-export function taskGradingStatus(t?: GradingCounts & { pending: number; failed: number; incomplete: number }) {
+export function taskGradingStatus(t?: GradingSummary["tasks"][string]) {
   if (!t) return null;
-  if (t.pending) return { kind: "pending", label: "批改中" } as const;
+  const processing = t.running ? "系统正在确认" : "等待系统确认";
+  if (t.uncertain) {
+    const other = t.pending ? processing : t.failed ? "部分批改未完成" : t.wrong ? `${t.wrong}道错题` : "";
+    return { kind: "uncertain", label: [`${t.uncertain}题待家长确认`, other].filter(Boolean).join(" · ") } as const;
+  }
+  if (t.pending) return { kind: "pending", label: processing } as const;
   if (t.failed) return { kind: "wrong", label: "批改未完成" } as const;
   if (t.wrong) return { kind: "wrong", label: `${t.wrong}道错题` } as const;
-  if (t.uncertain) return { kind: "uncertain", label: `${t.uncertain}题尚未确认` } as const;
   if (t.blank) return { kind: "blank", label: `${t.blank}题未作答` } as const;
   if (t.passedWithNote) return { kind: "uncertain", label: `${t.passedWithNote}题通过但存疑` } as const;
   if (t.incomplete) return { kind: "uncertain", label: "部分题未完整识别" } as const;

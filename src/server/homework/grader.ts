@@ -60,6 +60,7 @@ export class HomeworkGrader {
 
         const policy=this.modelPolicy;
         if(policy && policy.policy.dailyQuestions>0 && policy.policy.monthlyUsd>0){
+          const crossChecks: typeof second.checks = [];
           for(const [i, graded] of result.questions.entries()){
             if(graded.kind!=="objective") continue;
             const original=questions[i], blind=second.checks.find(c=>c.questionId===original.id)!;
@@ -78,6 +79,7 @@ export class HomeworkGrader {
               result.questions[i]={...graded,verdict:"uncertain",confidence:"low",verification:"uncertain",explanation:"两次核对有分歧，本次跨模型复核未完成，留待确认。"};
               continue;
             }
+            crossChecks.push(review.check);
             const a=reconcileFocusedQuestion(original,{...original,questionId:original.id},review.check,source.subject);
             const b=reconcileFocusedQuestion(original,blind,review.check,source.subject);
             const chosen=[a,b].find((q,index)=>q.verification==="agreed" && (!distinct || equivalentAnswer((index===0?original:blind).studentAnswer,review.check.studentAnswer) || (index===0?original:blind).studentAnswer.trim()===review.check.studentAnswer.trim()));
@@ -85,6 +87,8 @@ export class HomeworkGrader {
             const verdict=result.questions[i].verdict;
             policy.outcome(review.key,verdict==="uncertain"?"仍待确认":verdict===original.verdict?"与初判一致":"已修正初判");
           }
+          if (crossChecks.length) this.store.db.prepare("INSERT OR REPLACE INTO analysis_cache(key,result) VALUES(?,?)")
+            .run(`grade-cross:${GRADING_VERSION}:${run.id}`, JSON.stringify(crossChecks));
         }
       }
       const pending = result.questions.filter(q => q.verdict === "uncertain" && !routed.has(q.id));

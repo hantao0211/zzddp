@@ -1,0 +1,10 @@
+.panel { padding-block: .75rem; min-width: 0; overflow-wrap: anywhere; }
+.panel h4 { display: flex; align-items: center; gap: .4rem; margin: 0 0 .4rem; }
+.item { border-bottom: 1px solid var(--border); }
+.item > summary { padding-block: .75rem; cursor: pointer; }
+.item > summary span { font-size: .85em; color: var(--muted); margin-inline-start: .65rem; }
+.item p { margin: .5rem 0; }
+.rounds { list-style: none; padding: 0; }
+.rounds li { margin: .45rem 0; padding: .6rem .75rem; border-radius: 8px; background: var(--field-bg); }
+.rounds summary { cursor: pointer; font-size: .875rem; }
+.item[open] { padding-bottom: .75rem; }

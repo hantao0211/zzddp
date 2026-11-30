@@ -14,6 +14,7 @@ import { GRADING_STAGE_LABELS } from "@/domain/grading-failure";
 import { gradingProgressText } from "@/domain/grading-progress";
 import { useEffect, useRef, useState } from "react";
 import { homeworkPost, homeworkRequest } from "@/services/homework-gateway";
+import { readingStageLabels } from "@/domain/grading";
 import type { GradedQuestion, GradingReading, GradingBatchView, GradingSummary, MistakeView } from "@/domain/grading";
 import { Image, ChevronLeft, ChevronRight, ChevronUp, MessageCircle, PencilLine, Lightbulb, X } from "lucide-react";
 import type { MistakeSort } from "@/domain/mistake-sort";
@@ -66,7 +67,7 @@ export function QuestionCard({ showChat = true, question, date, subject, title, 
         <div><dt><PencilLine aria-hidden="true" />{signature ? "签名及日期" : q.verdict === "uncertain" ? "AI 读到的作答" : "识别到的作答"}</dt><dd>{q.studentAnswer || "未填写或未识别清楚"}</dd></div>
         {q.expectedAnswer && q.verdict !== "uncertain" && q.verdict !== "passedWithNote" && <div><dt><Lightbulb aria-hidden="true" />{q.verdict === "feedback" ? "参考思路" : "参考答案"}</dt><dd>{q.expectedAnswer}</dd></div>}
       </dl>
-      {readings.map(r => <div key={r.stage} className="grade-reading"><strong>{{ verification: "独立核对", focusOne: "复查一", focusTwo: "复查二" }[r.stage]}</strong>
+      {readings.map(r => <div key={r.stage} className="grade-reading"><strong>{readingStageLabels[r.stage]}</strong>
         <p>AI 读到：{r.studentAnswer || "未辨清"} · {filterLabels[r.verdict]} · 把握{{ high: "高", medium: "中", low: "低" }[r.confidence]}</p>
         {r.explanation && <p>{r.explanation}</p>}
       </div>)}

@@ -71,7 +71,7 @@ export class HomeworkHTTP {
       if (path === "/grading" && req.method === "GET") {
         const date = DaySchema.safeParse(url.searchParams.get("date"));
         if (!date.success) throw new HomeworkError(400, "请选择有效的作业日期。");
-        json(res, this.store.grading.results(date.data)); return;
+        json(res, this.store.grading.results(date.data, url.searchParams.get("taskId") ?? undefined)); return;
       }
       if (path === "/grading/review" && req.method === "POST") {
         if (!viewer || !isParent(viewer)) throw new HomeworkError(403,"请家长核对本题。");

@@ -304,15 +304,17 @@ export class GradingStore {
       for (const id of source.taskIds) {
         const t = summary.tasks[id] ||= { ...emptyCounts(), pending: 0, failed: 0, incomplete: 0 };
         for (const key of Object.keys(counts) as (keyof typeof counts)[]) t[key] = (t[key] ?? 0) + counts[key];
+        if (run.status === "running") t.running = (t.running ?? 0) + 1;
         t.pending += pending; t.failed += failed; t.incomplete += incomplete;
       }
     }
     return summary;
   }
-  results(date: string): { summary: GradingSummary; batches: GradingBatchView[] } {
-    return { summary: this.summary(date), batches: (this.store.db.prepare("SELECT * FROM grading_runs WHERE date=? AND active=1 ORDER BY rowid").all(date) as (GradingRun & { primary_page_id: string })[]).map(run => { const source = JSON.parse(run.source) as GradingSource;
+  results(date: string, taskId?: string): { summary: GradingSummary; batches: GradingBatchView[] } {
+    const scope = taskId === undefined ? "" : " AND EXISTS (SELECT 1 FROM json_each(grading_runs.source, '$.taskIds') WHERE value=?)";
+    return { summary: this.summary(date), batches: (this.store.db.prepare("SELECT * FROM grading_runs WHERE date=? AND active=1" + scope + " ORDER BY rowid").all(date, ...(taskId === undefined ? [] : [taskId])) as (GradingRun & { primary_page_id: string })[]).map(run => { const source = JSON.parse(run.source) as GradingSource;
       const result = run.result ? GradingResultSchema.parse(JSON.parse(run.result)) : null;
-      const readings = reviewReadings(this.store.db, run.id, result);
+      const readings = reviewReadings(this.store.db, run.id, result, true);
       const reviewVersions = Object.fromEntries((result?.questions || []).map(q => [q.id,digest(q)]));
       for (const question of result?.questions || []) {
         if (isSignatureRecord(question)) {
@@ -334,7 +336,7 @@ export class GradingStore {
         const q = result?.questions.find(item => item.id === row.question_id);
         if (q && reviewVersions[q.id] === row.base) previews[q.id] = {...(isSignatureRecord(q) ? signatureReview(JSON.parse(row.payload)) : JSON.parse(row.payload)),id:row.id,label:q.label,applied:false};
       }
-      return { rulesChanged: run.status === "done" && this.changedRules(source) !== null, reviewVersions, previews, readings, attempts: run.attempts, retryAllowed: run.status === "failed" && run.attempts < 6, failure: run.status === "done" ? null : this.failure(run.id), id: run.id, subject: source.subject, title: source.title, status: run.status, note: run.note, primaryPageId: run.primary_page_id, result }; }) };
+      return { taskIds: source.taskIds, rulesChanged: run.status === "done" && this.changedRules(source) !== null, reviewVersions, previews, readings, attempts: run.attempts, retryAllowed: run.status === "failed" && run.attempts < 6, failure: run.status === "done" ? null : this.failure(run.id), id: run.id, subject: source.subject, title: source.title, status: run.status, note: run.note, primaryPageId: run.primary_page_id, result }; }) };
   }
   private failure(runId: string): GradingFailure | null {
     const row = this.store.db.prepare("SELECT code,stage,failed_at,source FROM grading_diagnostics WHERE run_id=?").get(runId) as { code: string; stage: GradingStage; failed_at: string; source: GradingFailure["source"] } | undefined;
