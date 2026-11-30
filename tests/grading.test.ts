@@ -505,3 +505,31 @@ test("dictation routes genuinely disputed spellings, and accepts independently a
     } finally { f.close(); }
   }
 });
+test("printed vocabulary stays attached to dictation answers and can independently carry another assignment",()=>{
+  const f=fixture(undefined,"英语","单词听写");
+  try {
+    const words="apple pear plum lime";
+    const first=JSON.parse(String(f.store.db.prepare("SELECT result FROM uploads WHERE id=?").get(f.u.id)!.result));
+    first.pages[0].content="白板手写英语单词："+words;
+    f.store.db.prepare("UPDATE uploads SET result=? WHERE id=?").run(JSON.stringify(first),f.u.id);
+    const upload=f.store.begin({date,kind:"homework",files:[{name:"word-list.png",size:1,sha256:"c".repeat(64)}]});
+    const file=upload.files[0].id, ref=file+"-p1";
+    f.store.stored(file,"image/png"); f.store.setPages(file,[{id:ref,file_id:file,number:1}]); f.store.finalize(upload.id);
+    f.store.recognized(f.store.claim()!,{pages:[{fileId:ref,readable:true,subject:"英语",book:null,printedPage:null,
+      content:"上半页手写翻译。四、默写：印刷词表 "+words+"，表内未见学生手写作答。",uncertainties:[]}]},["英语"],false,0,"");
+    const task=(id:string,title:string,ids:string[])=>({id,subject:"英语",title,requirement:title,format:"written",coverage:"complete",missing:[],
+      evidence:ids.map(fileId=>({fileId,page:1,excerpt:"模拟记录"})),memoEvidence:[]});
+    const report=DailyReportSchema.parse({date,memoId:"memo",updatedAt:"",tasks:[task("words","单词默写",[ref,f.page])],unclassified:[],uncertainties:[],unassigned:[]});
+    const queue=()=>{
+      f.store.transaction(()=>f.store.grading.queueDay(date,report));
+      return f.store.db.prepare("SELECT source FROM grading_runs WHERE active=1").all().map(r=>JSON.parse(String(r.source)));
+    };
+    const [answer,...others]=queue();assert.equal(others.length,0);assert.equal(answer.primaryPageId,f.page);
+    assert.deepEqual(answer.dictationReferenceIds,[ref]);assert.ok(answer.pages.some((p:{id:string})=>p.id===ref));
+    const translation=DailyReportSchema.shape.tasks.element.parse(task("translation","短语翻译",[ref]));
+    report.tasks.push(translation);
+    assert.deepEqual(queue().find(q=>q.primaryPageId===ref).taskIds,["translation"]);
+    report.tasks=[report.tasks[0]];report.tasks[0].evidence=report.tasks[0].evidence.filter(e=>e.fileId===ref);
+    assert.equal(queue().find(q=>q.primaryPageId===ref).title,"单词默写");
+  } finally {f.close()}
+});

@@ -19,7 +19,7 @@ export const ExtractedHomeworkSchema = z.object({
   pages: z.array(z.object({
     fileId: z.string(), readable: z.boolean(), subject: SubjectSchema.nullable(),
     book: z.string().max(300).nullable(), printedPage: z.string().max(100).nullable(),
-    content: z.string().max(7000), studyTrace: StudyTraceSchema.nullable().default(null), uncertainties: z.array(z.string().max(500)).max(15),
+    content: z.string().max(7000), dictationRole: z.enum(["wordList", "answers", "mixed", "unknown"]).optional(), studyTrace: StudyTraceSchema.nullable().default(null), uncertainties: z.array(z.string().max(500)).max(15),
   })).min(1).max(10),
 });
 export const HomeworkTaskSchema = z.object({

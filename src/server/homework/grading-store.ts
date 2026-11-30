@@ -5,6 +5,7 @@ import type { HomeworkRule } from "../../domain/memory";
 import { LearnedMemories } from "./memory";
 import { reviewReadings } from "./grading-readings";
 import { mixedCalculationReading, singleCalculation, settleReviewedQuestion } from "../../domain/grading-decision";
+import { dictationPagePairs } from "../../domain/dictation-pages";
 import { isWrittenTask } from "../../domain/written-completion";
 import { automaticAttemptLimit } from "../../domain/homework-usage";
 import { selectedSubmissionReport } from "./selected-submission";
@@ -20,7 +21,7 @@ import type { DailyReport } from "../../domain/homework";
 export function hasCountingDiagram(text: string) {
   return /数一数|图案|分组|圈一圈|圈出|每.{1,4}一份|(?:图形|图中|下图|图上).{0,12}(数量|个数|共有|一共|多少|分数)/u.test(text);
 }
-export type GradingSource = { regradesRunId?: string; assignmentSheets?: (string | null)[]; countDiagram?: boolean; familyRules?: HomeworkRule[]; date: string; title: string; subject: string; assigned: boolean; requirements: string[]; taskIds: string[]; primaryPageId: string; pages: { id: string; file_id: string; number: number }[]; expectedLabels: string[] };
+export type GradingSource = { dictationReferenceIds?: string[]; regradesRunId?: string; assignmentSheets?: (string | null)[]; countDiagram?: boolean; familyRules?: HomeworkRule[]; date: string; title: string; subject: string; assigned: boolean; requirements: string[]; taskIds: string[]; primaryPageId: string; pages: { id: string; file_id: string; number: number }[]; expectedLabels: string[] };
 export type GradingRun = { id: string; primary_page_id?: string; source: string; status: string; attempts: number; result: string | null; note: string };
 const digest = (v: unknown) => createHash("sha256").update(JSON.stringify(v)).digest("hex");
 export class GradingStore {
@@ -181,7 +182,7 @@ export class GradingStore {
   queueDay(date: string, report: DailyReport | null) {
     if (!this.store.autoGradingEnabled) return;
     const scoped = this.selectedScope(report); report = scoped.report;
-    const pages = this.store.uploads(date).filter(u => u.kind === "homework" && u.result).flatMap(u => (JSON.parse(u.result!).pages as { fileId: string; subject: string | null; book: string | null; printedPage?: string | null; content?: string }[]).map(p => {
+    const pages = this.store.uploads(date).filter(u => u.kind === "homework" && u.result).flatMap(u => (JSON.parse(u.result!).pages as { fileId: string; subject: string | null; book: string | null; printedPage?: string | null; dictationRole?: "wordList"|"answers"|"mixed"|"unknown"; content?: string }[]).map(p => {
       const target = resolveUploadTarget(this.store, u.id);
       const assigned = target && report?.tasks.some(t => t.id === target.taskId && t.evidence.some(e => e.fileId === p.fileId));
       return { ...p, subject: p.subject || (assigned ? target.subject : null), page: this.store.page(p.fileId) };
@@ -189,6 +190,7 @@ export class GradingStore {
     // Inferred labels and task IDs may change without changing the work to grade.
     const previous = this.store.db.prepare("SELECT * FROM grading_runs WHERE date=? AND active=1 ORDER BY rowid").all(date) as (GradingRun & { primary_page_id: string })[];
     const sourcesByPage = new Map(previous.map(run => [run.primary_page_id, JSON.parse(run.source) as GradingSource]));
+    const dictationPairs = new Map(report?.tasks.map(task => [task.id, dictationPagePairs(task, pages.filter(p=>p.page && !scoped.excluded.has(p.fileId)))]));
     const memories = new LearnedMemories(this.store);
     const byContent = new Map(previous.filter(run => {
       const source = JSON.parse(run.source) as GradingSource;
@@ -201,7 +203,7 @@ export class GradingStore {
       const primary = pages[index]; if (!primary.page || !primary.subject) continue;
       if (scoped.excluded.has(primary.fileId)) continue;
       const related = report?.tasks.filter(t => t.evidence.some(e => e.fileId === primary.fileId)) || [];
-      const written = related.filter(isWrittenTask);
+      const written = related.filter(task => isWrittenTask(task) && !Array.from(dictationPairs.get(task.id)?.values() ?? []).some(refs=>refs.has(primary.fileId)));
       if (related.length && !written.length) continue;
       const linked = new Set(written.flatMap(task => task.evidence.map(e => e.fileId)));
       const candidates = pages.filter(p => p.page && p.subject === primary.subject && !scoped.excluded.has(p.fileId)
@@ -211,8 +213,11 @@ export class GradingStore {
       // Use printed order when available. Keep upload order for unnumbered sheets.
       if (candidates.every(p => sheet(p) !== null)) candidates.sort((a, b) => Number(sheet(a)) - Number(sheet(b)));
       const position = candidates.findIndex(p => p.fileId === primary.fileId);
-      const context = candidates.slice(Math.max(0, position - 1), position + 2);
+      const referenceIds = new Set(written.flatMap(task => [...(dictationPairs.get(task.id)?.get(primary.fileId) ?? [])]));
+      const neighbors = candidates.slice(Math.max(0, position - 1), position + 2);
+      const context = candidates.filter(p=>neighbors.includes(p) || referenceIds.has(p.fileId));
       const source: GradingSource = { date, title: written.map(t => t.title).join("、") || primary.book || "已上传作业", subject: primary.subject, assigned: !!written.length, requirements: written.map(t => t.inferredScope ? `${t.requirement}；${t.inferredMeaning?.description||""}检查范围根据已传作业推断：${t.inferredScope.description}；${t.inferredScope.note}` : t.requirement), taskIds: written.map(t => t.id), primaryPageId: primary.fileId, pages: context.map(p => p.page!), expectedLabels: written.flatMap(t => t.writtenCompletion?.parts.filter(p => p.evidence.fileId === primary.fileId).map(p => p.label) || []) };
+      if (referenceIds.size) source.dictationReferenceIds = [...referenceIds];
       if (primary.subject === "数学" && hasCountingDiagram([primary.content, ...source.expectedLabels].join(" "))) source.countDiagram = true;
       if (linked.size && candidates.length > 1) source.assignmentSheets = candidates.map(sheet);
       // Freeze conventions for this page across retries and independent checks.

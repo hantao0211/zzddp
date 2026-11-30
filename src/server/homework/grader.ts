@@ -81,7 +81,7 @@ export class HomeworkGrader {
             const distinct=!printedUnitAgreement(original,blind) && original.studentAnswer.trim()!==blind.studentAnswer.trim() && !equivalentAnswer(original.studentAnswer,blind.studentAnswer);
             if(!opposed && !distinct) continue;
             routed.add(original.id);
-            const evidenceIds=new Set(original.evidence.map(e=>e.fileId));
+            const evidenceIds=new Set([...original.evidence.map(e=>e.fileId), ...(source.dictationReferenceIds ?? [])]);
             const pages=verificationPages(source.pages, source.primaryPageId, [original]).filter(p=>evidenceIds.has(p.id));
             const target=blindGradingQuestions(questions,[original]);
             const photo=[...this.images.images(pages), ...(isFigureCount(original) ? details : [])];
