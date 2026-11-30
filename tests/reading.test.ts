@@ -262,3 +262,22 @@ test("shelf marks preserve legacy progress, advance on a new log, and survive re
   }finally{reopened.close();}
  }finally{f.cleanup();}
 });
+
+test("a server-timed session across Shanghai midnight earns on its start day; manual backfills do not",()=>{
+ const f=fixture();
+ try{
+  f.setTime("2026-11-20T23:40:00+08:00");
+  const timed=f.input();
+  f.store.startTimer(timed.id,timed.bookId,child);
+  f.setTime("2026-11-21T00:08:00+08:00");
+  const manual=f.store.save(f.input(timed.date),child);
+  assert.equal(manual.pointsAdded,0);
+  assert.equal(manual.log.backfilled,true);
+  const saved=f.store.save({...timed,separateSession:true},child);
+  assert.equal(saved.log.date,"2026-11-20");
+  assert.equal(saved.log.backfilled,false);
+  assert.equal(saved.pointsAdded,f.store.rules().dailyPoints);
+  assert.equal(f.store.save(timed,child).pointsAdded,0);
+  assert.equal(f.store.save(f.input(),child).pointsAdded,f.store.rules().dailyPoints);
+ }finally{f.cleanup();}
+});
