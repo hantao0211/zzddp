@@ -130,3 +130,16 @@ test("同号翻译按大题和照片定位，跨页材料仍供核对", () => {
  const linked = {...translation, evidence:[...translation.evidence, {fileId:"photo-a", page:1, excerpt:"阅读材料"}]};
  assert.deepEqual(verificationPages(pages, "photo-b", [linked]), [pages[1], pages[0]]);
 });
+
+test("a copying row keeps the left and right word groups separate without revealing their words", () => {
+  const make = (id:string, excerpt:string) => ({...first,id,label:"词语（抄两遍）",evidence:[{fileId:"sample",page:1,excerpt}]});
+  const left=make("left","第7行左栏：春风两遍"), right=make("right","第7行右栏：秋雨两遍");
+  const onlyText=make("other","写着第7行左栏的说明");
+  const questions=[left,right,onlyText];
+  const result=blindGradingQuestions(questions);
+  assert.deepEqual(result.map(q=>q.locator.pages[0]),[
+    {fileId:"sample",page:1,row:7,column:"左"}, {fileId:"sample",page:1,row:7,column:"右"}, {fileId:"sample",page:1}
+  ]);
+  assert.deepEqual(blindGradingQuestions(questions,[right]),[result[1]]);
+  assert.doesNotMatch(JSON.stringify(result), /春风|秋雨/);
+});

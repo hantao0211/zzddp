@@ -22,8 +22,11 @@ export function blindGradingQuestions(questions: Question[], selected: Pick<Ques
     part: q.label.match(/短语翻译|句子翻译|英译中|中译英|翻译|回答问题|选词填空|涂色|画图|填空|选择|计算|判断|默写|听写|抄写|作文/)?.[0] || null,
     pages: q.evidence.map(e => {
       // Forward a printed location per image, never the answer-bearing evidence excerpt.
-      const location = /^\s*(左|右)(?:列|栏)\s*(?:第\s*)?(\d{1,3})(?!\d)/u.exec(e.excerpt);
-      return { fileId:e.fileId, page:e.page, ...(location && {column:location[1], row:Number(location[2])}) };
+      const rowFirst = /^\s*第\s*(\d{1,3})\s*行\s*(左|右)\s*(?:列|栏)/u.exec(e.excerpt);
+      const columnFirst = /^\s*(左|右)(?:列|栏)\s*(?:第\s*)?(\d{1,3})(?!\d)/u.exec(e.excerpt);
+      const location = rowFirst ? {row:Number(rowFirst[1]), column:rowFirst[2]}
+        : columnFirst ? {row:Number(columnFirst[2]), column:columnFirst[1]} : {};
+      return {fileId:e.fileId, page:e.page, ...location};
     }),
   } }));
 }
