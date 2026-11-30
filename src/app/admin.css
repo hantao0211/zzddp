@@ -57,3 +57,6 @@
 .review-usage-pages { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-top: 8px; }
 .review-usage-pages button { min-height: 44px; }
 .review-usage-row { display: grid; gap: 2px; padding: 10px 0; border-top: 1px solid var(--theme-border); overflow-wrap: anywhere; }
+
+.review-question-link { display:flex; align-items:center; justify-content:space-between; gap:8px; width:100%; min-height:44px; text-align:start; background:transparent; color:var(--accent); border:0; padding:0; font:inherit; cursor:pointer; }
+.review-question-link svg { flex:none; }

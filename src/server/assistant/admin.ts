@@ -40,6 +40,10 @@ export class AdminHTTP {
     }
     // Family members and assistant spend limits can only be administered by an administrator.
     if (viewer.role !== "admin") throw new HomeworkError(403, "只有家庭管理员可以管理账号和额度。");
+    const reviewedQuestion = path.match(/^\/assistant-api\/admin\/model-reviews\/([a-f0-9]{64}\.[a-f0-9-]{36,64})\/question$/);
+    if (reviewedQuestion && request.method === "GET" && this.modelPolicy) {
+      json(response, this.modelPolicy.question(reviewedQuestion[1])); return;
+    }
     if (path === "/assistant-api/admin/model-policy" && request.method === "PATCH") {
       const parsed=ModelPolicySchema.safeParse(await body());
       if(!parsed.success) throw new HomeworkError(400,"请检查模型名称、美元预算和每日题数。");

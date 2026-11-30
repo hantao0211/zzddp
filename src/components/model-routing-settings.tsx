@@ -1,15 +1,41 @@
 "use client";
 import { NumberInput } from "./number-input";
-import { Workflow } from "lucide-react";
-import { useState } from "react";
+import { ChevronRight, Workflow } from "lucide-react";
+import { useEffect, useState } from "react";
 import { accountRequest } from "./account-login";
-import { reviewModels, type ModelOverview } from "../domain/model-policy";
+import { reviewModels, type ModelOverview, type ReviewedQuestion } from "../domain/model-policy";
+
+import { ReadingCheckinDialog } from "./reading-checkin-dialog";
+import { QuestionCard } from "./grading-panel";
+
+function ReviewQuestionDialog({reviewKey,close}:{reviewKey:string;close:()=>void}) {
+  const [detail,setDetail]=useState<ReviewedQuestion | null>(null);
+  const [error,setError]=useState("");
+  const [attempt,retry]=useState(0);
+  useEffect(()=>{
+    const controller=new AbortController();
+    setError("");
+    accountRequest("admin/model-reviews/"+encodeURIComponent(reviewKey)+"/question",undefined,"GET",controller.signal)
+      .then(value=>{if(!controller.signal.aborted)setDetail(value);})
+      .catch(e=>{if(!controller.signal.aborted)setError(e.message);});
+    return ()=>controller.abort();
+  },[reviewKey,attempt]);
+  return <ReadingCheckinDialog title="复核题目" backText="返回明细" onBack={close}>
+    {detail ? <>
+      <p className="grade-detail-source">{detail.date} · {detail.subject} · {detail.title}{detail.archived && " · 历史批次"}</p>
+      {detail.unfinished && <p>这次批改未完成，以下保留当时的识读和复核记录。</p>}
+      <QuestionCard detailMode showChat={false} {...detail} />
+    </> : error ? <p role="alert">{error} <button className="text-button" onClick={()=>retry(attempt+1)}>重试</button></p>
+      : <p role="status">正在读取题目…</p>}
+  </ReadingCheckinDialog>;
+}
 
 const pageSize = 5;
 const usd = (value:number) => "$" + value.toLocaleString("en-US",{maximumFractionDigits:4});
 export function ModelRoutingSettings({data,refresh}:{data:ModelOverview;refresh:()=>Promise<void>}) {
   const [draft,setDraft]=useState(data.policy);
   const [busy,setBusy]=useState(false),[message,setMessage]=useState("");
+  const [questionKey,setQuestionKey]=useState<string | null>(null);
   const [page,setPage]=useState(0);
   const pages=Math.ceil(data.recent.length/pageSize);
   const current=Math.min(page,Math.max(0,pages-1));
@@ -41,10 +67,14 @@ export function ModelRoutingSettings({data,refresh}:{data:ModelOverview;refresh:
         <button type="button" className="text-button" disabled={current+1>=pages} onClick={()=>setPage(current+1)}>下一页</button>
       </div>}
       {visible.length===0?<p>还没有 OpenAI 复核记录。</p>:visible.map((r,i)=><article key={current*pageSize+i} className="review-usage-row">
-        <strong>{r.title}</strong>
+        {r.questionKey ? <button type="button" className="review-question-link" aria-label={`查看题目：${r.title}`} onClick={()=>setQuestionKey(r.questionKey!)}>
+          <strong>{r.title}</strong><ChevronRight size={18} aria-hidden="true" />
+        </button> : <strong>{r.title}</strong>}
+        {r.unavailableReason && <small>{r.unavailableReason}</small>}
         <small>{r.day} · {r.reason} · {r.model}</small>
         <small>{r.outcome || ({failed:"调用失败",interrupted:"调用中断",running:"复核中"}[r.status] ?? "已完成")} · {r.estimate===null?"预留":"预估"} {usd(r.estimate ?? r.amount)}</small>
       </article>)}
     </details>
+    {questionKey && <ReviewQuestionDialog key={questionKey} reviewKey={questionKey} close={()=>setQuestionKey(null)} />}
   </section>;
 }

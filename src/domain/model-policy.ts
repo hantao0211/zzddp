@@ -1,3 +1,4 @@
+import type { GradedQuestion, GradingReading } from "./grading";
 import { z } from "zod";
 
 export const reviewModels = ["gpt-6.1-terra", "gpt-6-luna", "gpt-6.1-sol"] as const;
@@ -9,8 +10,12 @@ export const ModelPolicySchema = z.object({
 }).strict();
 export type ModelPolicy = z.infer<typeof ModelPolicySchema>;
 export type ReviewEntry = {
-  day: string; title: string; reason: string; model: string; status: string; amount: number; estimate: number | null; outcome: string;
+  questionKey?: string | null; unavailableReason?: string | null; day: string; title: string; reason: string; model: string; status: string; amount: number; estimate: number | null; outcome: string;
 };
 export type ModelOverview = {
   policy: ModelPolicy; usedUsd: number; today: number; recent: ReviewEntry[]; configured: boolean;
+};
+export type ReviewedQuestion = {
+  date: string; subject: string; title: string; pageId: string; archived: boolean; unfinished?: boolean;
+  question: GradedQuestion; readings: GradingReading[];
 };

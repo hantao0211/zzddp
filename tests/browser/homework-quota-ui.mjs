@@ -7,7 +7,7 @@ const base=process.env.SMOKE_BASE_URL,output=process.env.SMOKE_OUTPUT_DIR;assert
 let role='admin',limit=100,failNext=false;const writes=[],errors=[];
 const viewer=()=>({id:'11111111-1111-4111-8111-111111111111',username:'synthetic',name:'模拟家长',role});
 const usage=()=>({day:'2026-11-22',total:60,tracked:4,untracked:56,returned:2,failed:1,running:0,interrupted:1,phases:[{phase:'inspection',calls:2},{phase:'verification',calls:1},{phase:'organization',calls:1}],assignments:[{date:'2026-11-20',title:'数学 P74',calls:3,failed:1},{date:'2026-11-20',title:'当天作业',calls:1,failed:0}],recent:[{id:4,date:'2026-11-20',title:'当天作业',phase:'organization',attempt:1,startedAt:'2026-11-22T04:10:00Z',status:'interrupted',reason:''},{id:3,date:'2026-11-20',title:'数学 P74',phase:'verification',attempt:2,startedAt:'2026-11-22T04:09:00Z',status:'failed',reason:'AI返回格式无法使用'},{id:2,date:'2026-11-20',title:'数学 P74',phase:'inspection',attempt:2,startedAt:'2026-11-22T04:08:00Z',status:'returned',reason:''},{id:1,date:'2026-11-20',title:'数学 P74',phase:'inspection',attempt:1,startedAt:'2026-11-22T04:07:00Z',status:'returned',reason:''}]});
-const reviews=Array.from({length:12},(_,i)=>({day:'2026-11-22',title:'模拟复核 '+(i+1),reason:'识读冲突',model:'模拟模型',status:'done',outcome:'已完成',amount:0.01,estimate:0.008}));
+const reviews=Array.from({length:12},(_,i)=>({day:'2026-11-22',title:'模拟复核 '+(i+1),questionKey:i===5?'sample-key':null,reason:'识读冲突',model:'模拟模型',status:'done',outcome:'已完成',amount:0.01,estimate:0.008}));
 const overview=()=>({viewer:viewer(),days:[],memories:[],knowledge:{rules:[],corrections:[],history:[]},legacyAccess:false,limits:{chat:100,asr:30,tts:40},usage:{chat:0,asr:0,tts:0},day:'2026-11-22',service:{provider:'synthetic',model:'synthetic-model'},features:{autoGrading:true,writtenCompletion:true},homeworkQuota:{day:'2026-11-22',calls:60,limit},homeworkUsage:usage(),modelRouting:{policy:{dailyModel:"deepseek-flash",reviewModel:"gpt-6.1-terra",monthlyUsd:3,dailyQuestions:3},usedUsd:0,today:0,recent:reviews}});
 const browser=await chromium.launch({headless:true,args:['--no-sandbox','--host-resolver-rules=MAP 14.103.24.55 127.0.0.1']});
 try{
@@ -16,6 +16,8 @@ try{
   const request=route.request(),path=new URL(request.url()).pathname,send=v=>route.fulfill({contentType:'application/json',body:JSON.stringify(v)});
   if(path.endsWith('/status'))return send({authenticated:true,accounts:true,setupRequired:false,viewer:viewer()});
   if(path.endsWith('/admin/overview'))return send(overview());
+  if(path.endsWith('/admin/model-reviews/sample-key/question'))return send({date:'2026-11-19',subject:'数学',title:'模拟作业',pageId:'sample-photo',archived:true,readings:[],question:{id:'selected',evidence:[{fileId:'sample-photo',page:1,excerpt:'合成'}],label:'第六题',question:'模拟第六题的题干',studentAnswer:'3',expectedAnswer:'3',explanation:'正确',verdict:'correct',confidence:'high',causeExplanation:'',nextStep:'',knowledgePoints:[]}});
+  if(path.endsWith('/learning/pages/sample-photo'))return route.fulfill({contentType:'image/png',body:Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+aOykAAAAASUVORK5CYII=','base64')});
   if(path.endsWith('/admin/accounts')){assert.equal(role,'admin');return send({items:[]});}
   if(path.endsWith('/admin/homework-quota')){assert.equal(request.method(),'PATCH');assert.notEqual(role,'child');const body=request.postDataJSON();writes.push(body);assert.deepEqual(Object.keys(body),['dailyCalls']);assert.equal(typeof body.dailyCalls,'number');if(failNext){failNext=false;return route.fulfill({status:503,contentType:'application/json',body:JSON.stringify({error:'模拟保存暂未成功'})});}limit=body.dailyCalls;return send(overview().homeworkQuota);}
   throw Error('Unexpected synthetic endpoint '+path);
@@ -29,6 +31,14 @@ try{
  const prev=pager.getByRole('button',{name:'上一页'}),next=pager.getByRole('button',{name:'下一页'});
  assert.ok(await prev.isDisabled());assert.equal(await rows.count(),5);
  await next.click();assert.equal(await rows.first().innerText(),'模拟复核 6');
+ await page.getByRole('button',{name:'查看题目：模拟复核 6'}).click();
+ const dialog=page.getByRole('dialog',{name:'复核题目'});
+ await dialog.getByText('模拟第六题的题干').waitFor();
+ assert.match(await dialog.innerText(),/历史批次/);
+ await dialog.getByRole('button',{name:'原题照片',exact:true}).click();
+ await dialog.getByAltText('这道题所在的作业原图').waitFor();
+ await dialog.getByRole('button',{name:'返回明细'}).click();
+ assert.equal(await dialog.count(),0);assert.equal(await rows.first().innerText(),'模拟复核 6');
  await next.click();assert.deepEqual(await rows.allTextContents(),['模拟复核 11','模拟复核 12']);
  assert.ok(await next.isDisabled());await prev.click();
  await summary.click();await summary.click();assert.equal(await rows.first().innerText(),'模拟复核 1');

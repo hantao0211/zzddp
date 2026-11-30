@@ -1,8 +1,9 @@
 import { createHash, randomUUID } from "node:crypto";
 import { z } from "zod";
-import { ModelPolicySchema, type ModelPolicy, type ModelOverview, type ReviewEntry } from "../../domain/model-policy";
+import { ModelPolicySchema, type ModelPolicy, type ModelOverview, type ReviewEntry, type ReviewedQuestion } from "../../domain/model-policy";
 import { shanghaiDay } from "../../domain/homework";
-import { GradingVerificationSchema } from "../../domain/grading";
+import { reviewReadings } from "../homework/grading-readings";
+import { GRADING_VERSION, GradingQuestionSchema, GradingResultSchema, GradingVerificationSchema } from "../../domain/grading";
 import { aiTransport } from "./transport";
 import { VisionAI, type AIConfiguration, type AIImage, type OpenAIAccounting } from "./provider";
 import { HomeworkError, type HomeworkStore } from "../homework/store";
@@ -11,6 +12,15 @@ type Review = z.infer<typeof GradingVerificationSchema>["checks"][number];
 type Call = { key: string; title: string; reason: string; probe?: boolean; identity?:string; current?:()=>boolean };
 // Standard API, USD per million tokens. Count input before each chargeable request.
 const prices = {"gpt-6.1-terra":[1,5],"gpt-6-luna":[0.1,0.5],"gpt-6.1-sol":[2,10]} as const;
+// A billed call's key contains its exact grading run. Older failed calls lack a
+// result ID, but the task title and unique label were stored together in that run.
+const questionJoin = `LEFT JOIN grading_runs g ON r.probe=0 AND g.id=substr(r.key,66)
+  LEFT JOIN submitted_pages p ON p.id=g.primary_page_id
+  LEFT JOIN analysis_cache a ON g.result IS NULL AND a.key='grade-first:${GRADING_VERSION}:' || g.id
+  LEFT JOIN json_each(coalesce(g.result,a.result),'$.questions') q ON p.id IS NOT NULL AND
+    CASE WHEN g.result IS NOT NULL AND json_extract(r.result,'$.questionId') IS NOT NULL
+      THEN json_extract(q.value,'$.id')=json_extract(r.result,'$.questionId')
+      ELSE r.title=json_extract(g.source,'$.title') || ' · ' || json_extract(q.value,'$.label') END`;
 export class ReviewPolicy {
   constructor(private store: HomeworkStore, private initial: AIConfiguration, private env: Record<string,string|undefined> = process.env, private request: typeof fetch = fetch) {
     store.db.exec(`CREATE TABLE IF NOT EXISTS model_policy(id INTEGER PRIMARY KEY CHECK(id=1), config TEXT NOT NULL);
@@ -33,8 +43,33 @@ export class ReviewPolicy {
     return {usedUsd:Number(r.amount)/1e6,today:Number(r.today)};
   }
   overview(): ModelOverview {
-    const recent=this.store.db.prepare("SELECT day,title,reason,model,status,amount/1000000.0 amount,estimate/1000000.0 estimate,outcome FROM model_reviews ORDER BY rowid DESC LIMIT 30").all() as unknown as ReviewEntry[];
+    const recent=this.store.db.prepare(`WITH recent AS (SELECT rowid AS seq,* FROM model_reviews ORDER BY rowid DESC LIMIT 30)
+      SELECT r.day,r.title,r.reason,r.model,r.status,r.amount/1000000.0 amount,r.estimate/1000000.0 estimate,r.outcome,
+        CASE WHEN q.value IS NOT NULL THEN r.key END questionKey,
+        CASE WHEN r.probe=0 AND p.id IS NULL THEN '原题照片已不可用' END unavailableReason
+      FROM recent r ${questionJoin} ORDER BY r.seq DESC`).all() as unknown as ReviewEntry[];
     return {policy:this.policy,...this.totals(),recent,configured:!!this.env.OPENAI_API_KEY && this.initial.provider==="deepseek"};
+  }
+  question(key: string): ReviewedQuestion {
+    const row=this.store.db.prepare(`SELECT g.id,g.date,g.active,g.primary_page_id,g.result,
+      json_extract(g.source,'$.subject') subject,json_extract(g.source,'$.title') title,q.value AS item, r.result AS review
+      FROM model_reviews r ${questionJoin} WHERE r.key=? AND q.value IS NOT NULL`).get(key);
+    if (!row) throw new HomeworkError(404,"这条复核记录的原题已不可用。");
+    const base={date:String(row.date),subject:String(row.subject),title:String(row.title),pageId:String(row.primary_page_id),archived:!row.active};
+    if (!row.result) {
+      const item=GradingQuestionSchema.parse(JSON.parse(String(row.item)));
+      const id=createHash("sha256").update(row.id+":"+item.label).digest("hex");
+      const check=row.review ? GradingVerificationSchema.shape.checks.element.parse(JSON.parse(String(row.review))) : null;
+      if (check && check.questionId!==id) throw new HomeworkError(404,"这条复核记录无法定位到原题。");
+      return {...base,unfinished:true,question:{...item,id,verdict:"uncertain",verification:"uncertain",confidence:"low",
+        explanation:"该批次没有保存最终判定。",causeExplanation:"",nextStep:""},
+        readings:check ? [{...check,stage:"verification"}] : []};
+    }
+    const result=GradingResultSchema.parse(JSON.parse(String(row.result)));
+    const id=JSON.parse(String(row.item)).id;
+    const question=result.questions.find(q=>q.id===id)!;
+    const readings=reviewReadings(this.store.db,String(row.id),result)?.[question.id] || [];
+    return {...base,question,readings};
   }
   private waiting(message: string): never { throw new HomeworkError(409,message); }
   private accounting(policy: ModelPolicy, call: Call): OpenAIAccounting {
