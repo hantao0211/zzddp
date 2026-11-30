@@ -331,7 +331,7 @@ export function HomeworkApp({ onDemo, onDateChange, active=true }: { onDemo: () 
       <p>{scopeEditing.date} · {scopeEditing.title}</p>
       <HomeworkScopeForm key={scopeEditing.id} source={scopeEditing} saved={() => { setScopeEditing(current => current?.id === scopeEditing.id ? null : current); void refresh(); }} />
     </Dialog>}
-    {rowStatus && snapshot && auth === "ready" && <Dialog title="这项作业的情况" listDetail={detailsOpen} close={() => setRowStatusId(null)}><HomeworkTaskStatus key={rowStatus.id} canManage={isParent(viewer)} snapshot={snapshot} row={rowStatus} onUpload={uploadTarget(rowStatus) && !rowStatus.memoEdited ? () => {
+    {rowStatus && snapshot && auth === "ready" && <Dialog title="这项作业的情况" listDetail={detailsOpen} close={() => setRowStatusId(null)}><HomeworkTaskStatus openFailedPages={() => { setRowStatusId(null); showGrading("grading", true); }} key={rowStatus.id} canManage={isParent(viewer)} snapshot={snapshot} row={rowStatus} onUpload={uploadTarget(rowStatus) && !rowStatus.memoEdited ? () => {
       const target = uploadTarget(rowStatus);
       if (!target) return;
       setRowStatusId(null);

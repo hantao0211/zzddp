@@ -8,3 +8,5 @@
 .rounds li { margin: .45rem 0; padding: .6rem .75rem; border-radius: 8px; background: var(--field-bg); }
 .rounds summary { cursor: pointer; font-size: .875rem; }
 .item[open] { padding-bottom: .75rem; }
+.problemPage { padding: .7rem .85rem; margin-block: .5rem; border-radius: 8px; background: var(--field-bg); }
+.problemPage p { margin-block: .35rem; }

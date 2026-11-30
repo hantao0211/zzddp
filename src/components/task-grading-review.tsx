@@ -1,7 +1,9 @@
 "use client";
 import { useEffect, useState } from "react";
-import { ClipboardCheck } from "lucide-react";
+import { CircleAlert, ClipboardCheck } from "lucide-react";
 import { readingStageLabels, type GradedQuestion, type GradingBatchView, type GradingReading, type GradingSummary } from "@/domain/grading";
+import { GRADING_STAGE_LABELS } from "@/domain/grading-failure";
+import type { TaskEvidencePhoto } from "@/domain/homework-task-detail";
 import { homeworkRequest } from "@/services/homework-gateway";
 import { pagePhotoUrl } from "@/services/homework-photo";
 import { FamilyGradeReview, GradeReviewPreview } from "./grade-review-preview";
@@ -51,7 +53,7 @@ function ReviewItem({batch, question:q, canManage, expanded}: {batch:GradingBatc
   </details>;
 }
 
-export function TaskGradingReview({date,taskId,counts,canManage}: {date:string;taskId:string;counts:GradingSummary["tasks"][string];canManage:boolean}) {
+export function TaskGradingReview({date,taskId,counts,canManage,photos,openFailedPages}: {date:string;taskId:string;photos:TaskEvidencePhoto[];openFailedPages:()=>void;counts:GradingSummary["tasks"][string];canManage:boolean}) {
   const [revision, setRevision] = useState(0);
   const [batches,setBatches] = useState<GradingBatchView[] | null>(null);
   const [error,setError] = useState("");
@@ -60,8 +62,8 @@ export function TaskGradingReview({date,taskId,counts,canManage}: {date:string;t
     window.addEventListener("xiaobu:homework-updated", reload);
     return () => window.removeEventListener("xiaobu:homework-updated", reload);
   }, []);
-  const {uncertain, passedWithNote = 0, wrong, blank, feedback, pending} = counts;
-  const needsItems = uncertain + passedWithNote + wrong + blank + feedback > 0;
+  const {uncertain, passedWithNote = 0, wrong, blank, feedback, pending, failed, incomplete} = counts;
+  const needsItems = uncertain + passedWithNote + wrong + blank + feedback + failed + incomplete > 0;
   useEffect(() => {
     if (!needsItems) return;
     const controller = new AbortController();
@@ -71,15 +73,38 @@ export function TaskGradingReview({date,taskId,counts,canManage}: {date:string;t
       .then(data => { if (!controller.signal.aborted) setBatches(data.batches.filter(b=>b.taskIds?.includes(taskId))); })
       .catch(e => { if (!controller.signal.aborted) setError(e instanceof Error ? e.message : "题目暂未加载。"); });
     return () => controller.abort();
-  }, [date,taskId,needsItems,uncertain,passedWithNote,wrong,blank,feedback,pending,revision]);
+  }, [date,taskId,needsItems,uncertain,passedWithNote,wrong,blank,feedback,pending,failed,incomplete,revision]);
   if (!needsItems && !pending) return null;
   const items = batches?.flatMap(batch => (batch.status === "done" ? batch.result?.questions ?? [] : [])
     .map(question=>({batch,question})));
+  const failedPages = batches?.filter(b=>b.status === "failed");
+  const partialPages = batches?.filter(b=>b.status === "done" && b.result?.scopeComplete === false);
+  function photoLabel(batch:GradingBatchView) {
+    const i = photos.findIndex(p=>p.pageId === batch.primaryPageId);
+    return i < 0 ? batch.title + " · 作业原图" : `照片 ${i+1} · ${photos[i].name} · 原件第${photos[i].number}页`;
+  }
   const groups = [
     ["uncertain", "待家长确认", uncertain], ["passedWithNote", "通过但存疑", passedWithNote],
     ["wrong", "错题", wrong], ["blank", "未作答", blank], ["feedback", "点评", feedback],
   ] as const;
   return <section className={styles.panel} aria-label="逐题核对">
+    {failed > 0 && <section aria-label="未完成的批改">
+      <h4><CircleAlert size={18} aria-hidden="true"/>批改未完成 · {failed}页</h4>
+      {failedPages?.map(b => <div key={b.id} className={styles.problemPage}>
+        <strong>{photoLabel(b)}</strong>
+        <p>{b.failure && b.failure.stage !== "unknown" ? GRADING_STAGE_LABELS[b.failure.stage] + "时中断" : "本页批改中断"}{b.attempts ? ` · 已尝试 ${b.attempts} 次` : ""}</p>
+        <p>{b.failure?.reason || "这页没有保存具体失败原因。"}</p>
+        <p>{b.retryAllowed === false ? "原图已保存。本页已达到重试上限，可请家长联系维护人员。" : b.failure?.nextStep || "原图已保存，可请家长到批改页重试。"}</p>
+        <PhotoPreviewButton src={pagePhotoUrl(b.primaryPageId,"full")} alt={photoLabel(b)}>查看这张原图</PhotoPreviewButton>
+      </div>)}
+      {canManage && failedPages?.some(b=>b.retryAllowed !== false) && <button className="text-button" onClick={openFailedPages}>查看当天未批完的页</button>}
+      {!!items?.length && <p>其余页面已有 {items.length} 题批改结果。</p>}
+    </section>}
+    {incomplete > 0 && <section aria-label="未完整识别的页面"><h4><CircleAlert size={18} aria-hidden="true"/>部分题未完整识别 · {incomplete}页</h4>
+      {partialPages?.map(b=><div key={b.id} className={styles.problemPage}><strong>{photoLabel(b)}</strong>
+        <p>{b.result?.note || "本页只识别了部分题目，记录里没有标出具体漏了哪题。"}</p>
+        <PhotoPreviewButton src={pagePhotoUrl(b.primaryPageId,"full")} alt={photoLabel(b)}>查看这张原图</PhotoPreviewButton>
+      </div>)}</section>}
     {pending > 0 && <p role="status">{counts.running ? "系统正在确认" : "等待系统确认"} · {pending}页</p>}
     {groups.map(([verdict,label,count]) => count > 0 && <section key={verdict}>
       <h4><ClipboardCheck size={18} aria-hidden="true"/>{label} · {count}题</h4>
@@ -88,7 +113,7 @@ export function TaskGradingReview({date,taskId,counts,canManage}: {date:string;t
           expanded={verdict === "passedWithNote" && count === 1}/>)}
     </section>)}
     {needsItems && !batches && !error && <p role="status">正在读取题目…</p>}
-    {(error || items && groups.some(([v,,n]) => n > items.filter(i=>i.question.verdict===v).length)) &&
+    {(error || items && ((failedPages?.length ?? 0) < failed || (partialPages?.length ?? 0) < incomplete || groups.some(([v,,n]) => n > items.filter(i=>i.question.verdict===v).length))) &&
       <p role="alert">{error || "部分题目明细暂未同步。"} <button className="text-button" onClick={()=>setRevision(n=>n+1)}>重新读取</button></p>}
   </section>;
 }
