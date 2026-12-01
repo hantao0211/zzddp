@@ -1,0 +1,32 @@
+.sections {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 8rem), 1fr));
+  gap: .5rem;
+  margin-bottom: 1rem;
+}
+.sections button {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex-wrap: wrap;
+  gap: .35rem;
+  min-height: 44px;
+  padding: .55rem;
+  color: inherit;
+  background: var(--theme-surface);
+  border: 1px solid var(--theme-border, currentColor);
+  border-radius: .7rem;
+  font: inherit;
+  cursor: pointer;
+}
+.sections button[aria-pressed="true"] {
+  color: var(--theme-accent, currentColor);
+  border-color: currentColor;
+  font-weight: 700;
+}
+.topic { padding: .75rem 0; border-bottom: 1px solid var(--theme-border, currentColor); }
+.topic:last-child { border-bottom: none; }
+.topic summary { cursor: pointer; }
+.topic small { margin-inline-start: .5rem; }
+.topic ul { margin-block: .65rem .2rem; padding-inline-start: 1.5rem; }
+.topic li + li { margin-top: .45rem; }
