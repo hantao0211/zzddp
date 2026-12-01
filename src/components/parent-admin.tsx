@@ -8,6 +8,9 @@ import { AccountLogin, accountRequest, sessionChanged } from "./account-login";
 import { ROLE_LABELS, type Role, type Viewer } from "@/domain/accounts";
 import { CalendarDays, Brain, Users, Settings, KeyRound, ArrowRight, Gauge, Bot, Server } from "lucide-react";
 import { AdminIdentity, AdminNavigation, useAdminSection } from "./admin-navigation";
+import { FailedPage } from "./task-grading-review";
+import type { GradingBatchView } from "@/domain/grading";
+import { homeworkRequest } from "@/services/homework-gateway";
 import { KnowledgePanel } from "./knowledge-panel";
 import { HomeworkUsageDetails } from "./homework-usage";
 import type { HomeworkUsage } from "@/domain/homework-usage";
@@ -21,6 +24,32 @@ const settingsSections = [
   { id: "password", label: "修改密码", icon: KeyRound },
 ];
 const label: Record<string, string> = { processed: "已整理", queued: "整理中", failed: "整理失败", waiting_memo: "等待备忘录", needs_rescan: "部分内容需补拍" };
+function DayGradingFailures({ day }: { day: Overview["days"][number] }) {
+  const [pages, setPages] = useState<GradingBatchView[] | null>(null);
+  const [error, setError] = useState("");
+  const [revision, setRevision] = useState(0);
+  useEffect(() => {
+    const controller = new AbortController();
+    setError("");
+    setPages(null);
+    homeworkRequest<{ batches: GradingBatchView[] }>(`/grading?date=${day.date}`, { signal: controller.signal })
+      .then(({ batches }) => {
+        if (!controller.signal.aborted) setPages(batches.filter(page => page.status === "failed"));
+      })
+      .catch(e => { if (!controller.signal.aborted) setError(e.message); });
+    return () => controller.abort();
+  }, [day, revision]);
+  if (pages?.length === 0) return null;
+  const count = pages?.length ?? day.grading.failed;
+  const exhausted = pages?.filter(page => page.retryAllowed === false).length ?? 0;
+  return <details>
+    <summary>{count} 页批改中断{exhausted > 0 && (exhausted === count ? " · 均已达重试上限" : ` · ${exhausted} 页已达重试上限`)}</summary>
+    {error ? <p role="alert">{error} <button className="text-button" onClick={() => setRevision(n => n + 1)}>重新读取详情</button></p>
+      : pages === null ? <p role="status">正在读取批改详情…</p>
+      : pages.map(page => <FailedPage key={page.id} date={day.date} batch={page}
+          label={`${page.subject} · ${page.title}`} canManage={page.retryAllowed === true} />)}
+  </details>;
+}
 function MemberEditor({ member, saved }: { member: Member; saved: () => Promise<void> }) {
   const [name, setName] = useState(member.name), [role, setRole] = useState<Role>(member.role), [active, setActive] = useState(member.active), [password, setPassword] = useState(""), [busy, setBusy] = useState(false), [message, setMessage] = useState("");
   return <form className="admin-member" aria-label={`编辑账号 ${member.username}`} onSubmit={async e => { e.preventDefault(); setBusy(true); setMessage(""); try { const result = await accountRequest(`admin/accounts/${member.id}`, { name, role, active, ...(password ? { password } : {}) }, "PATCH"); setPassword(""); setMessage("已保存"); if (result.signInAgain) { sessionChanged(); location.reload(); } else await saved(); } catch (e) { setMessage((e as Error).message); } finally { setBusy(false); } }}><h3>{member.username} · {ROLE_LABELS[member.role]}</h3><label>称呼<input value={name} onChange={e => setName(e.target.value)} maxLength={30} required /></label><label>权限<select aria-label="权限" value={role} onChange={e => setRole(e.target.value as Role)}>{Object.entries(ROLE_LABELS).map(([value, text]) => <option key={value} value={value}>{text}</option>)}</select></label><label className="admin-check"><input type="checkbox" checked={active} onChange={e => setActive(e.target.checked)} />账号可用</label><label>重设密码（留空不改）<input type="password" autoComplete="new-password" minLength={8} maxLength={128} value={password} onChange={e => setPassword(e.target.value)} /></label><small>停用或重设密码会退出该账号已登录的设备。</small><button className="button primary" disabled={busy}>保存账号</button>{message && <p role="status">{message}</p>}</form>;
@@ -39,6 +68,12 @@ export function ParentAdmin() {
   async function load() { setMessage(""); try { const s = await accountRequest("status", undefined, "GET"); if (s.setupRequired) setStatus("setup"); else if (!s.authenticated) setStatus("login"); else if (s.viewer?.role !== "admin" && s.viewer?.role !== "parent") setStatus("child"); else { await refresh(); setStatus("ready"); } } catch (e) { setMessage((e as Error).message); setStatus("error"); } }
   useEffect(() => { void load(); }, []);
   async function action(work: () => Promise<void>, success = "已保存") { setBusy(true); setMessage(""); try { await work(); setMessage(success); } catch (e) { setMessage((e as Error).message); } finally { setBusy(false); } }
+  useEffect(() => {
+    if (status !== "ready" || tab !== "records") return;
+    const updated = () => { void refresh().catch(e => setMessage(e.message)); };
+    window.addEventListener("xiaobu:homework-updated", updated);
+    return () => window.removeEventListener("xiaobu:homework-updated", updated);
+  }, [status, tab]);
   async function logout() { await accountRequest("session", undefined, "DELETE"); sessionChanged(); setOverview(null); await load(); }
   return <div className="admin-app"><AdminIdentity name={overview?.viewer.name} role={overview ? ROLE_LABELS[overview.viewer.role] : undefined} logout={logout}/><main>
     {status === "loading" ? <p role="status">正在验证家长身份…</p> : status === "setup" ? <section className="card admin-auth"><h1>开通家长管理</h1><p>首次开通需要服务器上的一次性开通码。请由家长在14.103.24.55服务器终端执行：</p><pre>sudo cat /var/lib/xiaobu-assistant/parent-setup-code</pre><p>此码只用于建立第一个管理员，开通后失效。旧家庭访问码不能开通管理员。</p><form onSubmit={e => { e.preventDefault(); void action(async () => { await accountRequest("parent-setup", { setupCode, username, name, password }); setSetupCode(""); setPassword(""); setUsername(""); setName(""); sessionChanged(); await load(); }); }}><label>一次性开通码<input type="password" autoComplete="off" value={setupCode} onChange={e => setSetupCode(e.target.value)} required /></label><label>家长登录名<input autoComplete="username" placeholder="例如 parent" pattern="[A-Za-z0-9_.-]{2,32}" value={username} onChange={e => setUsername(e.target.value)} required /></label><label>称呼<input value={name} onChange={e => setName(e.target.value)} maxLength={30} required /></label><label>设置密码（至少8位）<input type="password" autoComplete="new-password" minLength={8} maxLength={128} value={password} onChange={e => setPassword(e.target.value)} required /></label><button className="button primary" disabled={busy}>建立家长管理员账号</button></form></section> : status === "login" ? <section className="card admin-auth"><h1>家长登录</h1><p>使用家长或管理员的独立账号，孩子账号不能进入管理页。</p><AccountLogin onSignedIn={() => void load()} /></section> : status === "child" ? <section className="card admin-auth"><h1>这里需要家长账号</h1><p>当前是孩子学习身份。管理家庭账号、知识记忆和设置，需要家长登录。</p><button className="button primary" onClick={() => void logout()}>切换到家长账号</button><a href="/"><BackLabel>返回学习空间</BackLabel></a></section> : status === "error" ? <section className="card"><h1>暂时未能打开管理页</h1><button className="button primary compact" onClick={() => void load()}>重新连接</button></section> : overview && <>
@@ -60,7 +95,8 @@ export function ParentAdmin() {
             {day.grading.correct > 0 && !(day.grading.wrong || day.grading.blank || day.grading.uncertain || day.grading.pending) && <span>{day.grading.correct} 题正确</span>}
           </p>
           {["failed", "needs_rescan"].includes(day.status) && day.note && <p>{day.note}</p>}
-          {(day.status === "failed" || day.grading.failed > 0) && <div className="admin-day-retries">{day.status === "failed" && <button className="button primary compact" disabled={busy} onClick={() => { if (confirm("重新整理会调用AI，原件和已有记录保留。确定重试吗？")) void action(async () => { await accountRequest("learning/retry-day", { date: day.date }); await refresh(); }); }}>重试整理</button>}{day.grading.failed > 0 && <button className="button primary compact" disabled={busy} onClick={() => { if (confirm("确定重试这一天失败的AI批改吗？")) void action(async () => { await accountRequest("learning/grading/retry", { date: day.date }); await refresh(); }); }}>重试批改</button>}</div>}
+          {day.grading.failed > 0 && <DayGradingFailures day={day} />}
+          {day.status === "failed" && <div className="admin-day-retries"><button className="button primary compact" disabled={busy} onClick={() => { if (confirm("重新整理会调用AI，原件和已有记录保留。确定重试吗？")) void action(async () => { await accountRequest("learning/retry-day", { date: day.date }); await refresh(); }); }}>重试整理</button></div>}
         </article>)}
         {!overview.days.length && <p>尚未上传学习资料。</p>}
       </section>}

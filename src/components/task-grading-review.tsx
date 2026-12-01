@@ -53,7 +53,7 @@ function ReviewItem({batch, question:q, canManage, expanded}: {batch:GradingBatc
   </details>;
 }
 
-function FailedPage({date, batch, label, canManage}: {date:string; batch:GradingBatchView; label:string; canManage:boolean}) {
+export function FailedPage({date, batch, label, canManage}: {date:string; batch:GradingBatchView; label:string; canManage:boolean}) {
   const [state,setState] = useState<"idle"|"sending"|"queued">("idle");
   const [error,setError] = useState("");
   async function retry() {
