@@ -7,6 +7,8 @@ const base = new URL(process.env.SMOKE_BASE_URL);
 assert.equal(base.hostname, "127.0.0.1");
 
 const date = "2026-11-20";
+const pdfSample = "%PDF-1.4\n%%EOF";
+
 const questions = [
   "在横线上填合适的数或字母：\n（1）56×__=43×__\n（2）(35+48)+__=35+(__+52)\n（3）(m+n)×12=m×__+__×__\n（4）15×(4×b)=(15×__)×b",
   "图书角有350本书。请写出计算过程。",
@@ -24,7 +26,8 @@ for (const engine of [chromium, webkit]) {
   const page = await browser.newPage({viewport:{width:390,height:844},isMobile:true,hasTouch:true,ignoreHTTPSErrors:true});
   await page.route("**/assistant-api/**", route => {
     const path = new URL(route.request().url()).pathname;
-    if(path.endsWith("/document")) return route.fulfill({contentType:"text/html",body:"<!doctype html><html><meta charset=utf-8><body>" + questions.map((q,i)=>"<article><h2>"+(i+1)+". "+q.question+"</h2><div class=space></div></article>").join("") + "</body></html>"});
+    if (path.endsWith("/document")) return route.fulfill({contentType:"application/pdf", body:pdfSample});
+
     const data = path.endsWith("/status") ? {authenticated:true,available:true,accounts:true,viewer}
       :path.endsWith("/practice/state") ? {today:date,viewer,profile:{grade:4,semester:1},subjects:[{subject:"数学",curricular:1,unknown:0,rewardEligible:true}],items:[item]}
       :path.endsWith("/learning/state") ? {date,dates:[date],pending:false,status:"idle",quota:{calls:0,limit:100},uploads:[],report:null}
@@ -35,6 +38,13 @@ for (const engine of [chromium, webkit]) {
   await page.getByRole("button",{name:/15分钟小练习/}).first().click();
   await page.getByRole("button",{name:"打开今日练习"}).click();
   await page.getByRole("button",{name:"打印预览"}).click();
+  await page.evaluate(() => {
+    window.print = () => { window.__printCount = (window.__printCount || 0) + 1; };
+  });
+  const printDialog = page.getByRole("dialog", {name:"题单预览"});
+  await printDialog.getByRole("button", {name:"打印",exact:true}).click();
+  assert.equal(await page.evaluate(() => window.__printCount),1);
+  await printDialog.getByText(/如果系统打印面板没有弹出/).waitFor();
   const preview=page.getByRole("region",{name:"练习题单"});
   async function check(sheet) {
     const blanks=sheet.locator(".xb-writing-blank");
@@ -64,6 +74,53 @@ for (const engine of [chromium, webkit]) {
   await page.emulateMedia({media:"screen"});
   await page.getByRole("button",{name:"返回练习"}).click();
   assert.ok(await page.getByRole("button",{name:"下载题单 PDF"}).isEnabled());
-  console.log(engine.name(),"worksheet, inline blanks, subquestions and PDF link passed");
+  await page.addInitScript(() => {
+    Object.defineProperties(navigator, {
+      standalone:{value:true},
+      platform:{value:"MacIntel"},
+      maxTouchPoints:{value:5},
+      canShare:{value:() => window.__allowPdfShare !== false},
+      share:{value:async ({files}) => {
+        window.__sharedPdf = {name:files[0].name,type:files[0].type,head:await files[0].slice(0,5).text()};
+        if (window.__shareError) throw new DOMException("Share blocked","NotAllowedError");
+      }},
+    });
+    window.print = () => { window.__printCount = (window.__printCount || 0) + 1; };
+  });
+  await page.reload();
+  await page.getByRole("button",{name:/15分钟小练习/}).first().click();
+  await page.getByRole("button",{name:"打开今日练习"}).click();
+  await page.getByRole("button",{name:"打印预览"}).click();
+  const pdfRoute = "**/items/*/document?format=pdf";
+  await page.route(pdfRoute, route => route.fulfill({status:503,json:{error:"模拟导出失败，请稍后再试。"}}),{times:1});
+  await printDialog.getByRole("button",{name:"打印",exact:true}).click();
+  await printDialog.getByRole("alert").filter({hasText:"模拟导出失败"}).waitFor();
+
+  let releasePdf;
+  const waiting = new Promise(resolve => { releasePdf = resolve; });
+  await page.route(pdfRoute, async route => {
+    await waiting;
+    await route.fallback();
+  },{times:1});
+  await printDialog.getByRole("button",{name:"打印",exact:true}).click();
+  await printDialog.getByRole("button",{name:"正在生成 PDF…",exact:true}).waitFor();
+  releasePdf();
+  await printDialog.getByText(/PDF 已准备好/).waitFor();
+  assert.equal(await page.evaluate(() => window.__printCount || 0),0);
+  await printDialog.getByRole("button",{name:"打开打印选项",exact:true}).click();
+  await page.waitForFunction(() => window.__sharedPdf);
+  assert.deepEqual(await page.evaluate(() => window.__sharedPdf),{name:"练习题单.pdf",type:"application/pdf",head:"%PDF-"});
+  await page.evaluate(() => { window.__shareError = true; });
+  await printDialog.getByRole("button",{name:"打开打印选项",exact:true}).click();
+  await printDialog.getByRole("alert").filter({hasText:"系统菜单未打开"}).waitFor();
+  assert.equal(await printDialog.getByRole("link",{name:"保存 PDF",exact:true}).getAttribute("download"),"练习题单.pdf");
+  await printDialog.getByRole("button",{name:"返回练习"}).click();
+  await page.evaluate(() => { window.__allowPdfShare = false; });
+  await page.getByRole("button",{name:"打印预览"}).click();
+  await printDialog.getByRole("button",{name:"打印",exact:true}).click();
+  await printDialog.getByText(/在「文件」中打开/).waitFor();
+  assert.equal(await printDialog.getByRole("button",{name:"打开打印选项",exact:true}).count(),0);
+  await printDialog.getByRole("link",{name:"保存 PDF",exact:true}).waitFor();
+  console.log(engine.name(),"worksheet, print feedback, standalone PDF sharing and download fallback passed");
  }finally{await browser.close();}
 }

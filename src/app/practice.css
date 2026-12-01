@@ -77,7 +77,8 @@
   display:grid;grid-template-rows:auto minmax(0,1fr);width:min(820px,calc(100% - 24px));
   height:min(900px,calc(100dvh - 24px));max-height:none;overflow:hidden
 }
-.practice-print-dialog>header{position:static;padding:8px 14px}
+.practice-print-dialog>header{position:static;padding:8px 14px;flex-wrap:wrap}
+.practice-print-status{flex:0 0 100%;font-size:.875rem}
 .practice-print-dialog>header .button{white-space:nowrap}
 @media(max-width:420px){.practice-print-dialog>header{gap:4px;flex-wrap:wrap}.practice-print-dialog>header .button{padding-inline:8px}}
 .practice-print-body{overflow:auto;overscroll-behavior:contain;background:#fff;padding:24px}

@@ -33,10 +33,13 @@ function PracticePrintSheet({ paper, profileLabel, date, answers }: SheetProps &
   </section>;
 }
 
-export function PracticePdfDownload({itemId, answers = false, children}: {itemId: string; answers?: boolean; children: string}) {
+export function PracticePdfDownload({ itemId, answers = false, print = false, children }: {
+  itemId: string; answers?: boolean; print?: boolean; children: string;
+}) {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
-  const [saved, setSaved] = useState<{url: string; name: string}>();
+  const [saved, setSaved] = useState<{ url: string; file: File; canShare: boolean }>();
+  const [sharing, setSharing] = useState(false);
   const request = useRef<AbortController | null>(null);
   const blobUrl = useRef("");
   useEffect(() => () => {
@@ -44,7 +47,7 @@ export function PracticePdfDownload({itemId, answers = false, children}: {itemId
     if (blobUrl.current) URL.revokeObjectURL(blobUrl.current);
   }, []);
 
-  async function download() {
+  async function preparePdf() {
     if (request.current) return;
     const controller = new AbortController();
     request.current = controller;
@@ -66,7 +69,11 @@ export function PracticePdfDownload({itemId, answers = false, children}: {itemId
       const name = encoded ? decodeURIComponent(encoded) : (answers ? "参考答案.pdf" : "练习题单.pdf");
       const url = URL.createObjectURL(file);
       blobUrl.current = url;
-      setSaved({url, name});
+      const pdf = new File([file], name, { type: "application/pdf" });
+      const canShare = print && typeof navigator.share === "function" && navigator.canShare?.({ files: [pdf] }) === true;
+      setSaved({ url, file: pdf, canShare });
+      if (print) return;
+
       const link = document.createElement("a");
       link.href = url;
       link.download = name;
@@ -80,16 +87,52 @@ export function PracticePdfDownload({itemId, answers = false, children}: {itemId
       request.current = null;
     }
   }
-  if (saved) return <a className="button secondary" href={saved.url} download={saved.name}><Download size={17} aria-hidden="true"/>再次保存 PDF</a>;
-  return <><button type="button" className="button secondary" onClick={download} disabled={busy}><Download size={17} aria-hidden="true"/>{busy ? "正在生成 PDF…" : children}</button>
-    {error && <span role="alert">{error}</span>}</>;
+  async function sharePdf(file: File) {
+    setSharing(true);
+    setError("");
+    try {
+      // Keep the share request on the click that opens it, after the PDF is ready.
+      const sharingRequest = navigator.share({ files: [file] });
+      if (!sharingRequest) throw new Error("系统菜单未打开");
+      await sharingRequest;
+    } catch (cause) {
+      if (!(cause instanceof DOMException && cause.name === "AbortError")) {
+        setError("系统菜单未打开。请保存 PDF，在「文件」中打开后打印。");
+      }
+    } finally {
+      setSharing(false);
+    }
+  }
+
+  if (saved) return <>
+    {print && saved.canShare && <button type="button" className="button primary" disabled={sharing} onClick={() => void sharePdf(saved.file)}>
+      <Printer size={18} aria-hidden="true" />打开打印选项
+    </button>}
+    <a className="button secondary" href={saved.url} download={saved.file.name}>
+      <Download size={17} aria-hidden="true" />{print ? "保存 PDF" : "再次保存 PDF"}
+    </a>
+    {print && <span role={error ? "alert" : "status"} className="practice-print-status">{error || (saved.canShare
+      ? "PDF 已准备好。打开打印选项后，在系统菜单里选「打印」。"
+      : "保存 PDF，在「文件」中打开，点「共享」再选「打印」。")}</span>}
+  </>;
+
+  const Icon = print ? Printer : Download;
+  return <>
+    <button type="button" className={print ? "button primary" : "button secondary"} onClick={() => void preparePdf()} disabled={busy}>
+      <Icon size={17} aria-hidden="true" />{busy ? "正在生成 PDF…" : children}
+    </button>
+    {error && <span role="alert" className={print ? "practice-print-status" : undefined}>{error}</span>}
+  </>;
 }
+
 export function PracticePrintPreview({ close, itemId, answerItemId, ...sheet }: SheetProps & { close: () => void; itemId:string; answerItemId?: string }) {
   const dialog = useRef<HTMLDialogElement>(null);
   const back = useRef<HTMLButtonElement>(null);
   const [answers, setAnswers] = useState<PracticePaper>();
   const [error, setError] = useState("");
   const [attempt, setAttempt] = useState(0);
+  const [mobileStandalone, setMobileStandalone] = useState(false);
+  const [printRequested, setPrintRequested] = useState(false);
   useEffect(() => {
     if (!answerItemId) return;
     const controller = new AbortController();
@@ -102,8 +145,12 @@ export function PracticePrintPreview({ close, itemId, answerItemId, ...sheet }: 
   }, [answerItemId, attempt]);
   const ready = !answerItemId || !!answers;
 
-
   useEffect(() => {
+    const ios = /iPhone|iPad|iPod/i.test(navigator.userAgent) ||
+      (navigator.platform === "MacIntel" && navigator.maxTouchPoints > 1);
+    const media = window.matchMedia("(display-mode: standalone)");
+    const standalone = media.matches || (navigator as Navigator & { standalone?: boolean }).standalone === true;
+    setMobileStandalone(ios && standalone);
     const element = dialog.current;
     element?.showModal();
     back.current?.focus({ preventScroll: true });
@@ -126,10 +173,17 @@ export function PracticePrintPreview({ close, itemId, answerItemId, ...sheet }: 
         <button ref={back} type="button" className="button secondary" onClick={dismiss}>
           <BackLabel>返回练习</BackLabel>
         </button>
-        {ready && <PracticePdfDownload key={answerItemId ?? itemId} itemId={itemId} answers={!!answerItemId}>下载 PDF</PracticePdfDownload>}
-        <button type="button" className="button primary" disabled={!ready} onClick={() => window.print()}>
-          <Printer size={18} aria-hidden="true" />打印
-        </button>
+        {mobileStandalone ? ready && <PracticePdfDownload key={answerItemId ?? itemId} itemId={itemId} answers={!!answerItemId} print>打印</PracticePdfDownload>
+          : <>
+            {ready && <PracticePdfDownload key={answerItemId ?? itemId} itemId={itemId} answers={!!answerItemId}>下载 PDF</PracticePdfDownload>}
+            <button type="button" className="button primary" disabled={!ready} onClick={() => {
+              setPrintRequested(true);
+              window.print();
+            }}>
+              <Printer size={18} aria-hidden="true" />打印
+            </button>
+            {printRequested && <span role="status" className="practice-print-status">如果系统打印面板没有弹出，可下载 PDF 后打印。</span>}
+          </>}
       </header>
       <div className="practice-print-body" tabIndex={0} role="region" aria-label={answerItemId ? "参考答案" : "练习题单"}>
         {ready ? <PracticePrintSheet {...sheet} answers={answers} /> : error ? <div>
