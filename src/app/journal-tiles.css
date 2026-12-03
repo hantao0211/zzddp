@@ -133,3 +133,17 @@
 }
 .activity-list .activity-deadline { grid-area: 4 / 1; padding-left: 32px; }
 .study-shell .activity-list [data-deadline] .activity-record-action { grid-row-end: 5; }
+
+/* Native iOS date-time controls must stay inside the dialog's field column. */
+:root .reading-dialog .reading-dialog-body input[type="datetime-local"] {
+  display: block;
+  -webkit-appearance: none;
+  appearance: none;
+  box-sizing: border-box;
+  width: 100%; min-width: 0; max-width: 100%;
+  inline-size: 100%; min-inline-size: 0; max-inline-size: 100%;
+}
+:root .reading-dialog .reading-dialog-body input[type="datetime-local"]::-webkit-date-and-time-value {
+  min-width: 0;
+  text-align: left;
+}
