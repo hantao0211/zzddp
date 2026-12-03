@@ -1,6 +1,6 @@
 # 小步学习公网 IP HTTPS
 
-目标地址：`https://14.103.24.55/`。使用 Let's Encrypt 公网 IP 证书，不需要域名，也不要求客户端安装自签名根证书。
+本文使用文档专用示例地址 `192.0.2.10`。执行命令前，替换为自己的部署地址，并将配置模板里的 `@SITE_HOST@` 替换为实际证书名称与站点主机名。实际配置保存在部署环境。
 
 ## 部署组成
 
@@ -8,7 +8,7 @@
 - `xiaobu-prototype.service` 使用 `/etc/systemd/system/xiaobu-prototype.service.d/https-proxy.conf` 覆盖监听地址及端口，并移除绑定低端口的权限。
 - Nginx 站点配置：`/etc/nginx/sites-available/xiaobu`，链接到 `sites-enabled/xiaobu`。模板在本目录的 `nginx/` 下。
 - 独立签发工具：`/opt/xiaobu-certbot/bin/certbot`，版本5.10.0，使用独立 Python venv，不修改系统 Python 包。
-- 正式证书：`/etc/letsencrypt/live/14.103.24.55/`，私钥仅保存在服务器，由 Nginx 主进程读取。
+- 正式证书：`/etc/letsencrypt/live/192.0.2.10/`，私钥仅保存在服务器，由 Nginx 主进程读取。
 - 验证目录：`/var/lib/xiaobu-acme/.well-known/acme-challenge/`，与应用发布目录独立，切换 `current` 不影响续期。
 
 IP 证书有效期较短，必须保留自动续期。`xiaobu-certbot-renew.timer` 每天北京时间08:00、20:00后随机延迟0—30分钟检查续期；仅在 Certbot 判断需要更新时签发。补跑机制在服务器重启后处理错过的检查。
@@ -30,7 +30,7 @@ IP 证书有效期较短，必须保留自动续期。`xiaobu-certbot-renew.time
   --server https://acme-v02.api.letsencrypt.org/directory \
   --webroot --webroot-path /var/lib/xiaobu-acme \
   --preferred-profile shortlived --preferred-challenges http \
-  --ip-address 14.103.24.55 --cert-name 14.103.24.55 \
+  --ip-address 192.0.2.10 --cert-name 192.0.2.10 \
   --key-type ecdsa \
   --deploy-hook /usr/local/libexec/xiaobu-reload-nginx
 ```
@@ -51,9 +51,9 @@ systemctl list-timers xiaobu-certbot-renew.timer
 systemctl status xiaobu-certbot-renew.service
 journalctl -u xiaobu-certbot-renew.service -n 50 --no-pager
 /opt/xiaobu-certbot/bin/certbot certificates
-openssl x509 -in /etc/letsencrypt/live/14.103.24.55/cert.pem \
+openssl x509 -in /etc/letsencrypt/live/192.0.2.10/cert.pem \
   -noout -dates -issuer -ext subjectAltName
-curl --fail https://14.103.24.55/healthz
+curl --fail https://192.0.2.10/healthz
 curl --fail http://127.0.0.1:3080/healthz
 ```
 
@@ -66,7 +66,7 @@ systemctl start xiaobu-certbot-renew.service
 测试续期流程，使用 staging 而不替换正在使用的正式证书，并实际检查重载 hook：
 
 ```sh
-/opt/xiaobu-certbot/bin/certbot renew --cert-name 14.103.24.55 \
+/opt/xiaobu-certbot/bin/certbot renew --cert-name 192.0.2.10 \
   --dry-run --run-deploy-hooks --no-random-sleep-on-renew
 ```
 
@@ -76,7 +76,7 @@ systemctl start xiaobu-certbot-renew.service
 
 当前原型仍把记录和原件存在浏览器。HTTP 与 HTTPS 属于不同来源，localStorage 和 IndexedDB 不会自动互通。启用 HTTPS 不会删除旧资料，但在新地址看不到旧来源的文件。
 
-因此暂时保留 `http://14.103.24.55/`，不强制跳转，也不启用 HSTS。新访问优先使用 HTTPS；旧地址仅用于查看原先的本地资料。接入真实账号前，应完成资料迁移并将登录、私有上传强制限制在 HTTPS，届时再配置跳转策略。
+因此暂时保留 `http://192.0.2.10/`，不强制跳转，也不启用 HSTS。新访问优先使用 HTTPS；旧地址仅用于查看原先的本地资料。接入真实账号前，应完成资料迁移并将登录、私有上传强制限制在 HTTPS，届时再配置跳转策略。
 
 ## 回退至原 HTTP 服务
 

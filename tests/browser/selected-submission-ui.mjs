@@ -12,7 +12,7 @@ const upload = (id,kind) => ({ id,date,kind,status:'processed',note:'',createdAt
 const uploads = [upload('memo','memo'),upload('work-a','homework'),upload('work-b','homework'),upload('other-task','homework')];
 const png = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+jA5sAAAAASUVORK5CYII=','base64');
 const errors=[],writes=[];
-const browser=await chromium.launch({headless:true,args:['--no-sandbox','--host-resolver-rules=MAP 14.103.24.55 127.0.0.1']});
+const browser=await chromium.launch({headless:true,args:['--no-sandbox','--host-resolver-rules=MAP 192.0.2.10 127.0.0.1']});
 try{
  const page=await browser.newPage({viewport:{width:390,height:844},isMobile:true,hasTouch:true});page.on('pageerror',e=>errors.push(e.message));
  task.coverage='complete';task.missing=[];task.selectedSubmission={version:'selected-destination-v1',pageIds:['work-a-page','work-b-page'],note:'已按上传时指定的作业接收并做基本检查，没有明显归属冲突；不需要补拍封面或本子编号。'};task.writtenCompletion={version:'written-v2',status:'done',reason:'已看到订正内容和手写签名，按“订正并签字”记为已完成；答案对错另看批改。',parts:[{label:'订正',status:'answered',evidence:ev('work-a-page','页底有订正')},{label:'签字',status:'answered',evidence:ev('work-b-page','右下手写签名')}]};

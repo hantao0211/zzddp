@@ -28,6 +28,8 @@ try {
   if (major < 22 || (major === 22 && minor < 13)) throw new Error("Node 22.13 or newer required");
   process.umask(0o077);
   const config = readAIConfiguration();
+  const origin = process.env.ASSISTANT_ORIGIN;
+  if (!origin) throw new Error("ASSISTANT_ORIGIN must be configured for this deployment");
   const homeworkStore = new HomeworkStore(join(process.env.ASSISTANT_STATE_DIRECTORY || "/var/lib/xiaobu-assistant", "learning"), Date.now, readReviewPolicy(), readWrittenCompletion(), readAutoGrading());
   const modelPolicy = new ReviewPolicy(homeworkStore,config);
   const worker = new HomeworkWorker(homeworkStore, () => new VisionAI(modelPolicy.daily()), new ServerImages(homeworkStore),modelPolicy);
@@ -45,7 +47,7 @@ try {
     serviceInfo: { provider: config.provider, model: config.model },
     homework: new HomeworkHTTP(homeworkStore, homeworkRewards,new PracticeHTTP(practices)),
     learning: new HomeworkConversation(homeworkStore, new ServerImages(homeworkStore)),
-    origin: process.env.ASSISTANT_ORIGIN || "https://14.103.24.55",
+    origin,
     accessHash: process.env.ASSISTANT_ACCESS_HASH || "",
     store: new AssistantStore(process.env.ASSISTANT_STATE_DIRECTORY || "/var/lib/xiaobu-assistant", Date.now, readAssistantLimits()),
     ai: (signal) => new VisionAI(modelPolicy.daily(), (url, init) => fetch(url, { ...init, signal: AbortSignal.any([signal, ...(init?.signal ? [init.signal] : [])]) })),

@@ -9,7 +9,7 @@ let photoCount=0,completed=false,failNext=true,revision=1,entry={title:'复习�
 const token=()=>String(revision%10).repeat(64);
 const photoEvidence=()=>Array.from({length:photoCount},(_,i)=>({fileId:'synthetic-photo-'+i,page:1,excerpt:'模拟补充照片'}));
 const photoUpload=()=>({id:'synthetic-homework',date,kind:'homework',status:'processed',note:'',createdAt:'',subjects:['语文'],issues:[],aiMs:0,files:Array.from({length:photoCount},(_,i)=>({id:'synthetic-file-'+i,name:'模拟照片.jpg',size:10,stored:true,pages:[{id:'synthetic-photo-'+i,number:1}]}))});
-const browser=await chromium.launch({headless:true,args:['--no-sandbox','--host-resolver-rules=MAP 14.103.24.55 127.0.0.1']});
+const browser=await chromium.launch({headless:true,args:['--no-sandbox','--host-resolver-rules=MAP 192.0.2.10 127.0.0.1']});
 try{const page=await browser.newPage({viewport:{width:390,height:844},hasTouch:true,isMobile:true});page.on('pageerror',e=>errors.push(e.message));await page.route('**/assistant-api/**',async route=>{
  const req=route.request(),url=new URL(req.url()),path=url.pathname,send=(v,status=200)=>route.fulfill({status,contentType:'application/json',body:JSON.stringify(v)});
  if(path.endsWith('/status'))return send({authenticated:true,available:true,accounts:true,viewer});if(path.endsWith('/reading/state'))return send(null);

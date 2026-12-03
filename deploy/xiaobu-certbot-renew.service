@@ -2,11 +2,11 @@
 Description=Renew Xiaobu public IP certificate
 Wants=network-online.target
 After=network-online.target
-ConditionPathExists=/etc/letsencrypt/renewal/14.103.24.55.conf
+ConditionPathExists=/etc/letsencrypt/renewal/@SITE_HOST@.conf
 
 [Service]
 Type=oneshot
-ExecStart=/opt/xiaobu-certbot/bin/certbot renew --quiet --non-interactive --cert-name 14.103.24.55 --no-random-sleep-on-renew
+ExecStart=/opt/xiaobu-certbot/bin/certbot renew --quiet --non-interactive --cert-name @SITE_HOST@ --no-random-sleep-on-renew
 TimeoutStartSec=300
 Nice=10
 NoNewPrivileges=yes

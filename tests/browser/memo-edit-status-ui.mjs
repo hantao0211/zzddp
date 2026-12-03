@@ -5,7 +5,7 @@ import { pathToFileURL } from 'node:url';
 const { chromium } = await import(pathToFileURL(process.env.SMOKE_PLAYWRIGHT_PACKAGE).href);
 const base = process.env.SMOKE_BASE_URL, output = process.env.SMOKE_OUTPUT_DIR;
 assert.ok(base?.endsWith(':3443')); await mkdir(output, { recursive: true });
-const browser = await chromium.launch({ headless: true, args: ['--no-sandbox', '--host-resolver-rules=MAP 14.103.24.55 127.0.0.1'] });
+const browser = await chromium.launch({ headless: true, args: ['--no-sandbox', '--host-resolver-rules=MAP 192.0.2.10 127.0.0.1'] });
 const viewer = { id: '11111111-1111-4111-8111-111111111111', name: '模拟孩子', username: 'qa-child', role: 'child' };
 let entry = { subject: '数学', title: '练居（字迹待确认）', requirement: '练居，第74页', format: 'written' }, revision = 1, hasPhoto = false, fail = false, conflict = false;
 const initial = { ...entry }, requests = [], errors = [];

@@ -11,7 +11,7 @@ const reading={today:'2026-11-20',viewer,books:[{id:bookId,title:'模拟阅读�
 const task=(id,subject,title)=>({id,subject,title,requirement:'模拟练习要求',format:'written',coverage:'complete',memoEvidence:[],evidence:[],missing:[],reviewActivity:null,writtenCompletion:{status:'done',reason:'模拟题目均已填写',parts:[]}});
 
 let reads=0,failNext=false,slowNext=false,stallNext=false,releaseStall;const writes=[],errors=[];
-const browser=await chromium.launch({headless:true,args:['--no-sandbox','--host-resolver-rules=MAP 14.103.24.55 127.0.0.1']});
+const browser=await chromium.launch({headless:true,args:['--no-sandbox','--host-resolver-rules=MAP 192.0.2.10 127.0.0.1']});
 try {
  const context=await browser.newContext({viewport:{width:390,height:844},isMobile:true,hasTouch:true});
  await context.addInitScript(()=>{Object.defineProperty(navigator,'standalone',{value:true,configurable:true});const interval=window.setInterval;window.setInterval=(handler,delay,...args)=>interval(handler,Math.max(60000,delay),...args);});

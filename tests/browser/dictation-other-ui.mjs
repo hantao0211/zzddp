@@ -6,7 +6,7 @@ const {chromium}=await import(pathToFileURL(process.env.SMOKE_PLAYWRIGHT_PACKAGE
 const base=process.env.SMOKE_BASE_URL,output=process.env.SMOKE_OUTPUT_DIR;assert.ok(base?.endsWith(':3443'));await mkdir(output,{recursive:true});
 const date='2026-11-20',title='课外默写单词16个',requests=[],errors=[];let finished=false;
 const task=()=>({id:'memo:task:0',subject:'英语',title,requirement:'默写16个单词并订正',format:'other',coverage:'complete',memoEvidence:[],missing:[],evidence:['first','second'].map(fileId=>({fileId,page:1,excerpt:'模拟8个单词'})),reviewActivity:null,writtenCompletion:finished?{version:'written-v2',status:'done',reason:'两张照片16项均已填写',parts:['first','second'].flatMap(fileId=>Array.from({length:8},(_,i)=>({label:`单词${i+1}`,status:'answered',evidence:{fileId,page:1,excerpt:'模拟作答'}})))}:null});
-const browser=await chromium.launch({headless:true,args:['--no-sandbox','--host-resolver-rules=MAP 14.103.24.55 127.0.0.1']});
+const browser=await chromium.launch({headless:true,args:['--no-sandbox','--host-resolver-rules=MAP 192.0.2.10 127.0.0.1']});
 try{const page=await browser.newPage({viewport:{width:390,height:844}});page.on('pageerror',e=>errors.push(e.message));await page.route('**/assistant-api/**',route=>{
  const request=route.request(),path=new URL(request.url()).pathname;requests.push(request.method());const send=body=>route.fulfill({status:200,contentType:'application/json',body:JSON.stringify(body)});
  if(path.endsWith('/status'))return send({authenticated:true,available:true,accounts:true,viewer:{id:'11111111-1111-4111-8111-111111111111',name:'模拟孩子',username:'qa',role:'child'}});

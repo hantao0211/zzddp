@@ -9,7 +9,7 @@ assert.ok(base?.endsWith(":3443"), "Only isolated dialogue QA is allowed");
 const code = (await readFile(process.env.SMOKE_CODE_FILE, "utf8")).trim();
 const output = process.env.SMOKE_OUTPUT_DIR; await mkdir(output, { recursive: true });
 const date = "2026-11-18", statement = "复9是语文复习第9课，请把这条改为复习语文第9课，数学作业保持原样。";
-const browser = await chromium.launch({ headless: true, args: ["--no-sandbox", "--host-resolver-rules=MAP 14.103.24.55 127.0.0.1"] });
+const browser = await chromium.launch({ headless: true, args: ["--no-sandbox", "--host-resolver-rules=MAP 192.0.2.10 127.0.0.1"] });
 const errors = []; let activePage;
 try {
   const context = await browser.newContext({ viewport: { width: 1280, height: 980 } });

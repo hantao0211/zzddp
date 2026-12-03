@@ -8,11 +8,11 @@ StartLimitBurst=3
 [Service]
 Type=simple
 DynamicUser=yes
-WorkingDirectory=/home/hantao/work/zzddp/xiaobu-prototype/current
-ExecStart=/opt/xiaobu-node/bin/node /home/hantao/work/zzddp/xiaobu-prototype/current/assistant.cjs
+WorkingDirectory=@RELEASE@
+ExecStart=/opt/xiaobu-node/bin/node @RELEASE@/assistant.cjs
 EnvironmentFile=/etc/xiaobu-learning/ai.env
 EnvironmentFile=/etc/xiaobu-learning/assistant.env
-Environment=ASSISTANT_ORIGIN=https://14.103.24.55
+Environment=ASSISTANT_ORIGIN=https://@SITE_HOST@
 Environment=ASSISTANT_PORT=3091
 Environment=ASSISTANT_STATE_DIRECTORY=/var/lib/xiaobu-assistant
 StateDirectory=xiaobu-assistant

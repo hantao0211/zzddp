@@ -6,7 +6,7 @@ const {chromium}=await import(pathToFileURL(process.env.SMOKE_PLAYWRIGHT_PACKAGE
 const base=process.env.SMOKE_BASE_URL,output=process.env.SMOKE_OUTPUT_DIR,directory=process.env.READING_QA_DIRECTORY;
 assert.ok(base.endsWith(':3443'));assert.ok(directory.endsWith('/xiaobu-reading-qa'));await mkdir(output,{recursive:true});
 const password='Synthetic-reading-2026',setupCode=(await readFile(directory+'/parent-setup-code','utf8')).trim();
-const browser=await chromium.launch({headless:true,args:['--no-sandbox','--host-resolver-rules=MAP 14.103.24.55 127.0.0.1','--use-fake-ui-for-media-stream','--use-fake-device-for-media-stream']});
+const browser=await chromium.launch({headless:true,args:['--no-sandbox','--host-resolver-rules=MAP 192.0.2.10 127.0.0.1','--use-fake-ui-for-media-stream','--use-fake-device-for-media-stream']});
 try{
  const context=await browser.newContext({viewport:{width:390,height:844},permissions:['microphone']}),page=await context.newPage(),errors=[];page.on('pageerror',e=>errors.push(e.message));page.on('dialog',d=>d.accept());
  await page.goto(base+'/reading/',{waitUntil:'networkidle'});

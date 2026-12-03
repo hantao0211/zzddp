@@ -5,7 +5,7 @@ import {pathToFileURL} from 'node:url';
 const {chromium}=await import(pathToFileURL(process.env.SMOKE_PLAYWRIGHT_PACKAGE).href);
 const base=process.env.SMOKE_BASE_URL, output=process.env.SMOKE_OUTPUT_DIR;
 assert.ok(base?.endsWith(':3443')); await mkdir(output,{recursive:true});
-const browser=await chromium.launch({headless:true,args:['--no-sandbox','--host-resolver-rules=MAP 14.103.24.55 127.0.0.1']});
+const browser=await chromium.launch({headless:true,args:['--no-sandbox','--host-resolver-rules=MAP 192.0.2.10 127.0.0.1']});
 const history='复七就等于复习第27课（模拟旧说明）';
 const current='原文为复27，之前漏识别数字2；这是本次识字纠正，不是课号替换规则。';
 try {

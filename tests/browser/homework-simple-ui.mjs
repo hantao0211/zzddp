@@ -8,7 +8,7 @@ assert.ok(base?.endsWith(":3443")); await mkdir(output, { recursive: true });
 const png = Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+jA5sAAAAASUVORK5CYII=", "base64");
 const picture = { name: "synthetic-homework.png", mimeType: "image/png", buffer: png };
 const memoPicture = { ...picture, name: "synthetic-memo.png" };
-const browser = await chromium.launch({ headless: true, args: ["--no-sandbox", "--host-resolver-rules=MAP 14.103.24.55 127.0.0.1"] });
+const browser = await chromium.launch({ headless: true, args: ["--no-sandbox", "--host-resolver-rules=MAP 192.0.2.10 127.0.0.1"] });
 try {
   const page = await browser.newPage({ viewport: { width: 390, height: 670 }, isMobile: true, hasTouch: true });
   const errors = [], created = [], sent = [], records = new Map(); let scenario = "empty", counter = 0;

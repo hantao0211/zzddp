@@ -5,7 +5,7 @@ import {pathToFileURL} from 'node:url';
 const {chromium,webkit}=await import(pathToFileURL(process.env.SMOKE_PLAYWRIGHT_PACKAGE).href);
 const base=process.env.SMOKE_BASE_URL,output=process.env.SMOKE_OUTPUT_DIR;assert.ok(base.endsWith(':3443'));await mkdir(output,{recursive:true});
 const engine=process.env.SMOKE_BROWSER==='webkit'?webkit:chromium;
-const browser=await engine.launch({headless:true,args:engine===chromium?['--no-sandbox','--host-resolver-rules=MAP 14.103.24.55 127.0.0.1']:[]});
+const browser=await engine.launch({headless:true,args:engine===chromium?['--no-sandbox','--host-resolver-rules=MAP 192.0.2.10 127.0.0.1']:[]});
 let role='child',posts=[],rewardSaved;
 const id='11111111-1111-4111-8111-111111111111',second='22222222-2222-4222-8222-222222222222';
 let books=[{id,title:'模拟故事书',author:'模拟作者',totalPages:200,revision:'a'.repeat(64),lastReadPage:48,finished:false,uniquePages:22,minutes:25,logCount:1},{id:second,title:'模拟科普书',author:'',totalPages:100,revision:'b'.repeat(64),lastReadPage:73,finished:false,uniquePages:73,minutes:30,logCount:1}];

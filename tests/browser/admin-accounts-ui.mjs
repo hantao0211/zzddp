@@ -14,7 +14,7 @@ function requests(page){
  };
  return{get:url=>call(url),post:(url,options)=>call(url,'POST',options),patch:(url,options)=>call(url,'PATCH',options)};
 }
-const browser=await chromium.launch({headless:true,args:['--no-sandbox','--host-resolver-rules=MAP 14.103.24.55 127.0.0.1']});
+const browser=await chromium.launch({headless:true,args:['--no-sandbox','--host-resolver-rules=MAP 192.0.2.10 127.0.0.1']});
 try{
  const context=await browser.newContext({viewport:{width:390,height:844},isMobile:true,hasTouch:true});const page=await context.newPage(),errors=[];
  const api=requests(page);

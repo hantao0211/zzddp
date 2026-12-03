@@ -5,7 +5,7 @@ import { pathToFileURL } from 'node:url';
 const { chromium } = await import(pathToFileURL(process.env.SMOKE_PLAYWRIGHT_PACKAGE).href);
 const base = process.env.SMOKE_BASE_URL, output = process.env.SMOKE_OUTPUT_DIR;
 assert.ok(base?.endsWith(':3443')); await mkdir(output, { recursive: true });
-const browser = await chromium.launch({ headless: true, args: ['--no-sandbox', '--host-resolver-rules=MAP 14.103.24.55 127.0.0.1'] });
+const browser = await chromium.launch({ headless: true, args: ['--no-sandbox', '--host-resolver-rules=MAP 192.0.2.10 127.0.0.1'] });
 let role = 'parent', amount = 1, fail = false, stateReads = 0; const errors = [], changes = [];
 const state = () => ({ today: '2026-11-20', viewer: { id: '11111111-1111-4111-8111-111111111111', name: '模拟账号', username: 'qa', role }, books: [], logs: [], homeworkRewardRules: { dailyPoints: amount }, rules: { dailyPoints: 2, backfillCounts: false, milestones: [] }, stats: { days: 0, minutes: 0, pages: 0, currentStreak: 0, bestStreak: 0, booksFinished: 0 }, growth: { balance: 1, earned: 1, ledger: [{ id: 'old-credit', date: '2026-11-20', points: 1, label: '当天作业完成', kind: 'homework' }] }, wishes: [], rewards: [], redemptions: [], calendar: [], reviewBudget: { used: 0, limit: 20 }, hasMore: false });
 try {

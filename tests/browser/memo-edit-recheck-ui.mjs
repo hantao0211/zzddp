@@ -9,7 +9,7 @@ const date='2026-11-20',viewer={id:'11111111-1111-4111-8111-111111111111',name:'
 let revision=1,phase='original',completed=false,retries=0;
 let entry={subject:'英语',title:'英语练习',requirement:'完成今天的英语练习',format:'written'};
 const errors=[],id='memo:task:0',rowTitle=()=>entry.title;
-const browser=await chromium.launch({headless:true,args:['--no-sandbox','--host-resolver-rules=MAP 14.103.24.55 127.0.0.1']});
+const browser=await chromium.launch({headless:true,args:['--no-sandbox','--host-resolver-rules=MAP 192.0.2.10 127.0.0.1']});
 try{
  const page=await browser.newPage({viewport:{width:390,height:844},hasTouch:true,isMobile:true});
  page.on('pageerror',e=>errors.push(e.message));

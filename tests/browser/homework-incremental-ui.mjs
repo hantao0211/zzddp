@@ -11,7 +11,7 @@ function upload(id,kind){return {id,date,kind,createdAt:date+'T01:00:00Z',status
 for(const [id,kind]of [['memo','memo'],['chinese','homework'],['math','homework']])records.set(id,upload(id,kind));
 const task=(id,subject,title,done)=>({id,subject,title,requirement:title,format:'written',memoEvidence:[],evidence:[],missing:[],coverage:done?'complete':'none',reviewActivity:null,writtenCompletion:done?{version:'written-v2',status:'done',reason:'模拟题目均已填写',parts:[]}:null});
 function state(){return {date,pending,status:pending?'queued':'processed',note:'模拟状态',dates:[date],writtenCompletionEnabled:true,quota:{calls:0,limit:60},processing:pending?{memo:false,subjects:scoped?['英语']:[],unclassified:!scoped,retrying:false}:undefined,uploads:[...records.values()],report:{date,memoId:'memo',updatedAt:date+'T01:00:00Z',tasks:[task('chinese','语文','语文练习',true),task('math','数学','数学练习',true),task('english','英语','英语练习',finished)],uncertainties:[],unassigned:[],unclassified:[],familyNotes:[]}};}
-const browser=await chromium.launch({headless:true,args:['--no-sandbox','--host-resolver-rules=MAP 14.103.24.55 127.0.0.1']});
+const browser=await chromium.launch({headless:true,args:['--no-sandbox','--host-resolver-rules=MAP 192.0.2.10 127.0.0.1']});
 try{
  const page=await browser.newPage({viewport:{width:390,height:844},isMobile:true,hasTouch:true});page.on('pageerror',e=>errors.push(e.message));
  await page.route('**/assistant-api/**',async route=>{

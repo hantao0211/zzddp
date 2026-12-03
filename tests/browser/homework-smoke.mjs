@@ -10,7 +10,7 @@ assert.ok(base?.endsWith(":3443"), "Use the isolated acceptance endpoint");
 const code = (await readFile(process.env.SMOKE_CODE_FILE, "utf8")).trim();
 const output = process.env.SMOKE_OUTPUT_DIR, fixtures = process.env.SMOKE_FIXTURE_DIR;
 await mkdir(output, { recursive: true });
-const browser = await chromium.launch({ headless: true, args: ["--no-sandbox", "--host-resolver-rules=MAP 14.103.24.55 127.0.0.1"] });
+const browser = await chromium.launch({ headless: true, args: ["--no-sandbox", "--host-resolver-rules=MAP 192.0.2.10 127.0.0.1"] });
 const timings = {}, errors = [];
 try {
   const context = await browser.newContext({ viewport: { width: 1280, height: 980 } });

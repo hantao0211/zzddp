@@ -6,7 +6,7 @@ import { join } from "node:path";
 import { pathToFileURL } from "node:url";
 
 const { chromium } = await import(pathToFileURL(process.env.SMOKE_PLAYWRIGHT_PACKAGE).href);
-const base = process.env.SMOKE_BASE_URL || "https://14.103.24.55";
+const base = process.env.SMOKE_BASE_URL || "https://192.0.2.10";
 const code = (await readFile(process.env.SMOKE_CODE_FILE, "utf8")).trim();
 assert.ok(/^\d{8}$/.test(code), "Expected a private family access code file");
 const output = process.env.SMOKE_OUTPUT_DIR;

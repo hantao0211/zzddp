@@ -5,7 +5,7 @@ import {pathToFileURL} from 'node:url';
 const {chromium,webkit}=await import(pathToFileURL(process.env.SMOKE_PLAYWRIGHT_PACKAGE).href);
 const base=process.env.SMOKE_BASE_URL,output=process.env.SMOKE_OUTPUT_DIR,dir=process.env.READING_QA_DIRECTORY;
 assert.ok(base.endsWith(':3443'));assert.ok(dir.endsWith('/xiaobu-reading-qa'));await mkdir(output,{recursive:true});
-const engine=process.env.SMOKE_BROWSER==='webkit'?webkit:chromium,browser=await engine.launch({headless:true,args:engine===chromium?['--no-sandbox','--host-resolver-rules=MAP 14.103.24.55 127.0.0.1']:[]});
+const engine=process.env.SMOKE_BROWSER==='webkit'?webkit:chromium,browser=await engine.launch({headless:true,args:engine===chromium?['--no-sandbox','--host-resolver-rules=MAP 192.0.2.10 127.0.0.1']:[]});
 const password='Synthetic-growth-2026';let errors=[];
 async function api(page,path,method='GET',body){return page.evaluate(async({path,method,body})=>{const r=await fetch('/assistant-api/'+path,{method,credentials:'same-origin',...(body===undefined?{}:{headers:{'Content-Type':'application/json'},body:JSON.stringify(body)})});return{status:r.status,data:await r.json()};},{path,method,body});}
 async function refresh(page){await page.reload({waitUntil:'domcontentloaded'});}

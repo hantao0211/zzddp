@@ -6,7 +6,7 @@ const { chromium } = await import(pathToFileURL(process.env.SMOKE_PLAYWRIGHT_PAC
 const base = process.env.SMOKE_BASE_URL, output = process.env.SMOKE_OUTPUT_DIR;
 assert.ok(base?.endsWith(':3443')); await mkdir(output, { recursive: true });
 const viewer = { id: '11111111-1111-4111-8111-111111111111', username: 'qa-child', name: '模拟孩子', role: 'child' };
-const browser = await chromium.launch({ headless: true, args: ['--no-sandbox', '--host-resolver-rules=MAP 14.103.24.55 127.0.0.1'] });
+const browser = await chromium.launch({ headless: true, args: ['--no-sandbox', '--host-resolver-rules=MAP 192.0.2.10 127.0.0.1'] });
 let earned = false, writes = 0; const errors = [];
 try {
  const page = await browser.newPage({ viewport: { width: 390, height: 844 }, ignoreHTTPSErrors: true }); page.on('pageerror', e => errors.push(e.message));

@@ -2,7 +2,7 @@
 
 使用前请阅读随附的 `LICENSE`、`NOTICE` 与[使用许可说明](https://github.com/hantao0211/zzddp/blob/main/docs/licensing.md)：项目采用标准 `AGPL-3.0-only`，允许商业使用。分发软件及运行修改后的网络交互版本时，按协议提供该版本的相应源码；随附许可文本不能替代源码提供义务。部署包保留项目许可、声明、使用说明及直接运行依赖的原许可证文本。
 
-当前目标服务器：`14.103.24.55`。目标项目目录：`/home/hantao/work/zzddp`。建议在其中新建 `xiaobu-prototype`，不覆盖既有项目文件。
+实际服务器地址保存在部署环境。安装配置前，将模板中的 `@SITE_HOST@` 替换为本站域名或公网 IP、`@RELEASE@` 替换为实际发布目录，并设置 `ASSISTANT_ORIGIN` 为本站完整 HTTPS 来源地址。真实部署地址记录在忽略提交的 `DEPLOYMENT.md` 中。
 
 部署包包含已编译网页、静态服务器、打包后的独立小助手服务及配置模板，不含任何凭据。服务器无需安装项目 npm 依赖；小助手使用独立 Node.js 22 运行时，静态服务保留原部署方式。
 
@@ -26,7 +26,7 @@ npm run package:prototype
 HOST=0.0.0.0 PORT=3080 node server.cjs public
 ```
 
-静态服务默认端口为 `3080`，健康检查路径为 `/healthz`。当前服务器通过 Nginx 的80及443端口访问，原型仅监听 `127.0.0.1:3080`；推荐地址为 `https://14.103.24.55/`，已配置受信任的公网 IP 证书和自动续期。详见 [部署记录模板](DEPLOYMENT.example.md) 和 [HTTPS 运维说明](HTTPS.md)。
+静态服务默认端口为 `3080`，健康检查路径为 `/healthz`。当前服务器通过 Nginx 的80及443端口访问，原型仅监听 `127.0.0.1:3080`；访问地址由本站配置决定，HTTPS 证书与续期按部署环境配置。详见 [部署记录模板](DEPLOYMENT.example.md) 和 [HTTPS 运维说明](HTTPS.md)。
 
 ## 后台服务
 
