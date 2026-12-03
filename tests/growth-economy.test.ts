@@ -5,7 +5,7 @@ import {tmpdir} from "node:os";
 import {join} from "node:path";
 import {randomUUID} from "node:crypto";
 import {ReadingStore} from "../src/server/reading/store";
-import {addDays,weekOf,ActivityClaimSchema} from "../src/domain/growth-economy";
+import {addDays,weekOf,ActivityClaimSchema,ActivityRuleSchema,activityStatus,activityDeadlineInput,activityDeadlineLabel} from "../src/domain/growth-economy";
 import type {Viewer} from "../src/domain/accounts";
 const child:Viewer={id:randomUUID(),name:"模拟孩子",username:"child",role:"child"},parent:Viewer={id:randomUUID(),name:"模拟家长",username:"parent",role:"parent"};
 function fixture(){const dir=mkdtempSync(join(tmpdir(),"growth-test-"));let now=Date.parse("2026-11-23T10:00:00+08:00");const store=new ReadingStore(dir,()=>now);store.award("test",store.today(),100,"测试余额","test",parent.id);return{store,time:(day:string)=>{now=Date.parse(day.includes('T')?day:day+"T10:00:00+08:00");},close(){store.close();rmSync(dir,{force:true,recursive:true});}};}
@@ -180,4 +180,90 @@ test("activity rule endpoint restricts changes to parents and exposes new rules 
   viewer=child;const state=await (await fetch(base+"/state")).json();
   assert.deepEqual(state.activities.rules.find((v:{key:string})=>v.key===rule.key),rule);
  }finally{server.closeAllConnections();await new Promise<void>(resolve=>server.close(()=>resolve()));f.close();}
+});
+
+
+test("one-time activity is blocked across days and rule edits, including stale bulk clients",()=>{
+ const f=fixture();try{
+  const a=f.store.activities,rule={key:randomUUID(),title:"模拟整理书柜",points:4,enabled:true,frequency:"once" as const};
+  a.changeRule({before:null,after:rule},parent);
+  const input={id:randomUUID(),key:rule.key,date:f.store.today()},claim=a.submit(input,child);
+  f.time("2026-11-24");
+  assert.equal(a.submit(input,child).id,claim.id);
+  assert.throws(()=>a.submit({...input,id:randomUUID(),date:f.store.today()},child),/已经记录/);
+  assert.throws(()=>a.changeRule({before:rule,after:{...rule,frequency:"daily"}},parent),/不能改为重复任务/);
+  assert.throws(()=>a.setRules({rules:a.state().rules.map(r=>r.key===rule.key?{...r,frequency:"weekly"}:r)},parent),/不能改为重复任务/);
+  const next={...rule,title:"模拟书柜任务",points:8};a.changeRule({before:rule,after:next},parent);
+  a.decide(claim.id,"approved","",parent);a.decide(claim.id,"approved","",parent);
+  assert.equal(f.store.balance(),104);
+  assert.throws(()=>a.submit({...input,id:randomUUID(),date:f.store.today()},parent),/已经记录/);
+  const saved=new ReadingStore(f.store.directory,()=>Date.parse("2026-11-24T02:00:00Z"));try{
+   assert.equal(activityStatus(next,saved.activities.state(),saved.today()),"approved");
+   assert.throws(()=>saved.activities.submit({...input,id:randomUUID(),date:saved.today()},parent),/已经记录/);
+  }finally{saved.close();}
+ }finally{f.close();}
+});
+
+test("rejected one-time submission can be corrected before its deadline but never after it",()=>{
+ const f=fixture();try{
+  const a=f.store.activities,rule={key:randomUUID(),title:"模拟一次性绘画",points:2,enabled:true,frequency:"once" as const,expiresAt:"2026-11-23T12:00:00+08:00"};
+  a.changeRule({before:null,after:rule},parent);
+  const input={id:randomUUID(),key:rule.key,date:f.store.today()},claim=a.submit(input,child);
+  a.decide(claim.id,"rejected","再整理一次",parent);
+  assert.equal(activityStatus(rule,a.state(),f.store.today(),f.store.now()),"available");
+  const retry=a.submit({...input,id:randomUUID()},child);a.decide(retry.id,"rejected","仍需调整",parent);
+  f.time("2026-11-23T12:00:00+08:00");
+  assert.equal(activityStatus(rule,a.state(),f.store.today(),f.store.now()),"expired");
+  assert.throws(()=>a.submit({...input,id:randomUUID()},child),/已过期/);assert.equal(f.store.balance(),100);
+ }finally{f.close();}
+});
+
+test("deadline is checked at submission time; backdating cannot bypass it and retries remain idempotent",()=>{
+ const f=fixture();try{
+  const a=f.store.activities,rule={key:randomUUID(),title:"模拟限时活动",points:2,enabled:true,frequency:"daily" as const,expiresAt:"2026-11-24T04:00:00Z"};
+  a.changeRule({before:null,after:rule},parent);
+  f.time("2026-11-24T11:59:59.999+08:00");
+  const input={id:randomUUID(),key:rule.key,date:f.store.today()},claim=a.submit(input,parent);
+  f.time("2026-11-24T12:00:00+08:00");
+  for(const actor of [parent,child])assert.throws(()=>a.submit({...input,id:randomUUID(),date:"2026-11-23"},actor),/已过期/);
+  assert.equal(a.submit(input,parent).id,claim.id);assert.equal(f.store.balance(),102);
+ }finally{f.close();}
+});
+
+test("approval after expiry and deletion honours the original submitted reward and deadline",()=>{
+ const f=fixture();try{
+  const a=f.store.activities,rule={key:randomUUID(),title:"模拟限时收纳",points:3,enabled:true,frequency:"once" as const,expiresAt:"2026-11-23T12:00:00+08:00"};
+  a.changeRule({before:null,after:rule},parent);
+  const claim=a.submit({id:randomUUID(),key:rule.key,date:f.store.today()},child);
+  assert.equal(claim.expiresAt,rule.expiresAt);assert.equal(claim.frequency,"once");
+  f.time("2026-11-24");assert.equal(activityStatus(rule,a.state(),f.store.today(),f.store.now()),"pending");
+  const changed={...rule,points:9};a.changeRule({before:rule,after:changed},parent);a.changeRule({before:changed,after:null},parent);
+  assert.equal(f.store.balance(),100);a.decide(claim.id,"approved","",parent);a.decide(claim.id,"approved","",parent);
+  assert.equal(f.store.balance(),103);assert.equal(a.claim(claim.id).expiresAt,rule.expiresAt);
+ }finally{f.close();}
+});
+
+test("a one-time completion remains visible to status checks after leaving the recent 200 records",()=>{
+ const f=fixture();try{
+  const a=f.store.activities,rule={key:randomUUID(),title:"模拟长期一次任务",points:1,enabled:true,frequency:"once" as const};
+  a.changeRule({before:null,after:rule},parent);
+  const first=a.submit({id:randomUUID(),key:rule.key,date:f.store.today()},parent);
+  for(let i=1;i<=205;i++){f.time(addDays("2026-11-23",i));a.submit({id:randomUUID(),key:"housework",date:f.store.today()},parent);}
+  const state=a.state();assert.ok(!state.claims.some(c=>c.id===first.id));assert.equal(state.claims.length,200);
+  assert.equal(activityStatus(rule,state,f.store.today(),f.store.now()),"approved");
+  assert.throws(()=>a.submit({id:randomUUID(),key:rule.key,date:f.store.today()},parent),/已经记录/);
+ }finally{f.close();}
+});
+
+test("deadline validation accepts offsets, rejects invalid and past times, and preserves existing expired rules",()=>{
+ const f=fixture();try{
+  const a=f.store.activities,rule={key:randomUUID(),title:"模拟期限",points:1,enabled:true,frequency:"once" as const};
+  for(const expiresAt of ["not-a-date","2026-11-24T12:00","2026-02-30T12:00:00Z"])assert.equal(ActivityRuleSchema.safeParse({...rule,expiresAt}).success,false);
+  assert.throws(()=>a.changeRule({before:null,after:{...rule,expiresAt:"2026-11-23T09:00:00+08:00"}},parent),/未来/);
+  assert.equal(ActivityRuleSchema.safeParse({...rule,key:"housework"}).success,false);
+  const next={...rule,expiresAt:"2026-11-23T11:00:00+08:00"};a.changeRule({before:null,after:next},parent);
+  f.time("2026-11-24");a.changeRule({before:next,after:{...next,enabled:false}},parent);
+  assert.equal(activityDeadlineInput("2026-11-23T04:30:00Z"),"2026-11-23T12:30");
+  assert.equal(activityDeadlineLabel(next),"2026-11-23 11:00 截止（北京时间）");
+ }finally{f.close();}
 });

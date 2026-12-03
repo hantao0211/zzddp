@@ -32,7 +32,7 @@ export const activityIconLabels = {
 } as const;
 export type ActivityIconId = keyof typeof activityIconLabels;
 const ActivityIconSchema = z.enum(Object.keys(activityIconLabels) as ActivityIconId[]);
-export const ActivityRuleSchema=z.object({key:ActivityKeySchema,icon:ActivityIconSchema.optional(),title:z.string().trim().min(1).max(60),points:z.number().int().min(0).max(100),enabled:z.boolean(),frequency:z.enum(["daily","weekly"]).optional(),description:z.string().trim().max(100).optional()}).strict().refine(r=>r.key!=="housework"||r.frequency!=="weekly","家务每天合计一次");
+export const ActivityRuleSchema=z.object({key:ActivityKeySchema,icon:ActivityIconSchema.optional(),title:z.string().trim().min(1).max(60),points:z.number().int().min(0).max(100),enabled:z.boolean(),frequency:z.enum(["daily","weekly","once"]).optional(),expiresAt:z.iso.datetime({offset:true}).optional(),description:z.string().trim().max(100).optional()}).strict().refine(r=>r.key!=="housework"||!r.frequency||r.frequency==="daily","家务每天合计一次");
 export type ActivityRule=z.infer<typeof ActivityRuleSchema>;
 export const DEFAULT_ACTIVITY_RULES:ActivityRule[]=[
  {key:"english-reading",title:"英语课外阅读",points:1,enabled:true},
@@ -42,9 +42,18 @@ export const DEFAULT_ACTIVITY_RULES:ActivityRule[]=[
 ];
 export const ActivityRulesSchema=z.object({rules:z.array(ActivityRuleSchema)}).strict().refine(v=>new Set(v.rules.map(r=>r.key)).size===v.rules.length,"活动编号不能重复");
 export const ActivityClaimSchema=z.object({id:z.string().uuid(),key:ActivityKeySchema,date:DaySchema,note:z.string().trim().max(300).default("")}).strict();
-export type ActivityClaim={id:string;key:ActivityKey;title:string;points:number;date:string;period:string;note:string;status:"pending"|"approved"|"rejected";parentNote:string;createdAt:string};
-export type ActivityState={rules:ActivityRule[];claims:ActivityClaim[];startOn:string};
+export type ActivityClaim={id:string;key:ActivityKey;title:string;points:number;date:string;period:string;note:string;status:"pending"|"approved"|"rejected";parentNote:string;createdAt:string;frequency?:"daily"|"weekly"|"once";expiresAt?:string};
+export type ActivityState={rules:ActivityRule[];claims:ActivityClaim[];startOn:string;onceClaims?:{key:ActivityKey;status:"pending"|"approved"}[]};
 export const weeklyActivity=(rule:ActivityRule)=>rule.frequency ? rule.frequency==="weekly" : rule.key==="badminton"||rule.key==="english-class";
-export const activityPeriod=(rule:ActivityRule,date:string)=>weeklyActivity(rule)?weekOf(date):date;
+export const activityPeriod=(rule:ActivityRule,date:string)=>rule.frequency==="once"?"once":weeklyActivity(rule)?weekOf(date):date;
 export const ActivityChangeSchema=z.object({before:ActivityRuleSchema.nullable(),after:ActivityRuleSchema.nullable()}).strict()
  .refine(v=>!!(v.before||v.after)&&(!v.before||!v.after||v.before.key===v.after.key),"请选择一项活动");
+
+export const activityExpired=(rule:ActivityRule,now=Date.now())=>!!rule.expiresAt&&Date.parse(rule.expiresAt)<=now;
+export function activityStatus(rule:ActivityRule,state:ActivityState,date:string,now=Date.now()):"available"|"pending"|"approved"|"expired" {
+ const claim=rule.frequency==="once"?state.onceClaims?.find(c=>c.key===rule.key):undefined;
+ const saved=claim??state.claims.find(c=>c.key===rule.key&&c.status!=="rejected"&&activityPeriod(rule,c.date)===activityPeriod(rule,date));
+ return saved?.status==="approved"?"approved":saved?.status==="pending"?"pending":activityExpired(rule,now)?"expired":"available";
+}
+export const activityDeadlineInput=(value:string)=>new Date(Date.parse(value)+8*3600000).toISOString().slice(0,16);
+export const activityDeadlineLabel=(rule:Pick<ActivityRule,"expiresAt">)=>rule.expiresAt?activityDeadlineInput(rule.expiresAt).replace("T"," ")+" 截止（北京时间）":"";

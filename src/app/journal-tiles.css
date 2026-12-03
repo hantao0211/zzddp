@@ -126,3 +126,10 @@
 .study-shell .shop-list .journal-tile .mall-item-footer {
   grid-area: 2 / 2; gap: 3px; margin: 0; padding: 0; justify-content: flex-end; color: var(--muted);
 }
+
+/* Task deadlines remain readable in both collection layouts. */
+.study-shell .growth-activities .activity-deadline {
+  display: block; min-width: 0; color: var(--muted); font-size: 12px; line-height: 1.5; overflow-wrap: anywhere;
+}
+.activity-list .activity-deadline { grid-area: 4 / 1; padding-left: 32px; }
+.study-shell .activity-list [data-deadline] .activity-record-action { grid-row-end: 5; }
