@@ -102,7 +102,7 @@ function Exchange({reward:r,data,refresh,close}:Props&{reward:Reward;close:()=>v
 export function FamilyRewardShop({data,refresh}:Props) {
  const [selected,setSelected]=useState<Reward|null>(null);
  const layout=useCollectionView("shop",data.viewer.id,"grid");
- const rewards=data.rewards.filter(r=>r.active);
+ const rewards=data.rewards.filter(r=>r.active&&!rewardExpired(r,data.today));
  return <section className="card" id="family-reward-shop">
   <div className="collection-heading"><h2><GiftOpening />家庭奖励商城</h2>
     {!!rewards.length && <CollectionViewSwitch label="商城显示方式" {...layout}/>}
@@ -132,7 +132,7 @@ export function FamilyRewardShop({data,refresh}:Props) {
      : "长期有效"}</span><ChevronRight size={15} aria-hidden="true"/></span>
    </button></article>;
   })}</div>
-  {!rewards.length&&<p className="reading-muted">还没有上架的奖励，可以先许个愿，和家长商量。</p>}
+  {!rewards.length&&<p className="reading-muted">暂时没有可申请的奖励，可以先许个愿，和家长商量。</p>}
   {selected&&<Exchange reward={selected} data={data} refresh={refresh} close={()=>setSelected(null)}/>}
  </section>;
 }
