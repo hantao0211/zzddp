@@ -12,7 +12,7 @@ import { detectMime } from "../homework/images";
 import { HomeworkError } from "../homework/store";
 import type { HomeworkExecution } from "../homework/execution";
 import type { PracticeStore } from "./store";
-import { operatorConflict, questionFromParts, assembleReadings, paperLayout, localReadings, type ReadingTarget, type Region } from "./exam-local-reading";
+import { operatorConflict, questionFromParts, assembleReadings, clippedExamGroup, paperLayout, localReadings, type ReadingTarget, type Region } from "./exam-local-reading";
 import { examImage, type ExamView } from "./exam-image";
 
 const digest = (v: string|Buffer) => createHash("sha256").update(v).digest("hex");
@@ -21,7 +21,7 @@ function needsSmallerExamRead(error:unknown){
 }
 type StoredPage = ExamPage & {exam_id:string; sha:string; bytes:number; mime:string; attempts:number};
 function expandedRegion([left,top,right,bottom]:Region):Region {
-  return [Math.max(0,left-90),Math.max(0,top-85),Math.min(1000,right+90),Math.min(1000,bottom+85)];
+  return [0,Math.max(0,top-85),1000,Math.min(1000,bottom+85)];
 }
 function examStatus(states:string[]){
   if(states.includes("running"))return "整理中";
@@ -227,7 +227,7 @@ export class Assessments {
       /订正|重写|相邻|另写|红叉/u.test(q.teacherMark) || printedBlankCount(q.question)>1||/难辨|疑似|未辨清|看不清/.test(q.teacherMark+q.studentAnswer)));
     if(first&&!review?.length)return first;
     const requested=review?.map(q=>({label:q.label,anchor:q.question,slots:Math.max(1,printedBlankCount(q.question))}));
-    const prefix="exam-located-v4:"+key+":"+digest(JSON.stringify(requested??null));
+    const prefix="exam-located-v5:"+key+":"+digest(JSON.stringify(requested??null));
     const layout=await execution.cached(prefix+":layout",async()=>{
       const photos=[image];
       if (review?.some(q=>/跨页|下一页|下页|上页|前一页/.test(q.question+q.teacherMark+q.causeExplanation))) {
@@ -252,11 +252,11 @@ export class Assessments {
         const first=await this.readTargetsInBatches(execution,ai,image.fileId,context,targets,false,prefix+":ink:"+offset);
         const initial=assembleReadings(targets,first);
         if(!initial.partial)return initial;
-        const missed=targets.filter(t=>first.groups.some(g=>g.targetId===t.targetId&&(!g.located||!g.questions.length)));
+        const missed=targets.filter(t=>first.groups.some(g=>g.targetId===t.targetId&&(!g.located||!g.questions.length||clippedExamGroup(g))));
         if(!missed.length)return initial;
         const second=await this.readTargetsInBatches(execution,ai,image.fileId,context,missed,true,prefix+":expanded:"+digest(JSON.stringify(missed)));
         assembleReadings(missed,second);
-        const rescued=new Map(second.groups.filter(g=>g.located&&g.questions.length).map(g=>[g.targetId,g]));
+        const rescued=new Map(second.groups.filter(g=>g.located&&g.questions.length&&!clippedExamGroup(g)).map(g=>[g.targetId,g]));
         return assembleReadings(targets,{groups:first.groups.map(g=>rescued.get(g.targetId)??g)});
       });
       for(const [index,t] of targets.entries()){
@@ -321,7 +321,7 @@ export class Assessments {
       ...context,targets:targets.map(({box,...location})=>location)
     },images);
     assembleReadings(targets,read);
-    const pending=read.groups.filter(g=>g.located).flatMap(group=>group.questions.flatMap((part,i)=>{
+    const pending=read.groups.filter(g=>g.located&&!clippedExamGroup(g)).flatMap(group=>group.questions.flatMap((part,i)=>{
       const missing=!hasExamHandwriting(part.studentAnswer);
       const checkInk=part.mark!=="cancelled" && (part.mark==="cross" || missing);
       return checkInk?[{targetId:group.targetId,index:i+1,position:part.part}]:[];
@@ -336,7 +336,7 @@ export class Assessments {
       handwriting:z.string().trim().max(160),strokes:z.string().trim().max(180)})).max(400)});
     let extra:z.infer<typeof schema>;
     try{
-      extra=await ai.run("recover_exam_handwriting",schema,{positions:pending},views);
+      extra=await ai.run("recover_exam_handwriting",schema,{positions:pending,targets:targets.filter(t=>pending.some(p=>p.targetId===t.targetId)).map(({box,...t})=>t)},views);
     }catch(error){
       if(error instanceof AIServiceError)return read;
       throw error;
@@ -536,13 +536,19 @@ export class Assessments {
       const insert=this.store.db.prepare("INSERT OR IGNORE INTO exam_reading_uses(explanation_id,page_id,method) VALUES(?,?,?)");
       for(const lesson of lessons) insert.run(lesson.id,id,lesson.method);
       const seen=new Set<string>();
-      const manual=this.store.db.prepare("SELECT payload FROM exam_questions WHERE page_id=?").all(id).map(r=>JSON.parse(String(r.payload)) as Observation);
+      const previous=this.store.db.prepare("SELECT q.id,q.payload,q.revision,EXISTS(SELECT 1 FROM exam_reviews r WHERE r.question_id=q.id) reviewed FROM exam_questions q WHERE page_id=?").all(id)
+        .map(r=>({id:String(r.id),payload:String(r.payload),revision:Number(r.revision),reviewed:!!r.reviewed,value:JSON.parse(String(r.payload)) as Observation}));
       result.questions.forEach((item,i)=>{
         const key=item.label.normalize("NFKC")+"|"+item.question.trim();
-        if(seen.has(key)||manual.some(q=>q.label===item.label&&q.question===item.question))return;
+        if(seen.has(key)||previous.some(q=>q.value.label===item.label&&(Number(q.revision)>1||q.reviewed)))return;
         seen.add(key);
         const value:Observation={...item,verdict:item.confident&&item.teacherMark.trim()?item.verdict:"uncertain"};
-        this.store.db.prepare("INSERT OR IGNORE INTO exam_questions VALUES(?,?,?,?,1)").run(digest(id+":"+i),id,JSON.stringify(value),value.verdict);
+        const old=previous.find(q=>q.value.label.normalize("NFKC")+"|"+q.value.question.trim()===key);
+        if(old){
+          if(String(old.payload)===JSON.stringify(value))return;
+          this.store.db.prepare("INSERT OR IGNORE INTO analysis_cache(key,result) VALUES(?,?)").run("exam-raw-history:"+old.id+":"+digest(String(old.payload)),String(old.payload));
+          this.store.db.prepare("UPDATE exam_questions SET payload=?,verdict=? WHERE id=? AND revision=1").run(JSON.stringify(value),value.verdict,old.id);
+        }else this.store.db.prepare("INSERT OR IGNORE INTO exam_questions VALUES(?,?,?,?,1)").run(digest(id+":item:"+key),id,JSON.stringify(value),value.verdict);
       });
       this.store.db.prepare("UPDATE exam_pages SET status='done',coverage=?,note=? WHERE id=?").run(result.questions.length?result.coverage:"partial",result.note,id);
     });

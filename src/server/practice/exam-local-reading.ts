@@ -20,8 +20,12 @@ const localPart=observation.pick({question:true,studentAnswer:true,teacherMark:t
   part:z.string().trim().max(70),mark:z.enum(["tick","cross","blank","unmarked","unclear","cancelled"])
 });
 export const localReadings=z.object({groups:z.array(z.object({
-  targetId:z.number().int().positive(),located:z.boolean(),questions:z.array(localPart).max(80)
+  targetId:z.number().int().positive(),located:z.boolean(),clipped:z.boolean().optional(),questions:z.array(localPart).max(80)
 })).min(1).max(5)});
+
+export function clippedExamGroup(group:z.infer<typeof localReadings>["groups"][number]){
+  return group.clipped===true || group.questions.some(q=>/裁切|裁掉|(?:作答|答案|括号|数字).{0,12}(?:被裁|图外|画面外)|(?:未见|看不到)(?:本题)?(?:作答格|答题处)/u.test(q.teacherMark));
+}
 
 export type ReadingTarget=z.infer<typeof paperLayout>["targets"][number]&{targetId:number};
 export function assembleReadings(targets:ReadingTarget[],readings:z.infer<typeof localReadings>){
@@ -34,6 +38,8 @@ export function assembleReadings(targets:ReadingTarget[],readings:z.infer<typeof
   for(const target of targets){
     const start=questions.length;
     const group=groups.get(target.targetId)!;
+    const clipped=clippedExamGroup(group);
+    if(clipped)partial=true;
     if(!group.located||!group.questions.length){
       partial=true;
       questions.push({label:target.label,question:target.anchor,studentAnswer:"",teacherMark:"",
@@ -48,8 +54,8 @@ export function assembleReadings(targets:ReadingTarget[],readings:z.infer<typeof
     for(const [i,{part,mark,...transcription}] of group.questions.entries()){
       const visibleVerdict=transcription.teacherMark.trim()?({cancelled:"excluded",tick:"correct",cross:"wrong",blank:"blank",unmarked:"uncertain",unclear:"uncertain"} as const)[mark]:"uncertain";
       const contradictedBlank=mark==="blank" && hasExamHandwriting(transcription.studentAnswer);
-      const verdict=contradictedBlank || (incomplete && (visibleVerdict==="correct" || visibleVerdict==="excluded")) ? "uncertain" : visibleVerdict;
-      questions.push({...transcription,label:group.questions.length===1&&!incomplete?target.label:
+      const verdict=clipped || contradictedBlank || (incomplete && (visibleVerdict==="correct" || visibleVerdict==="excluded")) ? "uncertain" : visibleVerdict;
+      questions.push({...transcription,...(clipped?{studentAnswer:"",transcriptionConcern:"局部照片未覆盖全部作答位置，需扩大范围核对。"}:{}),label:group.questions.length===1&&!incomplete?target.label:
         target.label.slice(0,100)+" · "+(i+1)+(part?" "+part:""),
         verdict,confident:verdict!=="uncertain"});
     }

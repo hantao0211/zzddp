@@ -293,7 +293,7 @@ test("exam intake keeps clear outcomes and enlarges disputed writing, resuming c
       const groups=questions.map(({label,...q})=>({targetId:Number(label),located:true,questions:[{...q,part:"",mark:"tick"}]}));
       if(start==="6" && groups.length===2)groups[1]={targetId:7,located:false,questions:[]};
       if(start==="7"){
-        assert.deepEqual(crops.at(-1),[0,0,490,215]);
+        assert.deepEqual(crops.at(-1),[0,0,1000,215]);
         groups[0].questions=[{...groups[0].questions[0],part:"(1)"},{...groups[0].questions[0],part:"(2)"}];
       }
       return schema.parse({...result,groups});
@@ -455,7 +455,7 @@ test("recovery reads only unresolved handwriting and preserves clear marks, blan
         {...value,part:"甲",mark:"tick",studentAnswer:"月"},{...value,part:"乙",mark:"cross",studentAnswer:""},
         {...value,part:"丙",mark:"blank",studentAnswer:""},{...value,part:"丁",mark:"cross",studentAnswer:"旧读"}]}]});
       if(task==="recover_exam_handwriting"){
-        assert.deepEqual(raw,{positions:[{targetId:1,index:2,position:"乙"},{targetId:1,index:3,position:"丙"},{targetId:1,index:4,position:"丁"}]});
+        assert.deepEqual((raw as {positions:unknown}).positions,[{targetId:1,index:2,position:"乙"},{targetId:1,index:3,position:"丙"},{targetId:1,index:4,position:"丁"}]);assert.equal((raw as {targets:{label:string}[]}).targets[0].label,value.label);
         assert.deepEqual(images?.map(i=>i.base64),["original","pencil"]);
         return schema.parse({items:[{targetId:1,index:2,handwriting:"日",strokes:"方框内一横"},
           {targetId:1,index:4,handwriting:"目",strokes:"框中两横"},{targetId:1,index:1,handwriting:"多余",strokes:"多余"}]});
@@ -730,4 +730,37 @@ test('one unreadable target stops after the existing attempt limit; content rest
    assert.match(exams.page(id).note,restricted?/输出受限/:/不符合格式/);assert.equal(exams.detail(paper.exam.id).questions.length,0);
   }finally{f.close();}
  }
+});
+
+for(const rescue of [true,false])test(`exam clipped answer expands across the row and ${rescue?'replaces the neighboring digit':'keeps an unresolved crop uncertain'}`,async t=>{
+ const f=setup();try{
+  const exams=f.store.exams,paper=exams.reserve({pages:[{sha:'6'.repeat(64),bytes:100}]});const id=paper.pages[0].id;
+  f.store.db.prepare("UPDATE exam_pages SET status='queued' WHERE id=?").run(id);
+  const regions:number[][]=[];t.mock.method(exams as unknown as {aiImage:(id:string,region?:number[])=>unknown},'aiImage',async(fileId:string,region?:number[])=>{if(region)regions.push(region);return{fileId,mimeType:'image/jpeg',base64:jpeg()};});
+  let reads=0;const ai:StructuredAI={async run(task,schema){
+   if(task==='read_marked_exam')throw new AIServiceError('INVALID_RESULT',true,'shape');
+   if(task==='locate_exam_answers')return schema.parse({coverage:'complete',note:'',targets:[{label:'第4题',anchor:'绳长4米，求半径',box:[400,400,700,450],slots:1}]});
+   assert.equal(task,'transcribe_exam_answers','clipped groups must not send neighboring digits to pencil recovery');reads++;
+   const clipped=reads===1||!rescue;
+   return schema.parse({groups:[{targetId:1,located:true,questions:[{part:'',question:'绳长4米，求半径',studentAnswer:clipped?'9':'4米',teacherMark:clipped?'本题作答格被裁切，仅见下一行数字':'本题答案4米旁有勾',mark:'tick',correction:'',expectedAnswer:'',knowledgePoints:[],cause:'原因待确认',causeExplanation:''}]}]});
+  }};
+  await exams.tick(new HomeworkExecution(f.homework,()=>ai));const q=exams.detail(paper.exam.id).questions[0];
+  assert.equal(reads,2);assert.deepEqual(regions.at(-1),[0,315,1000,535]);assert.equal(q.studentAnswer,rescue?'4米':'');assert.equal(q.verdict,rescue?'correct':'uncertain');assert.equal(exams.page(id).coverage,rescue?'complete':'partial');
+ }finally{f.close();}
+});
+
+test('reread can repair raw AI text and append overlooked in-text tasks without overwriting parent decisions',()=>{
+ const f=setup();try{
+  const exams=f.store.exams,paper=exams.reserve({pages:[{sha:'5'.repeat(64),bytes:100}]});const page=paper.pages[0].id;
+  const item={label:'填空(1)',question:'模拟题',studentAnswer:'邻题数字',teacherMark:'作答处被裁切',expectedAnswer:'',correction:'',verdict:'uncertain',confident:false,knowledgePoints:[],cause:'原因待确认',causeExplanation:''};
+  const result=(questions:unknown[])=>({coverage:'complete',note:'',questions});exams.savePage(page,result([item]));const old=exams.detail(paper.exam.id).questions[0];
+  const repaired={...item,studentAnswer:'4米',teacherMark:'本空红勾',verdict:'correct',confident:true};
+  const embedded={...repaired,label:'文中第1段括号',question:'关联词填写',studentAnswer:'不仅'};
+  exams.savePage(page,result([embedded,repaired]));let rows=exams.detail(paper.exam.id).questions;
+  assert.equal(rows.length,2);assert.equal(rows.find(q=>q.id===old.id)?.studentAnswer,'4米');assert.equal(f.store.db.prepare("SELECT count(*) n FROM analysis_cache WHERE key LIKE 'exam-raw-history:%'").get()?.n,1);
+  exams.review(page,{id:old.id,revision:1,value:{...repaired,studentAnswer:'家长核对原答'}},parent.id);
+  const audit=f.store.db.prepare('SELECT * FROM exam_reviews ORDER BY rowid').all();
+  exams.savePage(page,result([{...repaired,studentAnswer:'AI重新读法'},embedded]));rows=exams.detail(paper.exam.id).questions;
+  assert.equal(rows.find(q=>q.id===old.id)?.studentAnswer,'家长核对原答');assert.equal(rows.length,2);assert.deepEqual(f.store.db.prepare('SELECT * FROM exam_reviews ORDER BY rowid').all(),audit);
+ }finally{f.close();}
 });
