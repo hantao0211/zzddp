@@ -4,7 +4,7 @@ import { SELECTED_SUBMISSION_POLICY } from "../../domain/submission-policy";
 import { randomUUID } from "node:crypto";
 import { GradeReviewSchema, type GradePreview } from "../../domain/grade-review";
 import { HomeworkDialogueSchema, QuestionDialogueSchema, TutorAnswerSchema } from "../../domain/ai-contracts";
-import { ClarificationActionSchema, MemoEditSchema, type MemoEdit, type ClarificationAction, type ClarificationPreview, type ClarificationReceipt, type HomeworkChatContext, type MemoEntry } from "../../domain/clarifications";
+import { ClarificationActionSchema, MemoNoteSchema, MemoRemovalSchema, type MemoRemoval, MemoEditSchema, type MemoEdit, type ClarificationAction, type ClarificationPreview, type ClarificationReceipt, type HomeworkChatContext, type MemoEntry } from "../../domain/clarifications";
 import type { ChatInput, PhotoReview } from "../../domain/assistant";
 import { shanghaiDay } from "../../domain/homework";
 import { AIServiceError, type AIImage, type StructuredAI } from "../ai/provider";
@@ -28,8 +28,8 @@ export class HomeworkConversation {
     const state = this.store.snapshot(selected), memo = this.memo(selected);
     const data = memo?.result ? effectiveMemo(this.store, memo) : undefined;
     const sources = withRequirements && memo && data ? this.store.scopes.entries(memo) : [];
-    return { ...(withRequirements ? {requirementOptions:this.store.completions.requirements()}:{}), date: selected, revision: this.store.revision(selected), availableDates, hasMaterials: state.uploads.some((u) => u.status !== "uploading"), pending: state.pending, status: state.status, note: state.note, taskCount: state.report?.tasks.length || 0, unclassifiedCount: data?.result.assignments.filter((a) => !a.subject).length || 0,
-      entries: data?.result.assignments.map((a, i) => ({ ...entryValue(a), entryId: `${memo!.id}:entry:${i}`, ...(sources[i] ? { scopeSource: sources[i] } : {}) })) || [], uncertainties: data?.unresolved || [], familyNotes: (data?.receipts || []).map((r) => {
+    return { ...(withRequirements ? {requirementOptions:this.store.completions.requirements()}:{}), date: selected, revision: this.store.revision(selected), availableDates, hasMaterials: state.uploads.some((u) => u.status !== "uploading"), pending: state.pending, status: state.status, note: state.note, taskCount: state.report?.tasks.length || 0, unclassifiedCount: data?.result.assignments.filter((a,index) => !a.subject && !data.excludedIndices.has(index)).length || 0,
+      entries: data?.result.assignments.flatMap((a, i) => data.excludedIndices.has(i)?[]:[{ ...entryValue(a), entryId: `${memo!.id}:entry:${i}`, ...(sources[i] ? { scopeSource: sources[i] } : {}) }]) || [], uncertainties: data?.unresolved || [], familyNotes: (data?.receipts || []).map((r) => {
         const note = this.store.db.prepare("SELECT owner,entry_index FROM clarifications WHERE id=?").get(r.id) as { owner: string; entry_index: number };
         const latest = this.store.db.prepare("SELECT id FROM clarifications WHERE memo_id=? AND entry_index=? AND undone_at IS NULL ORDER BY rowid DESC LIMIT 1").get(memo!.id, note.entry_index) as { id: string };
         return { ...r, canUndo: note.owner === owner && latest.id === r.id };
@@ -171,6 +171,35 @@ export class HomeworkConversation {
     }
     return { ...reply, gradePreview, studyDate: context.date, proposal, photoReview: photos.review, memoriesSaved: memory.saved, memoryNotices: memory.notices, activeMemories: memory.saved.length ? this.memories.list() : undefined, changeStatus: proposal ? "pending" as const : "none" as const };
   }
+  removeEntry(value: MemoRemoval, owner:string):ClarificationReceipt {
+    const input=MemoRemovalSchema.parse(value);
+    return this.store.transaction(()=>{
+      const old=this.store.db.prepare("SELECT * FROM clarifications WHERE id=?").get(input.requestId) as NoteRow|undefined;
+      if(old){
+        const note=MemoNoteSchema.parse(JSON.parse(old.payload));
+        if(old.owner!==owner||old.date!==input.date||!("removed" in note)||note.entryId!==input.entryId||note.reason!==input.reason||old.undone_at)throw new HomeworkError(409,"这次移除与原记录不同，请刷新后再操作。");
+        return this.receipt(old.id);
+      }
+      if(this.store.db.prepare("SELECT 1 FROM clarification_drafts WHERE id=?").get(input.requestId))throw new HomeworkError(409,"操作编号已使用，请刷新后重试。");
+      const context=this.context(input.date,owner),memo=this.memo(input.date);
+      if(!memo?.result||context.revision!==input.revision||!context.entries.some(e=>e.entryId===input.entryId))throw new HomeworkError(409,"清单已更新，请读取最新清单后再移除。");
+      const data=effectiveMemo(this.store,memo),index=data.original.assignments.findIndex((_,i)=>`${memo.id}:entry:${i}`===input.entryId);
+      if(index<0)throw new HomeworkError(409,"没有找到这项家庭作业。");
+      const entry=data.result.assignments[index],userQuote=`从家庭作业移除「${entry.title}」：${input.reason}。`;
+      const note={entryId:input.entryId,changes:{subject:null,title:null,requirement:null,format:null},userQuote,resolves:[],removed:true as const,reason:input.reason};
+      this.store.db.prepare("INSERT INTO clarifications(id,owner,date,memo_id,entry_index,source_hash,payload,created_at) VALUES(?,?,?,?,?,?,?,?)").run(input.requestId,owner,input.date,memo.id,index,sourceHash(data.original.assignments[index]),JSON.stringify(note),new Date(this.store.now()).toISOString());
+      this.refreshMemo(memo,true);
+      const state=this.store.snapshot(input.date);
+      if(state.pending||!state.report)this.store.bump(input.date);
+      else this.store.db.prepare("UPDATE days SET revision=revision+1 WHERE date=?").run(input.date);
+      return this.receipt(input.requestId);
+    });
+  }
+  restoreEntry(id:string) {
+    const row=this.store.db.prepare("SELECT * FROM clarifications WHERE id=?").get(id) as NoteRow|undefined;
+    if(!row||!("removed" in MemoNoteSchema.parse(JSON.parse(row.payload))))throw new HomeworkError(404,"没有找到已移除的作业。");
+    return this.undo(id,row.owner);
+  }
   editEntry(value: MemoEdit, owner: string): ClarificationReceipt {
     const input = MemoEditSchema.parse(value);
     return this.store.transaction(() => {
@@ -239,15 +268,15 @@ export class HomeworkConversation {
       this.store.bump(draft.date);
       return this.receipt(noteId);
   }
-  private refreshMemo(memo: UploadRow) {
-    const result = effectiveMemo(this.store, memo).result;
-    const uncertain = !result.readable || !result.assignments.length || result.assignments.some((a) => !a.subject) || (!!result.date && result.date !== memo.date);
+  private refreshMemo(memo: UploadRow,membershipOnly=false) {
+    const data=effectiveMemo(this.store,memo),result={...data.result,assignments:data.result.assignments.filter((_,index)=>!data.excludedIndices.has(index))};
+    const uncertain = !result.readable || (!result.assignments.length && !data.excludedIndices.size) || result.assignments.some((a) => !a.subject) || (!!result.date && result.date !== memo.date);
     this.store.db.prepare("UPDATE uploads SET subjects=? WHERE id=?").run(JSON.stringify([...new Set(result.assignments.flatMap((a) => a.subject ? [a.subject] : []))]), memo.id);
-    this.store.setStatus(memo.id, uncertain ? "needs_rescan" : "processed", uncertain ? "已保存家庭说明；备忘录仍有未确定的内容，原文保留。" : "已保存家庭说明，正在重新对照当天作业。");
+    this.store.setStatus(memo.id, uncertain ? "needs_rescan" : "processed", uncertain ? "已保存家庭说明；备忘录仍有未确定的内容，原文保留。" : membershipOnly?"已从家庭作业移除指定条目，原始备忘录保留。":"已保存家庭说明，正在重新对照当天作业。");
   }
   receipt(id: string): ClarificationReceipt {
     const row = this.store.db.prepare("SELECT * FROM clarifications WHERE id=?").get(id) as NoteRow;
-    const action = ClarificationActionSchema.parse(JSON.parse(row.payload));
+    const action = MemoNoteSchema.parse(JSON.parse(row.payload));
     const memo = this.store.upload(row.memo_id);
     const receipt = memo?.result ? effectiveMemo(this.store, memo).receipts.find(r => r.id === row.id) : undefined;
     return receipt || { id: row.id, date: row.date, userQuote: action.userQuote, title: action.changes.title || "作业补充说明", createdAt: row.created_at };

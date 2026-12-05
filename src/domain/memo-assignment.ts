@@ -1,6 +1,6 @@
 // A memo defines the assignment. Tracking marks on the list describe neither
 // a required answer on a worksheet nor the state of a later submission.
-export const MEMO_ASSIGNMENT_POLICY = "备忘录只用于录取当天布置的作业及书名、范围、次数、订正、签字等明确要求。勾叉、打勾栏、完成或未完成、评分和已订等进度旁注只属于备忘录原文。不得写进作业要求、生成作答项、据以认定完成或未完成，或要求孩子把旁注抄到作业上。书面完成只检查对应作业原件，非书面完成按独立完成记录。题目本身要求打勾选择、订正或家长签字仍需按作业要求检查。";
+export const MEMO_ASSIGNMENT_POLICY = "明确标注在课堂完成且未要求带回家的任务不列入家庭作业；不能仅凭“课堂作业本”“课内”或任务名称推断无需回家做。有明确带回家或家庭订正要求时仍按要求录取。备忘录只用于录取当天布置的作业及书名、范围、次数、订正、签字等明确要求。勾叉、打勾栏、完成或未完成、评分和已订等进度旁注只属于备忘录原文。不得写进作业要求、生成作答项、据以认定完成或未完成，或要求孩子把旁注抄到作业上。书面完成只检查对应作业原件，非书面完成按独立完成记录。题目本身要求打勾选择、订正或家长签字仍需按作业要求检查。";
 
 // Older OCR often appended these observations after a semicolon. Match status
 // language specifically so that e.g. “在正确答案右侧打勾” remains an instruction.

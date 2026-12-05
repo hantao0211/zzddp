@@ -10,7 +10,7 @@ import { randomUUID, scrypt, timingSafeEqual } from "node:crypto";
 import { promisify } from "node:util";
 import { z } from "zod";
 import { ChatInputSchema, validateRecording } from "../../domain/assistant";
-import { MemoEditSchema } from "../../domain/clarifications";
+import { MemoEditSchema, MemoRemovalSchema } from "../../domain/clarifications";
 import { chatPhotos } from "./photos";
 import { AIServiceError, type StructuredAI } from "../ai/provider";
 import { answerTutor } from "../ai/workflows";
@@ -123,6 +123,18 @@ export function createAssistantServer(options: Options) {
       }
       if (path === "/assistant-api/memories" && request.method === "GET" && options.learning) {
         json(response, 200, { items: options.learning.memories.list() }); return;
+      }
+      if(path==="/assistant-api/memo-entries/remove"&&request.method==="POST"&&options.learning){
+        if(!viewer||!isParent(viewer))throw new HttpError(403,"请家长移除不属于家庭作业的条目。");
+        const input=MemoRemovalSchema.safeParse(await jsonBody(request,2048));
+        if(!input.success)throw new HttpError(400,"请选择作业并说明移除原因。");
+        json(response,200,options.learning.removeEntry(input.data,digest(token)));return;
+      }
+      const restoreMemoEntry=path.match(/^\/assistant-api\/memo-entries\/([a-f0-9-]{36})\/restore$/);
+      if(restoreMemoEntry&&request.method==="POST"&&options.learning){
+        if(!viewer||!isParent(viewer))throw new HttpError(403,"请家长恢复这项家庭作业。");
+        if(!z.object({}).strict().safeParse(await jsonBody(request,1024)).success)throw new HttpError(400,"请从已移除作业中恢复。");
+        json(response,200,options.learning.restoreEntry(restoreMemoEntry[1]));return;
       }
       if (path === "/assistant-api/memo-entries/update" && request.method === "POST" && options.learning) {
         const input = MemoEditSchema.safeParse(await jsonBody(request, 16000));

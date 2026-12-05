@@ -2,8 +2,8 @@
 import { BackLabel } from "./back-label";
 import { REQUIREMENT_PRESETS, taskSubmission } from "@/domain/task-submission";
 import { useEffect, useRef, useState } from "react";
-import { Check, ChevronDown, LoaderCircle, LockKeyhole, Pencil, RefreshCw, X } from "lucide-react";
-import type { ClarificationReceipt, HomeworkChatContext, MemoEdit, MemoEntry } from "@/domain/clarifications";
+import { Check, ChevronDown, LoaderCircle, LockKeyhole, Pencil, RefreshCw, Trash2, X } from "lucide-react";
+import type { ClarificationReceipt, HomeworkChatContext, MemoEdit, MemoEntry, MemoRemoval } from "@/domain/clarifications";
 import { homeworkPost, homeworkRequest, HomeworkRequestError } from "@/services/homework-gateway";
 
 import { HomeworkScopeForm } from "./homework-scope-field";
@@ -16,7 +16,8 @@ export function MemoEditor({ date, title, subject, close, saved, canManage, scop
   const [selected, setSelected] = useState<string | null>(null);
   const [entry, setEntry] = useState<MemoEntry | null>(null);
   const [busy, setBusy] = useState(false), [error, setError] = useState(""), [conflict, setConflict] = useState(false);
-  const request = useRef<MemoEdit | null>(null);
+  const request = useRef<MemoEdit | null>(null),removeRequest=useRef<MemoRemoval|null>(null);
+  const [removing,setRemoving]=useState(false),[removeReason,setRemoveReason]=useState("课堂任务，不是家庭作业");
   useEffect(() => { const d = dialog.current; d?.showModal(); return () => d?.close(); }, []);
   useEffect(() => {
     const controller = new AbortController();
@@ -24,7 +25,7 @@ export function MemoEditor({ date, title, subject, close, saved, canManage, scop
       if (controller.signal.aborted) return;
       setContext(value);
       const matches = value.entries.filter(e => e.title === title && (!subject || subject === "待识别" || e.subject === subject));
-      if (matches.length === 1 || value.entries.length === 1) {
+      if (matches.length === 1 || (value.entries.length === 1 && !value.familyNotes.some(note=>note.removed&&note.current!==false))) {
         const item = matches[0] || value.entries[0]; setSelected(item.entryId);
         setEntry({ subject: item.subject, title: item.title, requirement: item.requirement, format: item.format });
       }
@@ -33,7 +34,7 @@ export function MemoEditor({ date, title, subject, close, saved, canManage, scop
   }, [date, title, subject]);
   function choose(id: string) {
     const item = context?.entries.find(e => e.entryId === id); if (!item) return;
-    setSelected(id); setEntry({ subject: item.subject, title: item.title, requirement: item.requirement, format: item.format }); setError(""); setConflict(false); request.current = null;
+    setRemoving(false);removeRequest.current=null;setSelected(id); setEntry({ subject: item.subject, title: item.title, requirement: item.requirement, format: item.format }); setError(""); setConflict(false); request.current = null;
   }
   function change(value: Partial<MemoEntry>) { setEntry(current => current ? { ...current, ...value } : null); request.current = null; }
   async function save(event: React.FormEvent) {
@@ -45,16 +46,30 @@ export function MemoEditor({ date, title, subject, close, saved, canManage, scop
     catch (e) { setError((e as Error).message); setConflict(e instanceof HomeworkRequestError && e.status === 409); }
     finally { setBusy(false); }
   }
+  async function remove(){
+    if(busy||!canManage||!context||!selected)return;
+    setBusy(true);setError("");
+    const value=removeRequest.current??{requestId:crypto.randomUUID(),date,revision:context.revision,entryId:selected,reason:removeReason};removeRequest.current=value;
+    try{saved(await homeworkPost<ClarificationReceipt>("/assistant-api/memo-entries/remove",value));}
+    catch(e){setError((e as Error).message);setConflict(e instanceof HomeworkRequestError&&e.status===409);}
+    finally{setBusy(false);}
+  }
+  async function restore(note:ClarificationReceipt){
+    if(busy||!canManage)return;setBusy(true);setError("");
+    try{await homeworkPost(`/assistant-api/memo-entries/${note.id}/restore`);await reload();scopeSaved?.();}
+    catch(e){setError((e as Error).message);}finally{setBusy(false);}
+  }
   async function reload() {
     setBusy(true);
     try {
       const latest = await homeworkRequest<HomeworkChatContext>(`/assistant-api/homework-context?date=${date}&requirements=1`);
-      setContext(latest); request.current = null;
-      if (!latest.entries.some(e => e.entryId === selected)) { setSelected(null); setEntry(null); setError("当天换了新备忘录，请从新清单选择要修改的一项。"); }
-      else setError("已读取最新版本，你填写的内容已保留。检查后可以再次保存。");
+      setContext(latest); request.current = null;removeRequest.current=null;
+      if (selected && !latest.entries.some(e => e.entryId === selected)) { setSelected(null); setEntry(null); setError("当天换了新备忘录，请从新清单选择要修改的一项。"); }
+      else setError(selected?"已读取最新版本，你填写的内容已保留。检查后可以再次保存。":"");
       setConflict(false);
     } catch (e) { setError((e as Error).message); } finally { setBusy(false); }
   }
+  const removed=context?.familyNotes.filter(note=>note.removed&&note.current!==false)??[];
   const original = context?.entries.find(e => e.entryId === selected);
   const changed = entry && original && ["subject", "title", "requirement", "format"].some(key => entry[key as keyof MemoEntry] !== original[key as keyof MemoEntry]);
   const fieldsFilled = !!(entry?.title.trim() && entry.requirement.trim());
@@ -71,12 +86,23 @@ export function MemoEditor({ date, title, subject, close, saved, canManage, scop
       {context && !entry && (context.entries.length ? <>
         <p className="memo-edit-intro">选一项要修改的作业。</p>
         <div className="memo-edit-list">
-          {context.entries.map(item => <button type="button" key={item.entryId} onClick={() => choose(item.entryId)}>
+          {context.entries.map(item => <div className="memo-edit-row" key={item.entryId}><button type="button" className="memo-edit-entry" onClick={() => choose(item.entryId)}>
             <span>{item.subject || "待定"}</span><strong>{item.title}</strong><Pencil size={17} aria-hidden="true" />
-          </button>)}
+          </button>{canManage&&<button type="button" className="text-button memo-edit-remove" aria-label={`从家庭作业移除${item.title}`} onClick={()=>{choose(item.entryId);setRemoving(true);}}><Trash2 size={15}/>移除</button>}</div>)}
         </div>
-      </> : <p>备忘录还没识别出条目。请等识别完成，或补拍清晰备忘录。</p>)}
-      {entry && original?.scopeSource && <details className="hw-date-edit" open={original.scopeSource.scope === "unknown" || undefined}>
+      </> : <p>{removed.length?"当前清单没有家庭作业，可在下方恢复已移除的条目。":"备忘录还没识别出条目。请等识别完成，或补拍清晰备忘录。"}</p>)}
+      {!!removed.length&&canManage&&!entry&&<details className="memo-removed"><summary>已移除的作业 · {removed.length}项</summary>{removed.map(note=><section key={note.id}><strong>{note.title}</strong><p className="hw-secondary">{note.reason}</p><button type="button" className="text-button" disabled={busy} onClick={()=>void restore(note)}><RefreshCw size={16}/>恢复并重新整理</button></section>)}</details>}
+        {entry&&canManage&&<section className="memo-remove-task">
+          {!removing?<button type="button" className="text-button" disabled={busy} onClick={()=>{setRemoving(true);setError("");}}><Trash2 size={16}/>从家庭作业移除</button>:<>
+            <h3>移除「{original?.title}」？</h3>
+            <p className="hw-secondary">这项将退出当天家庭作业和完成进度。原始备忘录、照片和历史记录保留，可在「已移除的作业」中恢复。</p>
+            <label>移除原因<select aria-label="移除原因" disabled={busy} value={removeReason} onChange={e=>{setRemoveReason(e.target.value);removeRequest.current=null;}}>{["课堂任务，不是家庭作业","识别多出的条目","重复作业","不属于当天家庭作业"].map(reason=><option key={reason}>{reason}</option>)}</select></label>
+            {error&&<p role="alert" className="form-error">{error}</p>}
+            {conflict&&<button type="button" className="text-button" disabled={busy} onClick={()=>void reload()}>读取最新清单</button>}
+            <div className="dialog-footer"><button type="button" className="text-button" disabled={busy} onClick={()=>setRemoving(false)}>取消移除</button><button type="button" className="button danger" disabled={busy} onClick={()=>void remove()}>{busy?"正在移除…":"确认从家庭作业移除"}</button></div>
+          </>}
+        </section>}
+      {entry && !removing && original?.scopeSource && <details className="hw-date-edit" open={original.scopeSource.scope === "unknown" || undefined}>
         <summary>
           <span>作业归属 · {scopeLabels[original.scopeSource.scope]}</span>
           <ChevronDown size={17} aria-hidden="true" />
@@ -87,10 +113,10 @@ export function MemoEditor({ date, title, subject, close, saved, canManage, scop
           scopeSaved?.();
         }} />}
       </details>}
-      {entry && <form className="memo-edit-form" onSubmit={save}>
+      {entry && !removing && <form className="memo-edit-form" onSubmit={save}>
         <div className="memo-edit-section-heading">
           <h3>作业内容</h3>
-          {context && context.entries.length > 1 && <button type="button" className="text-button memo-edit-back" disabled={busy} onClick={() => { setEntry(null); setSelected(null); }}>
+          {context && (context.entries.length > 1 || removed.length>0) && <button type="button" className="text-button memo-edit-back" disabled={busy} onClick={() => { setEntry(null); setSelected(null); }}>
             <BackLabel>换一项</BackLabel>
           </button>}
         </div>
@@ -119,6 +145,7 @@ export function MemoEditor({ date, title, subject, close, saved, canManage, scop
             : !fieldsFilled ? "填写作业名称和具体要求后即可保存。"
             : "保存后会按新内容重新整理，原照片保留。"}
         </p>
+
       </form>}
       {!entry && error && <p className="form-error" role="alert">{error}</p>}
     </div>

@@ -3,7 +3,7 @@ import test from "node:test";
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { createHash } from "node:crypto";
+import { createHash, randomUUID } from "node:crypto";
 import type { AITask } from "../src/domain/ai-contracts";
 import type { z } from "zod";
 import { HomeworkStore } from "../src/server/homework/store";
@@ -331,4 +331,68 @@ test("a question conversation uses the selected page only and cannot edit the me
     assert.deepEqual(inspected,[pages[1].id]);assert.equal(result.proposal,undefined);
     assert.equal(f.store.db.prepare("SELECT count(*) n FROM clarification_drafts").get()!.n,0);
   } finally { f.cleanup(); }
+});
+
+test("parent removal preserves originals, stable task IDs and upload targets across reorganizing and undo",async()=>{
+ const f=setup();try{
+  const memo=f.store.upload(f.uploadId)!,original=JSON.parse(memo.result!);
+  original.assignments.push({subject:"英语",title:"模拟家庭阅读",requirement:"在家阅读一页",format:"reading",evidence:original.assignments[0].evidence});
+  f.store.db.prepare("UPDATE uploads SET result=? WHERE id=?").run(JSON.stringify(original),memo.id);
+  await f.drain();
+  const before=f.store.snapshot(date),context=f.service.context(date,owner),input={requestId:randomUUID(),date,revision:context.revision,entryId:context.entries[0].entryId,reason:"课堂任务，不是家庭作业"};
+  const receipt=f.service.removeEntry(input,owner);assert.equal(receipt.removed,true);
+  assert.equal(f.store.upload(memo.id)!.result,JSON.stringify(original));
+  assert.deepEqual(f.store.snapshot(date).report!.tasks.map(t=>t.id),[before.report!.tasks[1].id]);
+  assert.equal(f.store.snapshot(date).pending,false);
+  assert.ok(!f.service.context(date).entries.some(e=>e.entryId===input.entryId));
+  assert.equal(f.service.removeEntry(input,owner).id,receipt.id);
+  assert.throws(()=>f.service.removeEntry(input,other),/原记录不同/);
+  assert.throws(()=>f.service.removeEntry({...input,reason:"重复作业"},owner),/原记录不同/);
+  const {currentUploadTarget}=await import("../src/server/homework/upload-target");
+  assert.equal(currentUploadTarget(f.store,date,before.report!.tasks[0].id),null);
+  assert.equal(currentUploadTarget(f.store,date,before.report!.tasks[1].id)?.title,"模拟家庭阅读");
+  f.store.bump(date);await f.drain();
+  assert.deepEqual(f.store.snapshot(date).report!.tasks.map(t=>t.id),[before.report!.tasks[1].id]);
+  f.service.restoreEntry(receipt.id);await f.drain();
+  assert.deepEqual(f.store.snapshot(date).report!.tasks.map(t=>t.id),before.report!.tasks.map(t=>t.id));
+  assert.throws(()=>f.service.removeEntry(input,owner),/原记录不同/);
+ }finally{f.cleanup();}
+});
+
+test("removal rejects stale or foreign entries and survives reopening without new AI work",async()=>{
+ const f=setup();try{
+  await f.drain();const context=f.service.context(date,owner),input={requestId:randomUUID(),date,revision:context.revision,entryId:context.entries[0].entryId,reason:"不属于当天家庭作业"};
+  for(const change of [{revision:context.revision+1},{date:"2026-11-21"},{entryId:"other:entry:0"}])assert.throws(()=>f.service.removeEntry({...input,...change},owner),/清单已更新/);
+  assert.equal(f.store.db.prepare("SELECT count(*) AS n FROM clarifications").get()!.n,0);
+  const saved=f.service.removeEntry(input,owner);
+  const reopened=new HomeworkStore(f.directory,()=>f.store.now());try{
+   const service=new HomeworkConversation(reopened);
+   assert.equal(reopened.snapshot(date).report!.tasks.length,0);
+   assert.equal(service.context(date).familyNotes.find(n=>n.id===saved.id)?.removed,true);
+   assert.ok(service.context(date).entries.every(e=>e.entryId!==input.entryId));
+  }finally{reopened.close();}
+ }finally{f.cleanup();}
+});
+
+test("removing every memo entry keeps an empty processed checklist without asking for a new photo",async()=>{
+ const f=setup();try{
+  await f.drain();
+  for(const entryId of f.service.context(date).entries.map(e=>e.entryId)){
+   const context=f.service.context(date,owner);f.service.removeEntry({requestId:randomUUID(),date,revision:context.revision,entryId,reason:"识别多出的条目"},owner);
+  }
+  f.store.bump(date);await f.drain();
+  assert.equal(f.store.snapshot(date).status,"processed");assert.equal(f.store.snapshot(date).report!.tasks.length,0);assert.equal(f.service.context(date).entries.length,0);
+  assert.equal(f.store.snapshot(date).report!.unclassified.length,0);
+ }finally{f.cleanup();}
+});
+
+test("removing one unclassified entry never drops a neighboring unresolved item on repeated reads",async()=>{
+ const f=setup();try{
+  const memo=f.store.upload(f.uploadId)!,value=JSON.parse(memo.result!);value.assignments.push({...value.assignments[1],title:"另一个待确认任务",requirement:"另一个任务需要说明"});
+  f.store.db.prepare("UPDATE uploads SET result=? WHERE id=?").run(JSON.stringify(value),memo.id);await f.drain();
+  const context=f.service.context(date,owner);f.service.removeEntry({requestId:randomUUID(),date,revision:context.revision,entryId:context.entries[1].entryId,reason:"识别多出的条目"},owner);
+  for(let n=0;n<3;n++)assert.deepEqual(f.store.snapshot(date).report!.unclassified.map(a=>a.title),["另一个待确认任务"]);
+  f.store.bump(date);await f.drain();
+  for(let n=0;n<3;n++)assert.deepEqual(f.store.snapshot(date).report!.unclassified.map(a=>a.title),["另一个待确认任务"]);
+ }finally{f.cleanup();}
 });

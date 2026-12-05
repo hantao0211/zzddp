@@ -159,18 +159,18 @@
 .memo-edit-feedback .study-operation-feedback > span { flex:1;min-width:0 }
 .memo-edit-feedback .study-operation-feedback > button { min-width:44px;min-height:44px;justify-content:center;align-items:center }
 .memo-edit-intro { font-size:14px;color:var(--muted);margin:0 0 8px }
-.memo-edit-list > button {
+.memo-edit-list .memo-edit-entry {
   display:flex;align-items:center;gap:12px;width:100%;min-height:52px;
   padding:9px 4px;border:0;border-bottom:1px solid var(--border);
   text-align:left;background:transparent;color:var(--ink);
 }
-.memo-edit-list > button:hover { background:var(--accent-soft) }
-.memo-edit-list > button > span {
+.memo-edit-list .memo-edit-entry:hover { background:var(--accent-soft) }
+.memo-edit-list .memo-edit-entry > span {
   color:var(--theme-success-text,#405744);background:var(--theme-green-soft,#e7ede2);
   padding:3px 8px;border-radius:6px;font-size:13px;flex-shrink:0;
 }
-.memo-edit-list > button > strong { min-width:0;flex:1;overflow-wrap:anywhere }
-.memo-edit-list > button > svg { flex-shrink:0;color:var(--accent) }
+.memo-edit-list .memo-edit-entry > strong { min-width:0;flex:1;overflow-wrap:anywhere }
+.memo-edit-list .memo-edit-entry > svg { flex-shrink:0;color:var(--accent) }
 
 .memo-editor .hw-date-edit { padding:0 0 10px;margin:0 0 12px }
 .memo-editor .hw-date-edit > summary {
@@ -222,3 +222,12 @@
 }
 
 .task-status-badges .task-detail-jump{min-height:44px;padding:0;text-decoration:none}.task-detail-jump .status-indicator::after{content:"›";margin-inline-start:.2em}
+
+.memo-remove-task,.memo-removed { margin-top:16px; padding-top:12px; border-top:1px solid var(--border); }
+.memo-remove-task h3 { margin:0 0 8px; font-size:16px; }
+.memo-removed > section { padding:12px 0; }
+.memo-removed button,.memo-remove-task button { min-height:44px; }
+
+.memo-edit-row { display:flex;align-items:center;border-bottom:1px solid var(--border);gap:4px; }
+.memo-edit-list .memo-edit-entry { flex:1;min-width:0;width:auto;border-bottom:0; }
+.memo-edit-remove { flex-shrink:0;min-width:52px;min-height:44px;font-size:13px; }

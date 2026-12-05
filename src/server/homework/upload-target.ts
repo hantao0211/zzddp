@@ -10,7 +10,7 @@ export function currentUploadTarget(store: HomeworkStore, date: string, taskId: 
   const context = effectiveMemo(store, memo);
   const entries = context.result.assignments.flatMap((a, i) => a.subject ? [{ assignment: a, index: i }] : []);
   const selected = entries.find((_, i) => `${memo.id}:task:${i}` === taskId);
-  if (!selected?.assignment.subject) return null;
+  if (!selected?.assignment.subject || context.excludedIndices.has(selected.index)) return null;
   const a = selected.assignment;
   return { taskId, subject: a.subject!, title: a.title, requirement: a.requirement, format: a.format, memoId: memo.id, entryIndex: selected.index, sourceHash: sourceHash(context.original.assignments[selected.index]) };
 }
