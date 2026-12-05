@@ -228,6 +228,8 @@
 .memo-removed > section { padding:12px 0; }
 .memo-removed button,.memo-remove-task button { min-height:44px; }
 
-.memo-edit-row { display:flex;align-items:center;border-bottom:1px solid var(--border);gap:4px; }
-.memo-edit-list .memo-edit-entry { flex:1;min-width:0;width:auto;border-bottom:0; }
-.memo-edit-remove { flex-shrink:0;min-width:52px;min-height:44px;font-size:13px; }
+.memo-edit-row { border-bottom:1px solid var(--border);padding:4px 0 8px; }
+.memo-edit-list .memo-edit-entry { min-width:0;width:100%;border-bottom:0; }
+.memo-edit-actions { display:flex;flex-wrap:wrap;align-items:center;gap:4px 16px;padding-inline:8px; }
+.memo-editor .memo-edit-actions > button,.memo-editor .memo-edit-actions .task-confirm-control button { min-height:44px;font-size:13px; }
+.memo-edit-actions .task-confirm-control { min-width:0; }
