@@ -59,7 +59,7 @@ export class HomeworkWorker {
       // Keep one job slot available for newly uploaded photos and organization.
       if (this.gradingRunning >= HOMEWORK_CONCURRENCY - 1) return false;
       this.gradingRunning++;
-      try { return await this.grader.tick(); } finally { this.gradingRunning--; }
+      try { return await this.store.essays.tick(this.execution,this.pipeline) || await this.grader.tick(); } finally { this.gradingRunning--; }
     }
     try {
       if (job.kind === "recognize") await this.recognize(job); else await this.organize(job);

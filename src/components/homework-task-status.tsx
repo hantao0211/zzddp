@@ -1,4 +1,5 @@
 "use client";
+import { EssayExport } from "./essay-export";
 import { useRef, useState } from "react";
 import { CircleHelp, ClipboardList, Download, Image, ImagePlus, Maximize2, Sparkles } from "lucide-react";
 import { taskGradingStatus } from "@/domain/grading";
@@ -39,6 +40,7 @@ export function HomeworkTaskStatus({ snapshot, row, allUploads, openFailedPages,
   const photoBadge = <StatusIndicator kind={row.selfTask && !row.photoCount ? "neutral" : row.photo.tone === "good" || row.photo.text === "已关联" ? "received" : "uncertain"}>照片 · {row.photo.text}</StatusIndicator>;
   return <div className="task-status-body"><h3>{row.subject} · {row.displayTitle||row.title}</h3>{row.displayTitle&&<p className="hw-secondary">备忘录原记：{row.title}</p>}
     <div className="task-status-badges">{grade && <StatusIndicator kind={grade.kind}>批改 · {grade.label}</StatusIndicator>}{detail ? <button className="text-button task-detail-jump" type="button" aria-label={"查看对应照片，"+row.photo.text} onClick={()=>jumpTo(photosSection.current)}>{photoBadge}</button> : photoBadge}<button className="text-button task-detail-jump" type="button" aria-label={"查看完成情况，"+row.activity.text} onClick={()=>jumpTo(completionSection.current)}><StatusIndicator kind={row.activity.tone === "good" ? "done" : ["未做", "未做完"].includes(row.activity.text) ? "blank" : "uncertain"}>完成情况 · {row.activity.text}</StatusIndicator></button></div>
+    {task && <EssayExport key={snapshot.date+":"+task.id} date={snapshot.date} task={task} canManage={canManage}/> }
     {counts && <TaskGradingReview key={snapshot.date+":"+row.id} date={snapshot.date} taskId={row.id} photos={detail?.homework.photos ?? []} openFailedPages={openFailedPages} counts={counts} canManage={canManage} />}
     <section ref={completionSection} tabIndex={-1} aria-label="完成情况" className="study-status-explanation task-status-completion"><h4>完成情况 · {row.activity.text}</h4><details><summary>查看完成依据</summary><p>{row.activityDetail}</p></details>{task?.reviewActivity?.status === "marked" && <details className="task-status-requirement"><summary>查看学习痕迹依据</summary><p>{task.reviewActivity.reason}</p></details>}{snapshot.completionFeedback?.[row.id]?.latest?.status !== "confirmed" && !!detail?.parts.length && <ul>{detail.parts.map((part, i) => <li key={i}><strong>{part.label}</strong> · {part.status === "blank" ? "未作答" : "AI未看清"}{detail.homework.photos.some(p => p.pageId === part.evidence.fileId) && <PhotoPreviewButton src={pagePhotoUrl(part.evidence.fileId, "full")} alt={`${part.label}所在的作业照片`}>查看这一题照片</PhotoPreviewButton>}</li>)}</ul>}
     {row.selfTask && row.completionToken && saved && <TaskCompleteButton row={row} date={snapshot.date} saved={saved} />}

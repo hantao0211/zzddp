@@ -244,3 +244,13 @@
 .exam-upload-note p { white-space:pre-wrap;overflow-wrap:anywhere; }
 .exam-deleted-item { display:grid;gap:8px;padding:16px 0;border-bottom:1px solid var(--border); }
 .exam-verdict.v-excluded { color:var(--muted);background:var(--surface); }
+
+.essay-export { margin:18px 0;padding:16px 0;border-block:1px solid var(--border); }
+.essay-export h4 { margin:0 0 12px; }
+.essay-export-actions { display:flex;align-items:center;flex-wrap:wrap;gap:10px; }
+.essay-export-actions button,.essay-export > .text-button { min-height:44px; }
+.essay-export-body { white-space:pre-wrap;overflow-wrap:anywhere;line-height:1.9; }
+.essay-export-editor { display:grid;gap:12px;margin-top:12px; }
+.essay-export :is(input,textarea) { min-width:0;width:100%;max-width:100%;box-sizing:border-box; }
+.essay-export label { display:grid;gap:6px; }
+.essay-export textarea { line-height:1.8; }

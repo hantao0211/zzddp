@@ -1,3 +1,4 @@
+import { HomeworkEssays } from "./essays";
 import { HomeworkDayPlanInputSchema, HomeworkWeekdaysSchema, resolveHomeworkDayPlan } from "../../domain/homework-calendar";
 import { selectedSubmissionReport } from "./selected-submission";
 import { setupWithdrawals } from "./withdraw-page";
@@ -35,6 +36,7 @@ export class HomeworkStore {
   readonly scopes: HomeworkScopes;
   readonly previews: PagePreviews;
   readonly usage: HomeworkUsageLog;
+  readonly essays: HomeworkEssays;
   constructor(readonly directory: string, readonly now = Date.now, readonly reviewPolicy: ReviewPolicy | null = null, readonly writtenCompletionEnabled = false, readonly autoGradingEnabled = false) {
     mkdirSync(directory, { recursive: true, mode: 0o700 });
     for (const part of ["originals", "pages", "incoming"]) mkdirSync(join(directory, part), { recursive: true, mode: 0o700 });
@@ -63,6 +65,7 @@ export class HomeworkStore {
       CREATE INDEX IF NOT EXISTS jobs_queue ON jobs(status,next_at,id); CREATE INDEX IF NOT EXISTS uploads_date ON uploads(date);
       PRAGMA user_version=1;`);
     this.usage = new HomeworkUsageLog(this);
+    this.essays = new HomeworkEssays(this);
     setupWithdrawals(this.db);
     this.grading = new GradingStore(this);
     this.feedback = new CompletionFeedbackStore(this);

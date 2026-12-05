@@ -1,3 +1,5 @@
+import { EssayQuerySchema,essayDocument } from "../../domain/essay";
+import { renderPracticePdf } from "../practice/pdf";
 import { withdrawHomeworkPage } from "./withdraw-page";
 import { MistakeSortSchema } from "../../domain/mistake-sort";
 import { noteFailure } from "../diagnostics/events";
@@ -62,6 +64,22 @@ export class HomeworkHTTP {
         if (!value.success) throw new HomeworkError(400, "请选择课内或课外。");
         const { source, scope } = value.data;
         json(res, this.store.transaction(() => this.store.scopes.set(source, scope))); return;
+      }
+      if(path==="/essay"&&req.method==="GET"){
+        const value=EssayQuerySchema.parse({date:url.searchParams.get("date"),taskId:url.searchParams.get("taskId")});json(res,this.store.essays.view(value.date,value.taskId));return;
+      }
+      if(path==="/essay/prepare"&&req.method==="POST"){
+        if(!viewer)throw new HomeworkError(403,"请先登录家庭账号。");json(res,this.store.essays.queue(await input(req),viewer.id));return;
+      }
+      if(path==="/essay"&&req.method==="PATCH"){
+        if(!viewer||!isParent(viewer))throw new HomeworkError(403,"请家长对照原图核对文字稿。");json(res,this.store.essays.save(await input(req),viewer.id));return;
+      }
+      if(path==="/essay/pdf"&&req.method==="GET"){
+        const value=EssayQuerySchema.parse({date:url.searchParams.get("date"),taskId:url.searchParams.get("taskId")}),essay=this.store.essays.view(value.date,value.taskId);
+        if(!essay.complete||!essay.body.trim())throw new HomeworkError(409,"作文全文还没准备好，请先整理或核对文字稿。");
+        if(url.searchParams.get("version")!==essay.textVersion)throw new HomeworkError(409,"文字稿刚有更新，请刷新后再导出。");
+        const pdf=await renderPracticePdf(essayDocument(essay));
+        res.writeHead(200,{"Content-Type":"application/pdf","Content-Length":pdf.length,"Cache-Control":"private, no-store","Content-Disposition":"attachment; filename=composition.pdf; filename*=UTF-8''"+encodeURIComponent(essay.title.replace(/[\\/\r\n]/g,"_").slice(0,100)+".pdf"),"X-Content-Type-Options":"nosniff"});res.end(pdf);return;
       }
       if (path === "/task-completion" && req.method === "POST") {
         const value=z.object({date:DaySchema,taskId:z.string().min(1).max(180),token:z.string().regex(/^[a-f0-9]{64}$/),completed:z.boolean()}).strict().safeParse(await input(req));
