@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { observation, type Observation } from "../../domain/assessment";
+import { hasExamHandwriting, observation, type Observation } from "../../domain/assessment";
 import { AIServiceError } from "../ai/provider";
 
 const coordinate=z.number().min(0).max(1000);
@@ -17,7 +17,7 @@ export const paperLayout=z.object({
 
 const localPart=observation.pick({question:true,studentAnswer:true,teacherMark:true,expectedAnswer:true,
   correction:true,knowledgePoints:true,cause:true,causeExplanation:true}).extend({
-  part:z.string().trim().max(70),mark:z.enum(["tick","cross","blank","unmarked","unclear"])
+  part:z.string().trim().max(70),mark:z.enum(["tick","cross","blank","unmarked","unclear","cancelled"])
 });
 export const localReadings=z.object({groups:z.array(z.object({
   targetId:z.number().int().positive(),located:z.boolean(),questions:z.array(localPart).max(80)
@@ -42,11 +42,13 @@ export function assembleReadings(targets:ReadingTarget[],readings:z.infer<typeof
       byTarget.push(questions.slice(start));
       continue;
     }
-    const incomplete=group.questions.length<target.slots;
+    const wholeCancelled=group.questions.length===1&&group.questions[0].mark==="cancelled"&&!group.questions[0].part.trim()&&!!group.questions[0].teacherMark.trim();
+    const incomplete=!wholeCancelled&&group.questions.length<target.slots;
     if(incomplete)partial=true;
     for(const [i,{part,mark,...transcription}] of group.questions.entries()){
-      const visibleVerdict=transcription.teacherMark.trim()?({tick:"correct",cross:"wrong",blank:"blank",unmarked:"uncertain",unclear:"uncertain"} as const)[mark]:"uncertain";
-      const verdict=incomplete&&visibleVerdict==="correct"?"uncertain":visibleVerdict;
+      const visibleVerdict=transcription.teacherMark.trim()?({cancelled:"excluded",tick:"correct",cross:"wrong",blank:"blank",unmarked:"uncertain",unclear:"uncertain"} as const)[mark]:"uncertain";
+      const contradictedBlank=mark==="blank" && hasExamHandwriting(transcription.studentAnswer);
+      const verdict=contradictedBlank || (incomplete && (visibleVerdict==="correct" || visibleVerdict==="excluded")) ? "uncertain" : visibleVerdict;
       questions.push({...transcription,label:group.questions.length===1&&!incomplete?target.label:
         target.label.slice(0,100)+" · "+(i+1)+(part?" "+part:""),
         verdict,confident:verdict!=="uncertain"});
@@ -57,11 +59,18 @@ export function assembleReadings(targets:ReadingTarget[],readings:z.infer<typeof
 }
 
 // One printed question remains one item in the exam and in the mistake statistics.
+export function operatorConflict(a:string,b:string){
+  const operators=(s:string)=>s.normalize("NFKC").match(/[×÷+−*/-](?=[\d○□△]|\s+[\d○□△])/gu)?.join("").replace(/\*/g,"×").replace(/\//g,"÷").replace(/-/g,"−");
+  const x=operators(a),y=operators(b);
+  return !!x && !!y && x!==y;
+}
+
 export function questionFromParts(target:ReadingTarget,parts:Observation[]):Observation{
   if(parts.length===1)return {...parts[0],label:target.label};
-  const hasError=parts.some(p=>p.verdict==="wrong"||p.verdict==="blank");
-  const verdict=parts.every(p=>p.verdict==="blank")?"blank":hasError?"wrong":
-    parts.length>=target.slots&&parts.every(p=>p.verdict==="correct")?"correct":"uncertain";
+  const required=parts.filter(p=>p.verdict!=="excluded");
+  const hasError=required.some(p=>p.verdict==="wrong"||p.verdict==="blank");
+  const verdict=!required.length?"excluded":required.every(p=>p.verdict==="blank")?"blank":hasError?"wrong":
+    parts.length>=target.slots&&required.every(p=>p.verdict==="correct")?"correct":"uncertain";
   const join=(field:"studentAnswer"|"teacherMark"|"correction"|"expectedAnswer",max:number)=>
     parts.flatMap((part,i)=>part[field]?[("第"+(i+1)+"处："+part[field])]:[]).join("；").slice(0,max);
   return {...parts[0],label:target.label,question:target.anchor,verdict,confident:verdict!=="uncertain",

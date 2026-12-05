@@ -233,3 +233,14 @@
 .memo-edit-actions { display:flex;flex-wrap:wrap;align-items:center;gap:4px 16px;padding-inline:8px; }
 .memo-editor .memo-edit-actions > button,.memo-editor .memo-edit-actions .task-confirm-control button { min-height:44px;font-size:13px; }
 .memo-edit-actions .task-confirm-control { min-width:0; }
+
+.exam-upload-photos { list-style:none;padding:0;margin:0;display:grid;gap:12px; }
+.exam-upload-photos li { display:flex;align-items:center;gap:12px;padding:10px;border:1px solid var(--border);border-radius:12px; }
+.exam-upload-photos img { width:72px;height:96px;object-fit:contain;background:var(--paper);border-radius:6px;flex-shrink:0; }
+.exam-upload-photos li > div { min-width:0; }
+.exam-upload-photos small { display:block;overflow-wrap:anywhere; }
+.exam-dialog .exam-upload-photos button { min-height:44px; }
+.exam-upload-note,.exam-delete-control { padding:12px 0;border-bottom:1px solid var(--border);margin-bottom:12px; }
+.exam-upload-note p { white-space:pre-wrap;overflow-wrap:anywhere; }
+.exam-deleted-item { display:grid;gap:8px;padding:16px 0;border-bottom:1px solid var(--border); }
+.exam-verdict.v-excluded { color:var(--muted);background:var(--surface); }

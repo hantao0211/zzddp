@@ -454,7 +454,7 @@ test("recovery reads only unresolved handwriting and preserves clear marks, blan
         {...value,part:"甲",mark:"tick",studentAnswer:"月"},{...value,part:"乙",mark:"cross",studentAnswer:""},
         {...value,part:"丙",mark:"blank",studentAnswer:""},{...value,part:"丁",mark:"cross",studentAnswer:"旧读"}]}]});
       if(task==="recover_exam_handwriting"){
-        assert.deepEqual(raw,{positions:[{targetId:1,index:2,position:"乙"},{targetId:1,index:4,position:"丁"}]});
+        assert.deepEqual(raw,{positions:[{targetId:1,index:2,position:"乙"},{targetId:1,index:3,position:"丙"},{targetId:1,index:4,position:"丁"}]});
         assert.deepEqual(images?.map(i=>i.base64),["original","pencil"]);
         return schema.parse({items:[{targetId:1,index:2,handwriting:"日",strokes:"方框内一横"},
           {targetId:1,index:4,handwriting:"目",strokes:"框中两横"},{targetId:1,index:1,handwriting:"多余",strokes:"多余"}]});
@@ -603,4 +603,72 @@ test("handwriting space accounts for subject, authored blank length and response
  assert.equal(handwritingLayout("写一段话介绍你的朋友。", "语文")[0].space, 70);
  assert.equal(handwritingLayout("判断下列说法。", "数学")[0].space, 20);
  assert.ok(handwritingLayout("计算 (35+48)×12。", "数学")[0].segments.every(s => !s.width));
+});
+
+test("exam upload notes belong to one multi-page paper and duplicate uploads cannot silently replace them",()=>{
+ const f=setup();try{
+  const pages=[{sha:"c".repeat(64),bytes:100},{sha:"d".repeat(64),bytes:120}];
+  const note="题号打叉表示划去不用做，答案旁的叉表示判错。";
+  const paper=f.store.exams.reserve({pages,note});
+  assert.equal(paper.pages.length,2);assert.equal(paper.uploadNote,note);
+  assert.equal(f.store.exams.reserve({pages,note}).exam.id,paper.exam.id);
+  assert.throws(()=>f.store.exams.reserve({pages,note:"不同说明"}),/说明不同/);
+  const other=f.store.exams.reserve({pages:[{sha:"e".repeat(64),bytes:100}]});assert.equal(other.uploadNote,"");
+ }finally{f.close();}
+});
+
+test("deleted exams leave list, mistakes, analytics and milestones, retain records, and can be restored",()=>{
+ const f=setup();try{
+  const exams=f.store.exams,paper=exams.reserve({meta:{title:"模拟试卷",date:f.store.today(),subject:"数学",kind:"期中考试",scope:"curricular",grade:4,semester:2,score:8,maximum:10,unit:""},pages:[{sha:"f".repeat(64),bytes:100}]});
+  const question={label:"第1题",question:"1+1",studentAnswer:"3",teacherMark:"答案旁红叉",expectedAnswer:"2",correction:"",verdict:"wrong",confident:true,knowledgePoints:["加法"],cause:"原因待确认",causeExplanation:""};
+  exams.savePage(paper.pages[0].id,{coverage:"complete",note:"",questions:[question]});
+  const id=paper.exam.id;assert.equal(f.store.candidates().length,1);assert.equal(f.store.milestones.snapshot().exams.length,1);
+  const before=f.store.db.prepare("SELECT payload FROM exam_questions").all();
+  exams.archive(id,parent.id);exams.archive(id,parent.id);
+  assert.equal(exams.list(0,10).total,0);assert.equal(exams.list(0,10,true).total,1);
+  assert.equal(f.store.candidates().length,0);assert.equal(f.store.milestones.snapshot().exams.length,0);
+  assert.equal(new PracticeHTTP(f.store).mistakes(undefined,undefined,0).analysis.known,0);
+  assert.throws(()=>exams.detail(id),/找不到/);assert.throws(()=>exams.retry(paper.pages[0].id),/不存在/);
+  assert.deepEqual(f.store.db.prepare("SELECT payload FROM exam_questions").all(),before);
+  assert.throws(()=>exams.reserve({pages:[{sha:"f".repeat(64),bytes:100}]}),/已删除/);
+  exams.archive(id,parent.id,true);assert.equal(f.store.candidates().length,1);assert.equal(exams.detail(id).questions.length,1);
+  f.store.db.prepare("UPDATE exam_pages SET status='running' WHERE id=?").run(paper.pages[0].id);
+  assert.throws(()=>exams.archive(id,parent.id),/正在识读/);
+ }finally{f.close();}
+});
+
+test("cancelled question numbers are excluded without turning ordinary teacher crosses or unclear marks into exclusions",()=>{
+ const target={targetId:1,label:"第1题",anchor:"填空 () ()",box:[0,0,1000,1000] as [number,number,number,number],slots:2};
+ const text={question:target.anchor,studentAnswer:"",teacherMark:"题号上黑色叉，整题取消",expectedAnswer:"",correction:"",knowledgePoints:[],cause:"原因待确认" as const,causeExplanation:""};
+ const cancelled=assembleReadings([target],{groups:[{targetId:1,located:true,questions:[{...text,part:"",mark:"cancelled"}]}]});
+ assert.equal(cancelled.partial,false);assert.equal(cancelled.questions[0].verdict,"excluded");
+ const crossed=assembleReadings([{...target,slots:1}],{groups:[{targetId:1,located:true,questions:[{...text,teacherMark:"答案旁红叉",part:"",mark:"cross"}]}]});assert.equal(crossed.questions[0].verdict,"wrong");
+ const unclear=assembleReadings([{...target,slots:1}],{groups:[{targetId:1,located:true,questions:[{...text,teacherMark:"",part:"",mark:"cancelled"}]}]});assert.equal(unclear.questions[0].verdict,"uncertain");
+ const incomplete=assembleReadings([target],{groups:[{targetId:1,located:true,questions:[{...text,part:"第1空",mark:"cancelled"}]}]});assert.equal(incomplete.partial,true);assert.equal(incomplete.questions[0].verdict,"uncertain");
+});
+
+test("excluded exam questions do not count as correct, wrong, unknown, or practice sources",()=>{
+ const f=setup();try{
+  const paper=f.store.exams.reserve({meta:{title:"模拟",date:f.store.today(),subject:"数学",kind:"单元测验",scope:"curricular",grade:4,semester:2,score:null,maximum:null,unit:""},pages:[{sha:"1".repeat(64),bytes:100}]});
+  const template={label:"第1题",question:"1+1",studentAnswer:"",teacherMark:"题号叉，已取消",expectedAnswer:"",correction:"",verdict:"excluded",confident:true,knowledgePoints:[],cause:"原因待确认",causeExplanation:""};
+  f.store.exams.savePage(paper.pages[0].id,{coverage:"complete",note:"",questions:[template,{...template,label:"第2题",teacherMark:"勾",studentAnswer:"2",verdict:"correct"}]});
+  const analysis=new PracticeHTTP(f.store).mistakes(undefined,undefined,0).analysis;assert.equal(analysis.known,1);assert.equal(analysis.unknown,0);assert.equal(analysis.wrong,0);assert.equal(analysis.wrongRate,0);assert.equal(f.store.candidates().length,0);
+ }finally{f.close();}
+});
+
+test("exam worker carries per-paper upload notes into each page and never starts archived queued pages",async t=>{
+ const f=setup();try{
+  const note="本卷题号上的叉表示取消，答案旁叉仍判错。",exams=f.store.exams;
+  const paper=exams.reserve({note,pages:[{sha:"2".repeat(64),bytes:100},{sha:"3".repeat(64),bytes:100}]});
+  f.store.db.prepare("UPDATE exam_pages SET status='queued' WHERE exam_id=?").run(paper.exam.id);
+  t.mock.method(exams as unknown as {aiImage:(id:string)=>unknown},"aiImage",async(id:string)=>({fileId:id,mimeType:"image/jpeg",base64:jpeg()}));
+  const contexts:string[]=[],ai:StructuredAI={async run(task,schema,metadata){
+   assert.equal(task,"read_marked_exam");assert.equal((metadata as {uploadNote:string}).uploadNote,note);contexts.push(note);
+   return schema.parse({coverage:"complete",note:"已核题号处取消标记",questions:[{label:"第1题",question:"填空 () ()",studentAnswer:"",teacherMark:"整题题号黑叉，已取消",expectedAnswer:"",correction:"",verdict:"excluded",confident:true,knowledgePoints:[],cause:"原因待确认",causeExplanation:""}]});
+  }};
+  const worker=new PracticeWorker(f.store,()=>ai);await worker.tick();await worker.tick();assert.equal(contexts.length,2);
+  assert.ok(exams.detail(paper.exam.id).questions.every(q=>q.verdict==="excluded"));
+  const queued=exams.reserve({pages:[{sha:"4".repeat(64),bytes:100}]});f.store.db.prepare("UPDATE exam_pages SET status='queued' WHERE exam_id=?").run(queued.exam.id);exams.archive(queued.exam.id,parent.id);
+  assert.equal(await worker.tick(),false);assert.equal(contexts.length,2);
+ }finally{f.close();}
 });

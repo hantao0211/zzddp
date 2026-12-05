@@ -110,7 +110,9 @@ export class PracticeHTTP{
    const offset=Number(url.searchParams.get("offset")??0);
    if(!Number.isSafeInteger(offset)||offset<0)throw new HomeworkError(400,"分页无效。");
    const profile=studentProfile(this.store.reading);
-   send(res,{...this.store.exams.list(offset,url.searchParams.get("latest")==="1"?1:10),stage:profile?{grade:profile.grade,semester:profile.semester}:null});return;
+   const deleted=url.searchParams.get("deleted")==="1";
+   if(deleted&&!isParent(viewer))throw new HomeworkError(403,"请家长查看已删除试卷。");
+   send(res,{...this.store.exams.list(offset,url.searchParams.get("latest")==="1"?1:10,deleted),stage:profile?{grade:profile.grade,semester:profile.semester}:null});return;
  }
  const exam=path.match(/^\/exams\/([a-f0-9]{64})$/);
  if(exam&&req.method==="GET"){send(res,this.store.exams.detail(exam[1]));return;}
@@ -184,6 +186,9 @@ export class PracticeHTTP{
  if(path==="/milestone-goals"&&req.method==="POST"){this.store.milestones.saveGoal(await body(req));send(res,{saved:true});return;}
  const goal=path.match(/^\/milestone-goals\/([a-f0-9-]{36})$/);
  if(goal&&req.method==="POST"){this.store.milestones.settle(goal[1],await body(req),viewer.id);send(res,{saved:true});return;}
+ const restoreExam=path.match(/^\/exams\/([a-f0-9]{64})\/restore$/);
+ if(restoreExam&&req.method==="POST"){z.object({}).strict().parse(await body(req));send(res,this.store.exams.archive(restoreExam[1],viewer.id,true));return;}
+ if(exam&&req.method==="DELETE"){send(res,this.store.exams.archive(exam[1],viewer.id));return;}
  if(exam&&req.method==="PATCH"){send(res,this.store.exams.editMeta(exam[1],await body(req),viewer.id));return;}
  const tag=path.match(/^\/tags\/([^/]+)$/);if(tag&&req.method==="PATCH"){send(res,this.store.analysis.saveEdit(decodeURIComponent(tag[1]),await body(req),viewer.id));return;}
  const scope=path.match(/^\/scopes\/(.+)$/);if(scope&&req.method==="PATCH"){const id=decodeURIComponent(scope[1]);if(id.length>150)throw new HomeworkError(400,"错题标识无效。");const v=z.object({scope:LearningScopeSchema}).strict().parse(await body(req));send(res,this.store.classify(id,v.scope,viewer));return;}

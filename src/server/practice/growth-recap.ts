@@ -28,10 +28,10 @@ export function growthRecap(store: PracticeStore, start: string, end: string): G
   }
   const exams = store.db.prepare(`SELECT json_extract(e.metadata,'$.subject') subject, q.verdict, q.payload,
     NOT EXISTS (SELECT 1 FROM exam_pages other WHERE other.exam_id=e.id AND (other.status!='done' OR other.coverage!='complete')) complete
-    FROM exams e JOIN exam_pages p ON p.exam_id=e.id JOIN exam_questions q ON q.page_id=p.id
+    FROM active_exams e JOIN exam_pages p ON p.exam_id=e.id JOIN exam_questions q ON q.page_id=p.id
     WHERE json_extract(e.metadata,'$.date') BETWEEN ? AND ?`).iterate(start,end);
   for (const row of exams) {
-    if (!isSignatureRecord(JSON.parse(String(row.payload)))) count(String(row.subject || "待分科"),String(row.verdict),!!row.complete);
+    if (row.verdict!=="excluded" && !isSignatureRecord(JSON.parse(String(row.payload)))) count(String(row.subject || "待分科"),String(row.verdict),!!row.complete);
   }
   const practice = store.db.prepare(`SELECT r.subject,json_extract(r.result,'$.verdict') verdict,
     json_extract(t.result,'$.scopeComplete') complete FROM practice_results r

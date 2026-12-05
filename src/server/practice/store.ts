@@ -73,7 +73,7 @@ export class PracticeStore{
       weight: practiceWeight({ occurrences: 1, lastDate: row.date, stats }, this.today()), origin: "practice" });
   }
   const exams=this.db.prepare(`SELECT q.id,q.payload,p.id pageId,e.metadata,s.scope FROM exam_questions q
-    JOIN exam_pages p ON p.id=q.page_id JOIN exams e ON e.id=p.exam_id LEFT JOIN learning_scopes s ON s.mistake_id=q.id
+    JOIN exam_pages p ON p.id=q.page_id JOIN active_exams e ON e.id=p.exam_id LEFT JOIN learning_scopes s ON s.mistake_id=q.id
     WHERE q.verdict='wrong' AND (? IS NULL OR json_extract(e.metadata,'$.subject')=?)`).all(subject??null,subject??null);
   for(const row of exams){
     const meta=JSON.parse(String(row.metadata)) as ExamMeta, q=JSON.parse(String(row.payload)) as Observation;

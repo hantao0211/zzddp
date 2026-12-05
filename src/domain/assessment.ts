@@ -35,12 +35,14 @@ export function readExamHints(raw: unknown, today: string): Partial<ExamMeta> {
   return Object.fromEntries(hints);
 }
 export const examManifest = z.object({
-  scope: examFields.scope.optional(), meta: examMeta.optional(), pages: z.array(z.object({sha: z.string().regex(/^[0-9a-f]{64}$/), bytes: z.number().int().min(4).max(20*1024*1024)})).min(1).max(12),
+  note: z.string().trim().max(2000).default(""), scope: examFields.scope.optional(), meta: examMeta.optional(), pages: z.array(z.object({sha: z.string().regex(/^[0-9a-f]{64}$/), bytes: z.number().int().min(4).max(20*1024*1024)})).min(1).max(12),
 }).refine(v => !v.meta || v.scope === undefined, "试卷归属不可重复填写").refine(v => new Set(v.pages.map(p => p.sha)).size === v.pages.length, "同一页照片重复");
 export const observation = z.object({
+  sourceRegion:z.tuple([z.number(),z.number(),z.number(),z.number()]).refine(b=>b.every(n=>n>=0 && n<=1000) && b[0]<b[2] && b[1]<b[3]).optional(),
+  transcriptionConcern:z.string().max(200).optional(),
   label: z.string().trim().min(1).max(180), question: z.string().trim().min(1).max(3500),
   studentAnswer: z.string().max(1200), teacherMark: z.string().max(500), correction: z.string().max(1200),
-  expectedAnswer: z.string().max(1200), verdict: z.enum(["correct","wrong","uncertain","blank"]),
+  expectedAnswer: z.string().max(1200), verdict: z.enum(["correct","wrong","uncertain","blank","excluded"]),
   confident: z.boolean(), knowledgePoints: z.array(z.string().min(1).max(100)).max(8),
   cause: CauseSchema, causeExplanation: z.string().max(600),
 });
@@ -49,7 +51,7 @@ export type Observation = z.infer<typeof observation>;
 export type ExamRecord = ExamMeta & {id:string; pages:number; done:number; status:string};
 export type ExamPage = {id:string; number:number; status:string; note:string; coverage:string};
 export type ExamQuestion = Observation & {id:string; pageId:string; revision:number; feedback?:ExamFeedback};
-export type ExamDetail = {exam:ExamRecord; uploadedAt:string; pages:ExamPage[]; questions:ExamQuestion[];savedChecks?:{id:string;pageId:string;subject:string;check:keyof typeof examReadingChecks}[]};
+export type ExamDetail = {uploadNote?:string;exam:ExamRecord; uploadedAt:string; pages:ExamPage[]; questions:ExamQuestion[];savedChecks?:{id:string;pageId:string;subject:string;check:keyof typeof examReadingChecks;method?:string}[]};
 export const dimensionNames = {stage:"年级学期",source:"来源",form:"作答形式",scene:"任务场景",knowledge:"知识点",skill:"能力",cause:"可能错因",unit:"单元",state:"复测状态",difficulty:"难度"} as const;
 export type Dimension = keyof typeof dimensionNames;
 export type Tags = Record<Dimension,string[]>;
@@ -77,17 +79,34 @@ export function classifyQuestion(label:string, question:string, points:string[],
   return {form:[form],scene:[scene],skill:[skill],knowledge:knowledge.length?knowledge:["待分类"],cause:[cause||"原因待确认"],stage:[stage||"待确认"],source:[source],unit:[unit||"待确认"],state:["暂无复测"],difficulty:["待确认"]};
 }
 
+export function examCheckMethod(check: "marks" | "answers" | "layout", evidence: string) {
+  const betweenQuestions = /相邻|邻题|上一题|下一题|前一题|后一题/.test(evidence)
+    || new Set(evidence.match(/第[一二三四五六七八九十百0-9]+题/g)).size > 1;
+  if (check === "marks" && betweenQuestions && /页边|题间|两题之间/.test(evidence)
+      && /扣分|[−-]\s*\d/.test(evidence)) return "marginDeduction" as const;
+  return check;
+}
 export const examReadingChecks = {
+  marginDeduction: "页边扣分归属：对照相邻题号和各自作答处的勾叉。能定位到本题的按本题记录，指向仍不清楚时保留疑问。",
   marks: "核对批注指向的题号和作答位置",
   answers: "区分孩子的初答、订正和老师的笔迹",
   layout: "按题号及版面核对题干和对应作答",
 } as const;
+const proposedReadingMethod = z.object({
+  condition:z.string().trim().min(2).max(80),
+  action:z.string().trim().min(4).max(120),
+});
+export function examMethodText(check:"marks"|"answers"|"layout",evidence:string,proposal?:unknown){
+  const parsed=proposedReadingMethod.safeParse(proposal);
+  return parsed.success ? `${parsed.data.condition}：${parsed.data.action}` : examReadingChecks[examCheckMethod(check,evidence)];
+}
 const answerMark = z.object({
   position:z.string().trim().min(1).max(80),
   handwriting:z.string().trim().max(160),
-  mark:z.enum(["tick","cross","unclear","unmarked","blank"]),
+  mark:z.enum(["tick","cross","unclear","unmarked","blank","cancelled"]),
 });
 export const examReread = z.object({
+  proposedMethod:proposedReadingMethod.nullable().optional(),
   answerMarks:z.array(answerMark).max(80).optional(),
   questionId: z.string(), located: z.boolean(), reply: z.string().trim().min(1).max(200),
   evidence: z.string().trim().max(200), check: z.enum(["marks","answers","layout"]).nullable(),
@@ -103,26 +122,36 @@ export function printedBlankCount(question:string){
   return question.normalize("NFKC").match(/\(\s*\)|_{2,}/g)?.length??0;
 }
 
+export function hasExamHandwriting(value:string) {
+  const text=value.trim();
+  return !!text && !/^(?:原答|笔迹|字迹|手写)?(?:看不清|不清晰?|未辨清|无法辨认|未辨认|空白|未作答|未见笔迹)[。！]?$/.test(text);
+}
+
 export function checkRereadEvidence(result:RereadResult,originalQuestion:string):RereadResult {
   const {change,answerMarks}=result;
   if(!result.located||!result.evidence)return {...result,check:null,change:null};
   if(!change&&!answerMarks?.length)return result;
 
+  if(change?.verdict==="excluded"&&answerMarks?.length===1&&answerMarks[0].mark==="cancelled"&&/整题|题号|题干/.test(answerMarks[0].position))return {...result,change:{...change,teacherMark:result.evidence}};
   const expected=Math.max(printedBlankCount(originalQuestion),printedBlankCount(change?.question??""));
   if(!answerMarks && expected<2)return result; // Historical single-answer records.
   if(!answerMarks?.length || answerMarks.length<expected ||
     new Set(answerMarks.map(a=>a.position)).size!==answerMarks.length){
     return {...result,reply:"这次回复缺少逐处核对的记录，原判保留。",evidence:"",change:null,check:null};
   }
-  const labels={tick:"勾",cross:"叉",unclear:"标记不清",unmarked:"未见批注",blank:"老师标为漏答"};
+  if(answerMarks.every(a=>!hasExamHandwriting(a.handwriting) && (a.mark==="unclear" || a.mark==="unmarked"))) {
+    return {...result,reply:"复看仍未辨清作答和有效批注，已保留原记录。",evidence:"",change:null,check:null,proposedMethod:null};
+  }
+  const labels={cancelled:"划去不用做",tick:"勾",cross:"叉",unclear:"标记不清",unmarked:"未见批注",blank:"老师标为漏答"};
   const evidence=answerMarks.map(a=>a.position+"："+labels[a.mark]).join("；");
   const handwriting=answerMarks.map(a=>a.position+"："+(a.handwriting||"原答看不清")).join("；");
   const reading=answerMarks.map(a=>a.position+"："+(a.handwriting||"原答看不清")+"（"+labels[a.mark]+"）").join("；").slice(0,200);
   if(!change)return answerMarks.length>1?{...result,evidence:evidence.slice(0,200),reply:reading}:result;
-  const verdict=answerMarks.some(a=>a.mark==="cross")?"wrong":
-    answerMarks.every(a=>a.mark==="blank")?"blank":
-    answerMarks.some(a=>a.mark==="blank")?"wrong":
-    answerMarks.every(a=>a.mark==="tick")?"correct":"uncertain";
+  const requiredMarks=answerMarks.filter(a=>a.mark!=="cancelled");
+  const verdict=!requiredMarks.length?"excluded":requiredMarks.some(a=>a.mark==="cross")?"wrong":
+    requiredMarks.every(a=>a.mark==="blank")?"blank":
+    requiredMarks.some(a=>a.mark==="blank")?"wrong":
+    requiredMarks.every(a=>a.mark==="tick")?"correct":"uncertain";
   return {...result,evidence:evidence.slice(0,200),
     reply:(answerMarks.length>1||verdict!==change.verdict)?reading:result.reply,
     change:{...change,studentAnswer:handwriting.slice(0,1200),teacherMark:evidence.slice(0,500),verdict}};

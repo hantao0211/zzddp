@@ -104,8 +104,8 @@ export class MistakeAnalysis {
       const inherited=o?.task?.confirmed?o.task.scope:o?.upload?.confirmed?o.upload.scope:inferLearningScope(String(r.title),o?.task?.scope);
       add({id,date:String(r.day),subject:String(r.subject),scope:inherited,origin:"作业",tags:JSON.parse(String(r.tags)),verdict:String(r.verdict),full:!!r.full,document:String(r.document)});
     }
-    for(const r of db.prepare("SELECT q.id,q.payload,p.exam_id,CASE WHEN NOT EXISTS(SELECT 1 FROM exam_pages other WHERE other.exam_id=p.exam_id AND (other.coverage!='complete' OR other.status!='done')) THEN 'complete' ELSE 'partial' END coverage,e.metadata FROM exam_questions q JOIN exam_pages p ON p.id=q.page_id JOIN exams e ON e.id=p.exam_id").all()){
-      const q=JSON.parse(String(r.payload)) as Observation,m=JSON.parse(String(r.metadata)) as ExamMeta;
+    for(const r of db.prepare("SELECT q.id,q.payload,p.exam_id,CASE WHEN NOT EXISTS(SELECT 1 FROM exam_pages other WHERE other.exam_id=p.exam_id AND (other.coverage!='complete' OR other.status!='done')) THEN 'complete' ELSE 'partial' END coverage,e.metadata FROM exam_questions q JOIN exam_pages p ON p.id=q.page_id JOIN active_exams e ON e.id=p.exam_id").all()){
+      const q=JSON.parse(String(r.payload)) as Observation;if(q.verdict==="excluded")continue;const m=JSON.parse(String(r.metadata)) as ExamMeta;
       add({id:String(r.id),date:m.date??"",subject:m.subject??"科目待补充",scope:m.scope??"unknown",origin:m.kind??"已批试卷",tags:classifyQuestion(q.label,q.question,q.knowledgePoints,q.cause,m.grade&&m.semester?stageLabel(m.grade,m.semester):m.grade?m.grade+"年级":"待确认",m.kind??"已批试卷",m.unit),verdict:q.verdict,full:r.coverage==="complete",document:String(r.exam_id)});
     }
     const retests:{id:string;date:string;subject:string;verdict:string;parents:string[];tags:Tags}[]=[];
