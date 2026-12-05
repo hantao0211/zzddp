@@ -28,6 +28,7 @@ import {practiceDocument} from "../src/server/practice/document";
 import type {PracticePaper,PracticeGrade} from "../src/domain/practice";
 import type {StructuredAI} from "../src/server/ai/provider";
 import type {Viewer} from "../src/domain/accounts";
+import {HomeworkExecution} from "../src/server/homework/execution";
 const child:Viewer={id:randomUUID(),username:"child",name:"模拟孩子",role:"child"},parent:Viewer={id:randomUUID(),username:"parent",name:"模拟家长",role:"parent"};
 function setup(){const dir=mkdtempSync(join(tmpdir(),"practice-test-"));let now=Date.parse("2026-11-23T10:00:00+08:00");const homework=new HomeworkStore(join(dir,"learning"),()=>now),reading=new ReadingStore(join(dir,"reading"),()=>now);saveStudentProfile(reading,{grade:4,semester:2,region:"模拟地区",school:"模拟学校"},parent.id);const store=new PracticeStore(homework,reading);const seed=(subject="数学",title="课堂练习",id: string=randomUUID())=>{const q={id,kind:"objective",label:"第1题",question:"1+1等于几？",studentAnswer:"3",expectedAnswer:"2",verdict:"wrong",confidence:"high",explanation:"1加1等于2。",knowledgePoints:["整数加法"],cause:"计算错误",causeExplanation:"可能需要重新核对计算。",nextStep:"再算一次。",evidence:[{fileId:"synthetic-page",page:1,excerpt:"模拟"}],sourcePartLabels:[],verification:"agreed"};homework.db.prepare("INSERT INTO grading_mistakes(id,first_date,last_date,subject,title,page_id,payload) VALUES(?,?,?,?,?,?,?)").run(id,reading.today(),reading.today(),subject,title,"synthetic-page",JSON.stringify(q));return id;};return{dir,homework,reading,store,seed,time:(day:string)=>now=Date.parse(day+"T10:00:00+08:00"),close(){homework.close();reading.close();rmSync(dir,{recursive:true,force:true});}};}
 const jpeg=(n=1)=>Buffer.from([255,216,255,224,n,2,3,4]).toString("base64");
@@ -288,7 +289,7 @@ test("exam intake keeps clear outcomes and enlarges disputed writing, resuming c
       calls.push(start);
       const questions=group.map(({label})=>({label,question:"模拟题"+label,studentAnswer:"1",teacherMark:"勾",
         expectedAnswer:"",correction:"",verdict:"correct",confident:true,knowledgePoints:[],cause:"原因待确认",causeExplanation:""}));
-      if(start==="6" && calls.length===4)questions.pop();
+      if(start==="6" && calls.length===4)throw new AIServiceError("NETWORK_ERROR",true,"模拟分组连接中断");
       const groups=questions.map(({label,...q})=>({targetId:Number(label),located:true,questions:[{...q,part:"",mark:"tick"}]}));
       if(start==="6" && groups.length===2)groups[1]={targetId:7,located:false,questions:[]};
       if(start==="7"){
@@ -671,4 +672,62 @@ test("exam worker carries per-paper upload notes into each page and never starts
   const queued=exams.reserve({pages:[{sha:"4".repeat(64),bytes:100}]});f.store.db.prepare("UPDATE exam_pages SET status='queued' WHERE exam_id=?").run(queued.exam.id);exams.archive(queued.exam.id,parent.id);
   assert.equal(await worker.tick(),false);assert.equal(contexts.length,2);
  }finally{f.close();}
+});
+
+for(const historical of [false,true])test(`exam invalid whole-page output switches to located reading ${historical?'on historical retry':'in the same attempt'}`,async t=>{
+ const f=setup();try{
+  const exams=f.store.exams,paper=exams.reserve({pages:[{sha:'9'.repeat(64),bytes:100}]});const id=paper.pages[0].id;
+  f.store.db.prepare("UPDATE exam_pages SET status='queued',attempts=? WHERE id=?").run(historical?3:0,id);
+  if(historical)f.homework.db.prepare("INSERT INTO homework_ai_calls(day,task,phase,homework_date,title,page_id,attempt,started_at,status,error_code) VALUES(?,'read_marked_exam','recognition',?,'模拟',?,3,?,'failed','INVALID_RESULT')").run(f.store.today(),f.store.today(),id,new Date().toISOString());
+  t.mock.method(exams as unknown as {aiImage:(id:string)=>unknown},'aiImage',async(fileId:string)=>({fileId,mimeType:'image/jpeg',base64:jpeg()}));
+  let whole=0;const calls:string[]=[],ai:StructuredAI={async run(task,schema){calls.push(task);
+   if(task==='read_marked_exam'){whole++;throw new AIServiceError('INVALID_RESULT',true,'bad shape');}
+   if(task==='locate_exam_answers')return schema.parse({coverage:'complete',note:'',targets:[{label:'第1题',anchor:'模拟题',box:[10,10,300,300],slots:1}]});
+   assert.equal(task,'transcribe_exam_answers');return schema.parse({groups:[{targetId:1,located:true,questions:[{part:'',question:'模拟题',studentAnswer:'2',teacherMark:'红勾',expectedAnswer:'',correction:'',knowledgePoints:[],cause:'原因待确认',causeExplanation:'',mark:'tick'}]}]});
+  }};
+  await exams.tick(new HomeworkExecution(f.homework,()=>ai));
+  const detail=exams.detail(paper.exam.id);assert.equal(detail.exam.status,'已整理');assert.equal(detail.questions[0].verdict,'correct');assert.equal(whole,historical?0:1);assert.deepEqual(calls.slice(-2),['locate_exam_answers','transcribe_exam_answers']);
+ }finally{f.close();}
+});
+
+test('exam malformed groups shrink to individual targets and resume only the unfinished child after restart',async t=>{
+ const f=setup();try{
+  const exams=f.store.exams,paper=exams.reserve({pages:[{sha:'8'.repeat(64),bytes:100}]});const id=paper.pages[0].id;
+  f.store.db.prepare("UPDATE exam_pages SET status='queued' WHERE id=?").run(id);
+  t.mock.method(exams as unknown as {aiImage:(id:string)=>unknown},'aiImage',async(fileId:string)=>({fileId,mimeType:'image/jpeg',base64:jpeg()}));
+  const seen:number[][]=[];let whole=0,bad=true;
+  const ai:StructuredAI={async run(task,schema,raw){
+   if(task==='read_marked_exam'){whole++;throw new AIServiceError('INVALID_RESULT',true,'bad shape');}
+   if(task==='locate_exam_answers')return schema.parse({coverage:'complete',note:'',targets:Array.from({length:5},(_,i)=>({label:'题'+(i+1),anchor:'模拟题'+(i+1),box:[10,10,300,300],slots:1}))});
+   assert.equal(task,'transcribe_exam_answers');const targets=(raw as {targets:{targetId:number}[]}).targets;seen.push(targets.map(t=>t.targetId));
+   if(targets.length>1)throw new AIServiceError('INVALID_RESULT',true,'bad group');
+   if(targets[0].targetId===3&&bad)throw new AIServiceError('NETWORK_ERROR',true,'模拟网络中断');
+   return schema.parse({groups:targets.map(t=>({targetId:t.targetId,located:true,questions:[{part:'',question:'模拟题',studentAnswer:'2',teacherMark:'勾',expectedAnswer:'',correction:'',knowledgePoints:[],cause:'原因待确认',causeExplanation:'',mark:'tick'}]}))});
+  }};
+  await exams.tick(new HomeworkExecution(f.homework,()=>ai));await exams.tick(new HomeworkExecution(f.homework,()=>ai));assert.equal(exams.page(id).status,'failed');assert.match(exams.page(id).note,/模拟网络中断/);
+  assert.equal(seen.filter(x=>x.length===1&&x[0]===1).length,1);assert.equal(seen.filter(x=>x.length===1&&x[0]===2).length,1);
+  bad=false;exams.retry(id);await exams.tick(new HomeworkExecution(f.homework,()=>ai));
+  assert.equal(exams.page(id).status,'done');assert.equal(exams.detail(paper.exam.id).questions.length,5);assert.equal(whole,1);
+  assert.equal(seen.filter(x=>x.length===1&&x[0]===1).length,1);assert.equal(seen.filter(x=>x.length===1&&x[0]===3).length,3);assert.ok(exams.detail(paper.exam.id).questions.every(q=>q.verdict==='correct'));
+ }finally{f.close();}
+});
+
+test('one unreadable target stops after the existing attempt limit; content restriction never triggers splitting',async t=>{
+ for(const restricted of [false,true]){
+  const f=setup();try{
+   const exams=f.store.exams,paper=exams.reserve({pages:[{sha:'7'.repeat(64),bytes:100}]});const id=paper.pages[0].id;
+   f.store.db.prepare("UPDATE exam_pages SET status='queued' WHERE id=?").run(id);
+   t.mock.method(exams as unknown as {aiImage:(id:string)=>unknown},'aiImage',async(fileId:string)=>({fileId,mimeType:'image/jpeg',base64:jpeg()}));
+   const calls:string[]=[],ai:StructuredAI={async run(task,schema){calls.push(task);
+    if(restricted)throw new AIServiceError('EXAM_CONTENT_FILTER',false,'输出受限');
+    if(task==='locate_exam_answers')return schema.parse({coverage:'complete',note:'',targets:[{label:'1',anchor:'模拟',box:[10,10,300,300],slots:1}]});
+    throw new AIServiceError('INVALID_RESULT',true,'bad result');
+   }};
+   await exams.tick(new HomeworkExecution(f.homework,()=>ai));
+   if(!restricted)await exams.tick(new HomeworkExecution(f.homework,()=>ai));
+   assert.equal(exams.page(id).status,'failed');assert.equal(exams.page(id).attempts,restricted?1:2);
+   assert.equal(calls.filter(c=>c==='read_marked_exam').length,1);assert.equal(calls.filter(c=>c==='transcribe_exam_answers').length,restricted?0:2);
+   assert.match(exams.page(id).note,restricted?/输出受限/:/不符合格式/);assert.equal(exams.detail(paper.exam.id).questions.length,0);
+  }finally{f.close();}
+ }
 });

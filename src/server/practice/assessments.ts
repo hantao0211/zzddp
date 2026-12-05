@@ -16,6 +16,9 @@ import { operatorConflict, questionFromParts, assembleReadings, paperLayout, loc
 import { examImage, type ExamView } from "./exam-image";
 
 const digest = (v: string|Buffer) => createHash("sha256").update(v).digest("hex");
+function needsSmallerExamRead(error:unknown){
+  return error instanceof AIServiceError && ["INVALID_RESULT","EXAM_OUTPUT_LIMIT","EXAM_STOP_UNKNOWN","INCOMPLETE_RESPONSE","EXAM_GROUP_MISMATCH"].includes(error.code);
+}
 type StoredPage = ExamPage & {exam_id:string; sha:string; bytes:number; mime:string; attempts:number};
 function expandedRegion([left,top,right,bottom]:Region):Region {
   return [Math.max(0,left-90),Math.max(0,top-85),Math.min(1000,right+90),Math.min(1000,bottom+85)];
@@ -193,9 +196,18 @@ export class Assessments {
       const key=digest(JSON.stringify(uploadNote?[p.sha,meta.subject,readingChecks,uploadNote]:[p.sha,meta.subject,readingChecks]));
       const legacyProgress=p.attempts>0&&db.prepare("SELECT 1 FROM analysis_cache WHERE key=?").get("marked-groups-v1:"+key+":index");
       const cutoff=p.attempts>0&&db.prepare(`SELECT 1 FROM homework_ai_calls WHERE page_id=? AND task='read_marked_exam'
-        AND error_code IN ('INCOMPLETE_RESPONSE','EXAM_OUTPUT_LIMIT','EXAM_STOP_UNKNOWN') LIMIT 1`).get(p.id);
-      const first=legacyProgress?await this.readPageInGroups(execution,ai,image,key,context):
-        cutoff?undefined:await execution.cached("marked-page-v4:"+key,()=>ai.run("read_marked_exam",markedPage,context,[image]));
+        AND error_code IN ('INVALID_RESULT','INCOMPLETE_RESPONSE','EXAM_OUTPUT_LIMIT','EXAM_STOP_UNKNOWN') LIMIT 1`).get(p.id);
+      let first:z.infer<typeof markedPage>|undefined;
+      try{
+        first=legacyProgress?await this.readPageInGroups(execution,ai,image,key,context):
+          cutoff?undefined:await execution.cached("marked-page-v4:"+key,()=>ai.run("read_marked_exam",markedPage,context,[image]));
+      }catch(error){
+        if(!needsSmallerExamRead(error))throw error;
+        // A malformed whole-page result is not an answer. Change strategy now;
+        // another identical whole-page retry can fail forever on the same schema.
+        db.prepare("UPDATE exam_pages SET note=? WHERE id=? AND status='running'")
+          .run("整页回复未能使用，正在按题定位并分组识读。",p.id);
+      }
       const result=await this.reviewPage(execution,ai,image,key,context,first);
       this.savePage(p.id,result,lessons.filter(lesson=>lesson.sourceExam!==p.exam_id));
       record({ event: "exam.process", ref: p.id.slice(0, 8), attempt: p.attempts + 1 });
@@ -203,8 +215,8 @@ export class Assessments {
       record({ event: "exam.process", error: true, attempt: p.attempts + 1, ref: p.id.slice(0, 8), code: failureCode(e) });
       const again=p.attempts===0 && e instanceof AIServiceError && e.retryable;
       const split=e instanceof AIServiceError && ["EXAM_OUTPUT_LIMIT","EXAM_STOP_UNKNOWN","INCOMPLETE_RESPONSE"].includes(e.code);
-      const reason=e instanceof AIServiceError && e.code.startsWith("EXAM_")?e.message:"";
-      const note=again?(split?"正在准备按题号分组识读。":"正在用原图重新识读本页。"):e instanceof HomeworkError?e.message:reason+"原图已保存，可由家长重试本页。";
+      const reason=e instanceof AIServiceError?(e.code==="INVALID_RESULT"?"AI 返回内容不符合格式要求。":e.message):"这次未能完成识读。";
+      const note=again?(split?"正在准备按题号分组识读。":"正在继续处理本页，已保存的识读进度保留。"):e instanceof HomeworkError?e.message:reason+"原图和已保存的识读进度保留，重试只处理本页。";
       db.prepare("UPDATE exam_pages SET status=?,note=? WHERE id=?").run(again?"queued":"failed",note,p.id);
     }
     return true;
@@ -237,16 +249,12 @@ export class Assessments {
       this.store.db.prepare("UPDATE exam_pages SET note=? WHERE id=? AND status='running'")
         .run("正在放大作答位置，已读 "+offset+"/"+targetsToRead.length+" 题。",image.fileId);
       const group=await execution.cached(prefix+":"+digest(JSON.stringify(targets)),async()=>{
-        const first=await execution.cached(prefix+":ink:"+offset,async()=>{
-          const read=await this.transcribeTargets(ai,image.fileId,context,targets,false);
-          assembleReadings(targets,read); // Only cache a response whose IDs match this batch.
-          return read;
-        });
+        const first=await this.readTargetsInBatches(execution,ai,image.fileId,context,targets,false,prefix+":ink:"+offset);
         const initial=assembleReadings(targets,first);
         if(!initial.partial)return initial;
         const missed=targets.filter(t=>first.groups.some(g=>g.targetId===t.targetId&&(!g.located||!g.questions.length)));
         if(!missed.length)return initial;
-        const second=await this.transcribeTargets(ai,image.fileId,context,missed,true);
+        const second=await this.readTargetsInBatches(execution,ai,image.fileId,context,missed,true,prefix+":expanded:"+digest(JSON.stringify(missed)));
         assembleReadings(missed,second);
         const rescued=new Map(second.groups.filter(g=>g.located&&g.questions.length).map(g=>[g.targetId,g]));
         return assembleReadings(targets,{groups:first.groups.map(g=>rescued.get(g.targetId)??g)});
@@ -277,6 +285,27 @@ export class Assessments {
     }
     return {questions,metadata:layout.metadata,coverage:partial?"partial":"complete",
       note:[layout.note,partial?"有部分作答未能完整定位。":""].filter(Boolean).join(" ").slice(0,500)};
+  }
+  private async readTargetsInBatches(execution:HomeworkExecution,ai:StructuredAI,pageId:string,context:object,targets:ReadingTarget[],expand:boolean,key:string):Promise<z.infer<typeof localReadings>>{
+    return execution.cached(key,async()=>{
+      const splitKey=key+":split";
+      if(!this.store.db.prepare("SELECT 1 FROM analysis_cache WHERE key=?").get(splitKey)){
+        try{return await this.transcribeTargets(ai,pageId,context,targets,expand);}
+        catch(error){
+          if(!needsSmallerExamRead(error)||targets.length<=1)throw error;
+          this.store.db.prepare("INSERT OR IGNORE INTO analysis_cache(key,result) VALUES(?,'true')").run(splitKey);
+        }
+      }
+      // Bounded subdivision: at most five targets -> three/two -> one.
+      // Persist both the strategy and successful children, including after restart.
+      const width=Math.ceil(targets.length/2),groups:z.infer<typeof localReadings>["groups"]=[];
+      for(let offset=0;offset<targets.length;offset+=width){
+        const part=targets.slice(offset,offset+width);
+        const result=await this.readTargetsInBatches(execution,ai,pageId,context,part,expand,key+":part:"+digest(JSON.stringify(part)));
+        groups.push(...result.groups);
+      }
+      const result=localReadings.parse({groups});assembleReadings(targets,result);return result;
+    });
   }
   private async transcribeTargets(ai:StructuredAI,pageId:string,context:object,targets:ReadingTarget[],expand:boolean){
     const images:AIImage[]=[];
