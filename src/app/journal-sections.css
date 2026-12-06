@@ -711,3 +711,12 @@
 .wallet-card-rules { margin-block:.15rem; }
 .wallet-card-rules > summary { font-size:.75rem; min-height:28px; cursor:pointer; }
 .wallet-summary h2 > svg { color:var(--accent); }
+
+/* Card actions share a full-width, fixed-height footer in every state. */
+.card-wallet-panel .wallet-card-face > button.wallet-card-action {
+  box-sizing:border-box; width:100%; height:44px; min-height:44px;
+  margin-top:auto; margin-bottom:0; align-self:stretch; flex-shrink:0;
+  display:flex; align-items:center; justify-content:center;
+  font-size:.78rem; line-height:1.2;
+}
+.card-wallet-panel .wallet-card-rules { margin-bottom:.5rem; }
