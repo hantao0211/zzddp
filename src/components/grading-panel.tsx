@@ -4,6 +4,7 @@ import { BackLabel } from "./back-label";
 import { LearningScopeSchema, PracticeSubjectSchema, scopeLabels, type LearningScope, type PracticeSubject } from "@/domain/practice";
 import {MistakeInsights,QuestionTags} from "./mistake-insights";
 import {dimensions,type Dimension,type Analysis} from "@/domain/assessment";
+import { GradingRoundAdoption } from "./grading-round-adoption";
 import { FamilyGradeReview, GradeReviewPreview } from "./grade-review-preview";
 import type { GradePreview } from "@/domain/grade-review";
 import { HomeworkPhoto } from "./homework-photo";
@@ -53,13 +54,13 @@ export function QuestionCard({ showChat = true, question, date, subject, title, 
   return <article className={`grade-question grade-verdict-${q.verdict}`}>
     <div className="grade-question-heading"><h3>{displayLabel || q.label}</h3><StatusIndicator kind={q.verdict === "passedWithNote" ? "correct" : q.verdict} className="grade-verdict-badge">{signature ? "签名记录" : verdicts[q.verdict]}</StatusIndicator></div>
     {takeaway && <p className="grade-takeaway">{q.verdict === "passedWithNote" && "疑点 · "}{takeaway}</p>}
-    {q.familyReview && <p className="grade-source">家长已核对{q.familyReview.correction && ` · 已订正为「${q.familyReview.correction}」`}</p>}
+    {q.familyReview && <p className="grade-source">家长已{q.familyReview.adoptedStage ? `采用${readingStageLabels[q.familyReview.adoptedStage]}的结果` : "核对"}{q.familyReview.correction && ` · 已订正为「${q.familyReview.correction}」`}</p>}
     {detailMode && <div className="grade-detail-tabs" role="group" aria-label="本题内容">
       <button type="button" aria-pressed={tab === "result"} onClick={() => setTab("result")}>批改依据</button>
       <button type="button" aria-pressed={tab === "photo"} onClick={() => setTab("photo")}>原题照片</button>
       {(preview || (canConfirm && version)) && <button type="button" aria-pressed={tab === "review"} onClick={() => setTab("review")}>{preview ? "更正建议" : "家长核对"}</button>}
     </div>}
-    {preview && (!detailMode || tab === "review") && <GradeReviewPreview key={preview.id} preview={preview} canConfirm={canConfirm} />}
+    {preview && !preview.adoptedStage && (!detailMode || tab === "review") && <GradeReviewPreview key={preview.id} preview={preview} canConfirm={canConfirm} />}
     {(!detailMode || tab === "result") && <Explanation detailMode={detailMode} label={(q.verdict === "uncertain" || q.verdict === "passedWithNote") && readings.length ? "查看复核记录" : "查看详情"}>
       {!detailMode && <p className="grade-source">{date} · {subject}{title && ` · ${title}`}</p>}
       <p className="grade-stem">{q.question}</p>
@@ -70,6 +71,7 @@ export function QuestionCard({ showChat = true, question, date, subject, title, 
       {readings.map(r => <div key={r.stage} className="grade-reading"><strong>{readingStageLabels[r.stage]}</strong>
         <p>AI 读到：{r.studentAnswer || "未辨清"} · {filterLabels[r.verdict]} · 把握{{ high: "高", medium: "中", low: "低" }[r.confidence]}</p>
         {r.explanation && <p>{r.explanation}</p>}
+        {!signature && canConfirm && runId && version && <GradingRoundAdoption runId={runId} questionId={q.id} version={version} reading={r} adoptedStage={q.familyReview?.adoptedStage}/>}
       </div>)}
       {q.explanation && q.explanation !== takeaway && !(q.verdict === "uncertain" && q.explanation === "两次识别或独立解答未取得一致结果，尚未判对错。") && <p>{q.explanation}</p>}
       {q.verdict === "wrong" && <div className="grade-cause"><strong>可能的错因 · {q.cause}</strong><p>{q.causeExplanation || "仅凭这一次作答还不能确定原因。"}</p>{q.nextStep && <><strong>下一步怎么做</strong><p>{q.nextStep}</p></>}</div>}
@@ -121,7 +123,7 @@ export function GradingPanel({ date, canManage = true, focusFailures = false }: 
   useEffect(() => {
     let live = true; setData(null); setError("");
     const load = async () => { try { const next = await homeworkRequest<{ summary: GradingSummary; batches: GradingBatchView[] }>(`/grading?date=${date}`); if (live) { setData(next); setError(""); } } catch (e) { if (live) setError(e instanceof Error ? e.message : "批改记录暂未读取成功"); } };
-    void load(); const timer = setInterval(() => { if (!document.hidden) void load(); }, 4000); return () => { live = false; clearInterval(timer); };
+    void load(); const reload=()=>void load(); window.addEventListener("xiaobu:homework-updated",reload); const timer = setInterval(() => { if (!document.hidden) void load(); }, 4000); return () => { live = false; clearInterval(timer); window.removeEventListener("xiaobu:homework-updated",reload); };
   }, [date]);
   useEffect(() => {
     setSelected(null);

@@ -1,3 +1,4 @@
+import {ReadingStageSchema} from "../../domain/grading";
 import { EssayQuerySchema,essayDocument } from "../../domain/essay";
 import { renderPracticePdf } from "../practice/pdf";
 import { withdrawHomeworkPage } from "./withdraw-page";
@@ -91,6 +92,12 @@ export class HomeworkHTTP {
         if (!date.success) throw new HomeworkError(400, "请选择有效的作业日期。");
         json(res, this.store.grading.results(date.data, url.searchParams.get("taskId") ?? undefined)); return;
       }
+      if(path==="/grading/adopt-reading"&&req.method==="POST"){
+        if(!viewer||!isParent(viewer))throw new HomeworkError(403,"请家长选择并确认本题结果。");
+        const value=z.object({runId:z.string().min(1).max(200),questionId:z.string().min(1).max(200),base:z.string().regex(/^[a-f0-9]{64}$/),stage:ReadingStageSchema}).strict().safeParse(await input(req));
+        if(!value.success)throw new HomeworkError(400,"请从本题已保存的轮次选择结果。");
+        const {runId,questionId,base,stage}=value.data;json(res,this.store.grading.proposeReadingReview(runId,questionId,base,stage));return;
+      }
       if (path === "/grading/review" && req.method === "POST") {
         if (!viewer || !isParent(viewer)) throw new HomeworkError(403,"请家长核对本题。");
         const value = z.object({runId:z.string().min(1).max(200),questionId:z.string().min(1).max(200),base:z.string().regex(/^[a-f0-9]{64}$/),review:GradeReviewSchema}).strict().safeParse(await input(req));
@@ -102,7 +109,7 @@ export class HomeworkHTTP {
         if (!viewer || !isParent(viewer)) throw new HomeworkError(403,"请家长确认本题的批改更正。");
         const value = z.object({id:z.string().uuid()}).strict().safeParse(await input(req));
         if (!value.success) throw new HomeworkError(400,"请选择本题的更正建议。");
-        json(res,this.store.grading.confirmReview(value.data.id,viewer.id)); return;
+        const receipt=this.store.grading.confirmReview(value.data.id,viewer.id);this.rewards?.tick();json(res,receipt); return;
       }
       if (path === "/grading/start" && req.method === "POST") {
         const date = DaySchema.safeParse((await input(req))?.date);

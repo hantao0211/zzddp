@@ -14,7 +14,7 @@ import { resolveUploadTarget } from "./upload-target";
 import { randomUUID, createHash } from "node:crypto";
 import { readFileSync, statSync } from "node:fs";
 import { join } from "node:path";
-import { GRADING_VERSION, GradingInspectionSchema, GradingVerificationSchema, GradingResultSchema, emptyCounts, type GradingResult, type GradingSummary, type GradingBatchView, type MistakeView } from "../../domain/grading";
+import { canAdoptGradingReading, readingStageLabels, type GradingReading, GRADING_VERSION, GradingInspectionSchema, GradingVerificationSchema, GradingResultSchema, emptyCounts, type GradingResult, type GradingSummary, type GradingBatchView, type MistakeView } from "../../domain/grading";
 import type { GradeReview, GradePreview } from "../../domain/grade-review";
 import { HomeworkError, type HomeworkStore } from "./store";
 import type { DailyReport } from "../../domain/homework";
@@ -293,8 +293,19 @@ export class GradingStore {
     if (question.verdict === "wrong" && question.verification === "agreed") {
       this.store.db.prepare("INSERT INTO grading_mistakes(id,first_date,last_date,subject,title,page_id,payload) VALUES(?,?,?,?,?,?,?) ON CONFLICT(id) DO UPDATE SET last_date=MAX(last_date,excluded.last_date),payload=excluded.payload,status='verified'").run(id, source.date, source.date, source.subject, source.title, source.primaryPageId, JSON.stringify(question));
       this.store.db.prepare("INSERT OR IGNORE INTO grading_occurrences(mistake_id,run_id,question_id) VALUES(?,?,?)").run(id, run.id, question.id);
-    } else if (question.verdict === "correct" && question.verification === "agreed") this.store.db.prepare("UPDATE grading_mistakes SET status='withdrawn' WHERE id=?").run(id);
+    } else if ((question.verdict === "correct" && question.verification === "agreed") || (question.familyReview?.adoptedStage && (question.verdict === "blank" || question.verdict === "feedback"))) this.store.db.prepare("UPDATE grading_mistakes SET status='withdrawn' WHERE id=?").run(id);
     else if (question.verdict === "uncertain" || question.verdict === "passedWithNote") this.store.db.prepare("UPDATE grading_mistakes SET status='needs_review' WHERE id=?").run(id);
+  }
+  proposeReadingReview(runId:string,questionId:string,base:string,stage:GradingReading["stage"]):GradePreview {
+    const run=this.store.db.prepare("SELECT result,source FROM grading_runs WHERE id=? AND active=1 AND status='done'").get(runId) as {result:string;source:string}|undefined;
+    const result=run&&GradingResultSchema.parse(JSON.parse(run.result)),q=result?.questions.find(q=>q.id===questionId);
+    if(!result||!q||digest(q)!==base)throw new HomeworkError(409,"这题的批改已更新，请打开最新题卡。");
+    if(isSignatureRecord(q))throw new HomeworkError(400,"签名记录请从家长核对入口处理。");
+    const readings=reviewReadings(this.store.db,runId,result,true)?.[questionId]?.filter(r=>r.stage===stage)??[];
+    if(readings.length!==1||!canAdoptGradingReading(readings[0]))throw new HomeworkError(409,"本轮未保存可采用的明确结果，请选择其他轮次或由家长判定。");
+    const reading=readings[0];
+    if(singleCalculation(q.question)&&mixedCalculationReading(reading))throw new HomeworkError(409,"本轮混入其他题的数值，不能作为这道题的正式结果。");
+    return this.proposeReview(runId,questionId,base,{verdict:reading.verdict as "correct"|"wrong"|"blank"|"feedback",original:reading.studentAnswer,expected:reading.expectedAnswer,correction:"",evidence:reading.explanation||`家长采用「${readingStageLabels[stage]}」保存的结果。`,adoptedStage:stage,readingFingerprint:digest(reading)});
   }
   proposeReview(runId: string, questionId: string, base: string, review: GradeReview): GradePreview {
     const run = this.store.db.prepare("SELECT result FROM grading_runs WHERE id=? AND active=1 AND status='done'").get(runId) as {result:string} | undefined;
@@ -310,7 +321,7 @@ export class GradingStore {
     return this.store.transaction(() => {
       const row = this.store.db.prepare("SELECT * FROM grading_previews WHERE id=?").get(id) as {run_id:string;question_id:string;base:string;payload:string;applied:number} | undefined;
       if (!row) throw new HomeworkError(409,"建议已有更新，请查看题卡上的最新建议。");
-      const run = this.store.db.prepare("SELECT * FROM grading_runs WHERE id=? AND active=1 AND status='done'").get(row.run_id) as GradingRun | undefined;
+      const run = this.store.db.prepare("SELECT * FROM grading_runs WHERE id=? AND active=1 AND status='done'").get(row.run_id) as (GradingRun & {date:string}) | undefined;
       const result = run?.result && GradingResultSchema.parse(JSON.parse(run.result));
       const q = result && result.questions.find(item => item.id === row.question_id);
       if (!run || !result || !q || digest(q) !== row.base) throw new HomeworkError(409,"本题记录已更新，请重新核对。");
@@ -319,14 +330,20 @@ export class GradingStore {
       const review = signature ? signatureReview(stored) : stored;
       const receipt = {...review,id,label:q.label,applied:true};
       if (row.applied) return receipt;
+      if(review.adoptedStage){
+        const readings=reviewReadings(this.store.db,run.id,result,true)?.[q.id]?.filter(r=>r.stage===review.adoptedStage)??[];
+        if(readings.length!==1||!canAdoptGradingReading(readings[0])||digest(readings[0])!==review.readingFingerprint)throw new HomeworkError(409,"本轮记录已更新，请重新预览后采用。");
+      }
       const time = new Date(this.store.now()).toISOString();
       this.store.db.prepare("INSERT INTO grading_reviews(id,run_id,question_id,previous_question,reason,created_at) VALUES(?,?,?,?,?,?)").run(id,run.id,q.id,JSON.stringify(q),JSON.stringify({actor,review}),time);
       delete q.dictationCorrection;
-      Object.assign(q,{ studentAnswer:review.original,expectedAnswer:review.expected,explanation:review.evidence,verdict:review.verdict,verification:"agreed",confidence:"high",familyReview:{correction:review.correction,evidence:review.evidence},cause:"原因待确认",causeExplanation:"",nextStep:"" });
+      Object.assign(q,{ studentAnswer:review.original,expectedAnswer:review.expected,explanation:review.evidence,verdict:review.verdict,verification:review.verdict==="feedback"?"subjective":"agreed",confidence:"high",familyReview:{correction:review.correction,evidence:review.evidence,...(review.adoptedStage?{adoptedStage:review.adoptedStage}:{})},cause:"原因待确认",causeExplanation:"",nextStep:"" });
+      if(review.adoptedStage&&review.verdict==="feedback")q.kind="subjective";
       if (signature) Object.assign(q,signatureRecord(q));
       this.store.db.prepare("UPDATE grading_runs SET result=?,updated_at=? WHERE id=?").run(JSON.stringify(result),time,run.id);
       this.syncMistake(run,JSON.parse(run.source),q);
       this.store.db.prepare("UPDATE grading_previews SET applied=1,base=? WHERE id=?").run(digest(GradingResultSchema.parse(result).questions.find(item => item.id === q.id)),id);
+      this.store.db.prepare("INSERT INTO task_completion_versions(date,revision) VALUES(?,1) ON CONFLICT(date) DO UPDATE SET revision=revision+1").run(run.date);
       return receipt;
     });
   }

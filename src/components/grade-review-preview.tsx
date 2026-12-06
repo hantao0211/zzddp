@@ -6,20 +6,21 @@ import type { GradingReading } from "@/domain/grading";
 import type { GradePreview } from "@/domain/grade-review";
 import { homeworkPost } from "@/services/homework-gateway";
 
-export function GradeReviewPreview({preview, canConfirm, onSaved}: {preview: GradePreview; canConfirm: boolean; onSaved?:(value:GradePreview)=>void}) {
+export function GradeReviewPreview({preview, canConfirm, onSaved, onBusyChange}: {preview: GradePreview; canConfirm: boolean; onSaved?:(value:GradePreview)=>void; onBusyChange?:(busy:boolean)=>void}) {
   const [saved, setSaved] = useState(false);
   const [busy,setBusy] = useState(false);
   const [error,setError] = useState("");
   const applied = saved || preview.applied;
   async function confirm() {
-    setBusy(true); setError("");
+    setBusy(true); onBusyChange?.(true); setError("");
     try {
       const receipt = await homeworkPost<GradePreview>("/grading/confirm",{id:preview.id});
       setSaved(receipt.applied); onSaved?.(receipt);
       window.dispatchEvent(new Event("xiaobu:homework-updated"));
     } catch (cause) { setError(cause instanceof Error ? cause.message : "暂未保存，请重试。"); }
-    finally { setBusy(false); }
+    finally { setBusy(false); onBusyChange?.(false); }
   }
+  const outcome = preview.verdict === "record" ? "签名记录" : preview.verdict === "wrong" ? "原答错误" : preview.verdict === "blank" ? "未作答" : preview.verdict === "feedback" ? "主观题点评" : "原答正确";
   const facts = [
     [preview.verdict === "record" ? "签名及日期" : "原答", preview.original],
     ["参考答案", preview.expected],
@@ -30,14 +31,14 @@ export function GradeReviewPreview({preview, canConfirm, onSaved}: {preview: Gra
     <header className={styles.heading}>
       <ClipboardCheck size={18} aria-hidden="true" />
       <strong>{preview.label}</strong>
-      <span className={styles.status}>{applied ? "已更正" : "待家长确认"}</span>
+      <span className={styles.status}>{applied ? (preview.adoptedStage ? "已采用" : "已更正") : "待家长确认"}</span>
     </header>
-    <p className={styles.outcome}>{preview.verdict === "record" ? (applied ? "签名记录已更新。" : "确认后更新签名记录。") : preview.verdict === "wrong" ? (applied ? "原答错误，已收入错题本。" : "原答错误，确认后收入错题本。") : (applied ? "原答正确，错题本已同步。" : "原答正确，确认后同步错题本。")}</p>
+    <p className={styles.outcome}>{preview.verdict === "record" ? (applied ? "签名记录已更新。" : "确认后更新签名记录。") : <>{outcome}，{applied ? "正式结果及错题本已同步。" : "确认后同步正式结果与错题本。"}</>}</p>
     <dl className={styles.facts}>
       {facts.filter(([, value]) => value).map(([label, value]) =>
         <div key={label}><dt>{label}</dt><dd>{value}</dd></div>)}
     </dl>
-    {!applied && (canConfirm ? <div className={styles.actions}><button type="button" className="button primary compact" disabled={busy} onClick={() => void confirm()}>{busy ? "正在保存…" : preview.verdict === "record" ? "确认更正签名" : "确认更正这道题"}</button></div> : <p className={styles.help}>建议已保存，家长可以在这道题上确认。</p>)}
+    {!applied && (canConfirm ? <div className={styles.actions}><button type="button" className="button primary compact" disabled={busy} onClick={() => void confirm()}>{busy ? "正在保存…" : preview.adoptedStage ? "确认采用为正式结果" : preview.verdict === "record" ? "确认更正签名" : "确认更正这道题"}</button></div> : <p className={styles.help}>建议已保存，家长可以在这道题上确认。</p>)}
     {error && <p role="alert" className="form-error">{error}</p>}
   </section>;
 }

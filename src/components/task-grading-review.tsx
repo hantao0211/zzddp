@@ -6,8 +6,10 @@ import { GRADING_STAGE_LABELS } from "@/domain/grading-failure";
 import type { TaskEvidencePhoto } from "@/domain/homework-task-detail";
 import { homeworkPost, homeworkRequest } from "@/services/homework-gateway";
 import { pagePhotoUrl } from "@/services/homework-photo";
+import { GradingRoundAdoption } from "./grading-round-adoption";
 import { FamilyGradeReview, GradeReviewPreview } from "./grade-review-preview";
 import { PhotoPreviewButton } from "./photo-preview";
+import { isSignatureRecord } from "@/domain/grading-signature";
 import styles from "./task-grading-review.module.css";
 
 const verdictText = { correct:"正确", wrong:"错误", blank:"未作答", uncertain:"无法判定", feedback:"点评", passedWithNote:"通过但存疑" };
@@ -37,16 +39,17 @@ function ReviewItem({batch, question:q, canManage, expanded}: {batch:GradingBatc
     {noted && <><p>孩子的作答 · {q.studentAnswer || "未辨清"}</p><p>存疑原因 · {dissent || q.explanation || issue.label}</p></>}
     {q.verdict === "uncertain" && <p>{issue.help}</p>}
     <PhotoPreviewButton src={pagePhotoUrl(batch.primaryPageId,"full")} alt={q.label+"所在的原图"}>查看本题原图</PhotoPreviewButton>
-    {preview && <GradeReviewPreview key={preview.id} preview={preview} canConfirm={canManage}/>}
+    {preview && !preview.adoptedStage && <GradeReviewPreview key={preview.id} preview={preview} canConfirm={canManage}/>}
     {needsReview && canManage && version && <FamilyGradeReview key={version} runId={batch.id} questionId={q.id} version={version}
       initiallyOpen={!preview} decisionReadings={basis} initial={{original:q.studentAnswer,expected:q.expectedAnswer,correction:q.familyReview?.correction || ""}}/>}
     {needsReview && !canManage && <p className="hw-secondary">家长登录后可以为这题判定对错。</p>}
-    {needsReview && readings.length > 0 && <details open={!noted}><summary>各轮批改依据</summary>
+    {(needsReview || q.familyReview?.adoptedStage) && readings.length > 0 && <details open={!noted}><summary>各轮批改依据</summary>
     <ul className={styles.rounds}>{readings.map(r => <li key={r.stage}>
       <strong>{readingStageLabels[r.stage]} · {verdictText[r.verdict]}</strong>
       <div>读到的作答 · {r.studentAnswer || "未辨清"}</div>
       {r.expectedAnswer && <div>参考答案 · {r.expectedAnswer}</div>}
       {r.explanation && <details><summary>本轮依据</summary><p>{r.explanation}</p></details>}
+      {canManage && version && !isSignatureRecord(q) && <GradingRoundAdoption runId={batch.id} questionId={q.id} version={version} reading={r} adoptedStage={q.familyReview?.adoptedStage}/>}
     </li>)}</ul></details>}
     {!noted && !readings.length && <p>这题保存的作答 · {q.studentAnswer || "未辨清"}</p>}
     {!noted && q.explanation && <p className="hw-secondary">{q.explanation}</p>}

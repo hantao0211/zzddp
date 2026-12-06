@@ -85,3 +85,9 @@
 .facts > div { display: grid; grid-template-columns: 4.5em minmax(0, 1fr); gap: 8px; align-items: baseline; }
 .facts dt { color: var(--muted); font-size: .875rem; }
 .facts dd { margin: 0; white-space: pre-wrap; }
+
+.adoptionDialog { box-sizing: border-box; width: min(38rem, calc(100vw - 24px)); max-height: calc(100dvh - 32px); padding: 0; overflow: auto; }
+.adoptionHeading { position: sticky; top: 0; z-index: 1; display: flex; gap: 12px; align-items: center; justify-content: space-between; padding: 16px; background: var(--journal-paper, var(--white)); border-bottom: 1px solid var(--border); }
+.adoptionHeading h3 { margin: 0; font-size: 1.0625rem; }
+.adoptionBody { padding: 16px; overflow-wrap: anywhere; }
+.adoptionBody .actions { position: sticky; bottom: 0; padding-block: 10px; background: var(--journal-paper, var(--white)); }

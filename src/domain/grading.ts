@@ -4,6 +4,7 @@ import { z } from "zod";
 import { EvidenceSchema } from "./ai-contracts";
 export const GRADING_VERSION = "grading-v2";
 export const CauseSchema = z.enum(["计算错误", "概念理解", "审题偏差", "方法步骤", "书写或单位", "原因待确认"]);
+export const ReadingStageSchema=z.enum(["inspection","verification","focusOne","focusTwo","crossModel"]);
 const JudgmentSchema = z.enum(["correct", "wrong", "blank", "uncertain", "feedback"]);
 const AnswerSchema = z.object({
   kind: z.enum(["objective", "subjective"]), studentAnswer: z.string().max(3000), expectedAnswer: z.string().max(3000),
@@ -13,13 +14,14 @@ const AnswerSchema = z.object({
 export const GradingQuestionSchema = AnswerSchema.extend({ sourcePartLabels: z.array(z.string().max(200)).max(160).default([]), label: z.string().min(1).max(180), question: z.string().min(1).max(5000), evidence: z.array(EvidenceSchema).min(1).max(4) });
 export const GradingInspectionSchema = z.object({ scopeComplete: z.boolean(), note: z.string().max(1200), questions: z.array(GradingQuestionSchema).max(80) });
 export const GradingVerificationSchema = z.object({ scopeComplete: z.boolean(), omittedLabels: z.array(z.string().max(180)).max(80), checks: z.array(AnswerSchema.extend({ questionId: z.string().min(1).max(100) })).max(80) });
-export const GradedQuestionSchema = GradingQuestionSchema.extend({ dictationCorrection: z.string().max(3000).optional(), verdict: z.enum([...JudgmentSchema.options, "passedWithNote"]), familyReview: z.object({ correction: z.string(), evidence: z.string() }).optional(), id: z.string(), verification: z.enum(["agreed", "uncertain", "subjective"]) });
+export const GradedQuestionSchema = GradingQuestionSchema.extend({ dictationCorrection: z.string().max(3000).optional(), verdict: z.enum([...JudgmentSchema.options, "passedWithNote"]), familyReview: z.object({ correction: z.string(), evidence: z.string(), adoptedStage:ReadingStageSchema.optional() }).optional(), id: z.string(), verification: z.enum(["agreed", "uncertain", "subjective"]) });
 export type GradedQuestion = z.infer<typeof GradedQuestionSchema>;
 export const GradingResultSchema = z.object({ pageLocated: z.literal(true).optional(), version: z.enum(["grading-v1", "grading-v2"]), scopeComplete: z.boolean(), note: z.string(), questions: z.array(GradedQuestionSchema).max(80) });
 export type GradingResult = z.infer<typeof GradingResultSchema>;
 export type GradingCounts = { passedWithNote?: number; correct: number; wrong: number; blank: number; uncertain: number; feedback: number };
 export type GradingSummary = GradingCounts & { enabled: boolean; pending: number; failed: number; pages: number; finished: number; incomplete: number; tasks: Record<string, GradingCounts & { running?: number; pending: number; failed: number; incomplete: number }> };
 export type GradingReading = Pick<GradedQuestion, "studentAnswer" | "expectedAnswer" | "confidence" | "verdict" | "explanation"> & { stage: "inspection" | "crossModel" | "verification" | "focusOne" | "focusTwo" };
+export function canAdoptGradingReading(reading:GradingReading){return ["correct","wrong","blank","feedback"].includes(reading.verdict);}
 export const readingStageLabels = {inspection:"初次批改",verification:"独立核对",focusOne:"复查一",focusTwo:"复查二",crossModel:"OpenAI 独立复核"} as const;
 export type GradingBatchView = { taskIds?: string[]; rulesChanged?: boolean; reviewVersions?: Record<string,string>; previews?: Record<string, import("./grade-review").GradePreview>; readings?: Record<string, GradingReading[]>; failure?: GradingFailure | null; attempts?: number; retryAllowed?: boolean; id: string; title: string; subject: string; status: string; note: string; primaryPageId: string; result: GradingResult | null };
 export type MistakeProvenance =
