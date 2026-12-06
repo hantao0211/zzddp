@@ -1,6 +1,6 @@
 "use client";
 import {useEffect,useRef,useState} from "react";
-import {Sparkles,X,Clock3,WalletCards,CalendarCheck} from "lucide-react";
+import {Sparkles,X,Clock3,WalletCards,CalendarCheck,ChevronDown} from "lucide-react";
 import type {CardWalletState,ReadingRepairCard} from "@/domain/card-wallet";
 import {previousDay} from "@/domain/reading";
 import type {BoostState,BoostCard} from "@/domain/boost-cards";
@@ -29,15 +29,16 @@ export function CardWalletPanel({state,wallet,today,refresh}:{state?:BoostState;
  const types=wallet?.types??[],active=state?.active&&remaining>0;
  if(!wallet)return null;
  const hours=Math.floor(remaining/3600000),minutes=Math.floor(remaining/60000)%60,seconds=Math.floor(remaining/1000)%60;
- return <section className="card card-wallet-panel"><h2><WalletCards aria-hidden="true"/>我的卡包 <small>可用{types.reduce((n,t)=>n+t.available,0)}张</small></h2>
+ return <details className="card card-wallet-panel"><summary className="wallet-summary"><h2><WalletCards aria-hidden="true"/>我的卡包</h2><span className="wallet-summary-status">{active&&<span className="wallet-active-note">加速中 · {hours}时{minutes}分</span>}<small>可用{types.reduce((n,t)=>n+t.available,0)}张</small><ChevronDown className="wallet-toggle-icon" size={18} aria-hidden="true"/></span></summary>
  {active&&<div className="boost-active" role="status"><strong>{state.active!.hours}小时加速卡 · 学习奖励翻倍中</strong><span><Clock3 size={16} aria-hidden="true"/>剩余{hours}小时{minutes}分{seconds}秒</span><small>北京时间{deadline(state.active!.expiresAt!)}结束 · 不能暂停</small></div>}
  <div className="wallet-card-grid">{types.map(type=>{
   const boost=type.kind==="boost",Icon=boost?Sparkles:CalendarCheck;
   const currentRepair=wallet.repairCards.find(c=>!c.usedOn&&c.month===today.slice(0,7));
   return <article className="wallet-card-face" data-kind={type.kind} data-empty={type.available===0?"":undefined} key={type.key}>
-   <div className="wallet-card-heading"><span className="wallet-card-icon"><Icon size={24} aria-hidden="true"/></span><h3>{type.title}</h3><strong aria-label={`可用${type.available}张`}>{type.available}张</strong></div>
-   <p className="wallet-card-effect">{boost?"学习奖励 ×2":"补上1天连读"}</p><p className="wallet-card-description">{type.description}</p><p className="wallet-card-source">{type.source}</p>
-   {!boost&&type.expiresAt&&<p className="wallet-card-expiry">本月卡 · {deadline(new Date(Date.parse(type.expiresAt)-1).toISOString())}到期</p>}
+   <div className="wallet-card-heading"><span className="wallet-card-icon"><Icon size={20} aria-hidden="true"/></span><h3>{type.title}</h3><strong aria-label={`可用${type.available}张`}>{type.available}张</strong></div>
+   <p className="wallet-card-effect">{boost?"学习奖励 ×2":"补上1天连读"}</p><p className="wallet-card-source">{type.source}</p>
+   {!boost&&type.expiresAt&&<p className="wallet-card-expiry">{new Date(Date.parse(type.expiresAt)-1).toLocaleDateString("zh-CN",{timeZone:"Asia/Shanghai",month:"numeric",day:"numeric"})}到期</p>}
+   <details className="wallet-card-rules"><summary>使用规则</summary><p className="wallet-card-description">{type.description}</p></details>
    <button className="button wallet-card-action" disabled={type.available===0||boost&&!!active} onClick={()=>{
     if(boost&&type.cardId&&type.hours)setSelected({id:type.cardId,hours:type.hours,earnedOn:"",activatedAt:null,expiresAt:null});
     if(!boost&&currentRepair)setRepair(currentRepair);
@@ -47,7 +48,7 @@ export function CardWalletPanel({state,wallet,today,refresh}:{state?:BoostState;
  {(state?.cards.some(c=>c.activatedAt)||wallet.repairCards.some(c=>c.usedOn))&&<details className="wallet-history"><summary>卡片使用记录</summary>{state?.cards.filter(c=>c.activatedAt).slice(0,10).map(c=><p className="reading-muted" key={c.id}>{c.hours}小时加速卡 · {c.id===state.active?.id&&active?"生效中":"已结束"}{c.expiresAt&&` · ${deadline(c.expiresAt)}结束`}</p>)}{wallet.repairCards.filter(c=>c.usedOn).slice(0,10).map(c=><p className="reading-muted" key={c.id}>{c.month}阅读补卡 · 已消耗1张 · 补上{c.usedOn}的连读</p>)}</details>}
  {selected&&<ActivateCard card={selected} close={()=>setSelected(null)} refresh={refresh}/>}
  {repair&&<UseReadingRepair card={repair} today={today} close={()=>setRepair(null)} refresh={refresh}/>}
- </section>;
+ </details>;
 }
 
 export function BoostRuleSettings({state,refresh}:{state?:BoostState;refresh:()=>Promise<void>}){
