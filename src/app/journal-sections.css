@@ -659,3 +659,28 @@
 .reading-actual-time { margin-block:1rem; }
 .reading-actual-time input[type=time] { box-sizing:border-box; min-width:0; max-width:100%; width:100%; }
 @media (prefers-color-scheme:dark) { .boost-active { background:#2c4236; color:#e5eee3; } }
+
+.card-wallet-panel h2 { display:flex; align-items:center; flex-wrap:wrap; gap:.5rem; }
+.card-wallet-panel h2 small { margin-inline-start:auto; font-size:.85rem; font-weight:400; }
+.wallet-card-grid { display:grid; grid-template-columns:repeat(auto-fit,minmax(min(100%,18rem),1fr)); gap:1rem; margin-block:1rem; }
+.wallet-card-face { display:flex; flex-direction:column; position:relative; padding:1.1rem; border:1px solid #bccbb8; border-radius:1.1rem; background:linear-gradient(135deg,#f2f6e9,#e3eddf); color:#304837; box-shadow:0 3px 0 #b4c5ad; min-width:0; }
+.wallet-card-face[data-kind=reading_repair] { background:linear-gradient(135deg,#fff6e7,#f3e6cb); border-color:#d9c59d; color:#66502d; box-shadow:0 3px 0 #d5bf95; }
+.wallet-card-heading { display:flex; align-items:center; gap:.6rem; }
+.wallet-card-heading h3 { flex:1; margin:0; font-size:1.08rem; }
+.wallet-card-heading strong { border:1px solid currentColor; border-radius:2rem; padding:.15rem .55rem; font-size:.85rem; white-space:nowrap; }
+.wallet-card-icon { display:inline-flex; }
+.wallet-card-effect { font-size:1.2rem; font-weight:600; margin-block:.85rem .3rem; }
+.wallet-card-description { margin-block:.3rem; font-size:.9rem; }
+.wallet-card-source,.wallet-card-expiry { font-size:.8rem; margin-block:.3rem; opacity:.85; }
+.wallet-card-action { align-self:flex-start; margin-top:auto; padding-top:.5rem; }
+.wallet-card-face button { margin-top:.75rem; }
+.wallet-card-face[data-empty] .wallet-card-heading strong { opacity:.65; }
+.reading-repair-dialog input[type=date] { box-sizing:border-box; width:100%; min-width:0; max-width:100%; }
+.wallet-history { margin-top:1rem; }
+@media (prefers-color-scheme:dark) {
+ .wallet-card-face { background:linear-gradient(135deg,#304638,#263d30); border-color:#54735b; color:#e5eee0; box-shadow:0 3px 0 #1d3024; }
+ .wallet-card-face[data-kind=reading_repair] { background:linear-gradient(135deg,#54462d,#403722); border-color:#806e4c; color:#f1e5c8; box-shadow:0 3px 0 #302817; }
+}
+
+.wallet-card-face .wallet-card-action:not(:disabled) { background:#ac4d70; border-color:#ac4d70; color:#fff; }
+.wallet-card-face .wallet-card-action:disabled { background:transparent; color:inherit; border:1px solid currentColor; opacity:.5; }

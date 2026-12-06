@@ -20,7 +20,7 @@ export class BoostCards {
   if(!s.db.prepare("SELECT 1 FROM settings WHERE key='boost_started'").get()&&rules.enabled){
    s.db.prepare("INSERT INTO settings VALUES('boost_started',?)").run(s.today());
    // Establish already completed blocks without minting a historical backlog.
-   const days=(s.db.prepare("SELECT date FROM eligible_days WHERE EXISTS(SELECT 1 FROM active_reading_logs l WHERE l.date=eligible_days.date AND l.backfilled=0) ORDER BY date").all() as {date:string}[]).map(r=>r.date);
+   const days=s.streakDates(true,true);
    for(const block of this.blocks(days,rules.readingDays))for(const day of block)s.db.prepare("INSERT OR IGNORE INTO boost_reading_days VALUES(?,NULL)").run(day);
   }
   s.db.prepare("INSERT INTO settings VALUES('boost_rules',?) ON CONFLICT(key) DO UPDATE SET value=excluded.value").run(JSON.stringify(rules));s.audit(viewer.id,"boost-rules","growth");return rules;
@@ -28,7 +28,7 @@ export class BoostCards {
  private blocks(days:string[],size:number){const blocks:string[][]=[];let pending:string[]=[];for(const day of days){if(pending.length&&pending.at(-1)!==previousDay(day))pending=[];pending.push(day);if(pending.length===size){blocks.push(pending);pending=[];}}return blocks;}
  /** Called inside the reading transaction. Consumed dates survive deletion/re-entry. */
  readingChanged(){const rules=this.rules(),s=this.store;if(!rules?.enabled)return;const start=s.db.prepare("SELECT value FROM settings WHERE key='boost_started'").get() as {value:string}|undefined;if(!start)return;
-  const days=(s.db.prepare("SELECT date FROM eligible_days WHERE date NOT IN (SELECT date FROM boost_reading_days) AND EXISTS(SELECT 1 FROM active_reading_logs l WHERE l.date=eligible_days.date AND l.backfilled=0) ORDER BY date").all() as {date:string}[]).map(r=>r.date);
+  const spent=new Set((s.db.prepare("SELECT date FROM boost_reading_days").all() as {date:string}[]).map(r=>r.date));const days=s.streakDates(true,true).filter(d=>!spent.has(d));
   for(const block of this.blocks(days,rules.readingDays)){
    const earned=block.at(-1)!;if(earned<start.value)continue;
    const id=randomUUID();s.db.prepare("INSERT INTO boost_cards(id,earned_on,hours,created_at) VALUES(?,?,?,?)").run(id,earned,rules.hours,s.time());

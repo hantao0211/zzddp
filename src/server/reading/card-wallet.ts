@@ -1,0 +1,35 @@
+import {randomUUID} from "node:crypto";
+import {z} from "zod";
+import {DaySchema} from "../../domain/calendar";
+import {ReadingRepairRulesSchema,type ReadingRepairRules,type ReadingRepairCard,type CardWalletState,type WalletCardType} from "../../domain/card-wallet";
+import {isParent,type Viewer} from "../../domain/accounts";
+import {HomeworkError} from "../homework/store";
+import type {ReadingStore} from "./store";
+
+/** Entitlements use Shanghai calendar months, with an exclusive next-month boundary. */
+export function repairMonthExpiry(month:string){const [year,m]=month.split("-").map(Number);return new Date(Date.UTC(year,m,1)-8*3600000).toISOString();}
+export class CardWallet {
+ constructor(private store:ReadingStore){store.db.exec(`
+ CREATE TABLE IF NOT EXISTS reading_repair_cards(id TEXT PRIMARY KEY,month TEXT NOT NULL,slot INTEGER NOT NULL,expires_at TEXT NOT NULL,created_at TEXT NOT NULL,count_rewards INTEGER NOT NULL,used_on TEXT,used_at TEXT,actor_id TEXT,UNIQUE(month,slot));
+ CREATE TABLE IF NOT EXISTS reading_repair_days(date TEXT PRIMARY KEY,card_id TEXT UNIQUE NOT NULL,count_rewards INTEGER NOT NULL,created_at TEXT NOT NULL);
+ `);}
+ rules():ReadingRepairRules|null{const row=this.store.db.prepare("SELECT value FROM settings WHERE key='reading_repair_rules'").get();return row?ReadingRepairRulesSchema.parse(JSON.parse(String(row.value))):null;}
+ setRules(value:unknown,viewer:Viewer){if(!isParent(viewer))throw new HomeworkError(403,"阅读补卡规则需要家长设置。");const rules=ReadingRepairRulesSchema.parse(value),s=this.store;return s.transaction(()=>{s.db.prepare("INSERT INTO settings VALUES('reading_repair_rules',?) ON CONFLICT(key) DO UPDATE SET value=excluded.value").run(JSON.stringify(rules));s.audit(viewer.id,"reading-repair-rules","card-wallet");return rules;});}
+ private issueCurrent(){const s=this.store,rules=this.rules();if(!rules?.enabled)return;const month=s.today().slice(0,7);for(let slot=1;slot<=rules.monthlyCount;slot++)s.db.prepare("INSERT OR IGNORE INTO reading_repair_cards(id,month,slot,expires_at,created_at,count_rewards) VALUES(?,?,?,?,?,?)").run(randomUUID(),month,slot,repairMonthExpiry(month),s.time(),Number(rules.countRewards));}
+ private card(row:Record<string,unknown>):ReadingRepairCard{return{id:String(row.id),month:String(row.month),expiresAt:String(row.expires_at),usedOn:row.used_on===null?null:String(row.used_on),usedAt:row.used_at===null?null:String(row.used_at),countRewards:!!row.count_rewards};}
+ state():CardWalletState{const s=this.store;return s.transaction(()=>{this.issueCurrent();const rules=this.rules(),boost=s.boosts.state(),month=s.today().slice(0,7),repairCards=s.db.prepare("SELECT * FROM reading_repair_cards WHERE month=? OR used_on IS NOT NULL ORDER BY month DESC,slot LIMIT 100").all(month).map(r=>this.card(r));
+  const hours=new Set<number>(s.db.prepare("SELECT DISTINCT hours FROM boost_cards").all().map(r=>Number(r.hours)));if(boost.rules)hours.add(boost.rules.hours);
+  const types:WalletCardType[]=[...hours].sort((a,b)=>a-b).map(h=>({key:"boost:"+h,kind:"boost",title:h+"小时加速卡",hours:h,cardId:s.db.prepare("SELECT id FROM boost_cards WHERE hours=? AND activated_at IS NULL ORDER BY rowid LIMIT 1").get(h)?.id as string|undefined,description:"连续计时，不能暂停或叠加。",source:boost.rules?.enabled&&boost.rules.hours===h?`每连续阅读${boost.rules.readingDays}天获得一张` : "已获得的卡按原时长使用",available:Number(s.db.prepare("SELECT count(*) AS n FROM boost_cards WHERE hours=? AND activated_at IS NULL").get(h)!.n),enabled:!!boost.rules?.enabled&&boost.rules.hours===h}));
+  types.push({key:"reading-repair",kind:"reading_repair",title:"阅读补卡",description:(repairCards.find(c=>c.month===month&&!c.usedOn)?.countRewards??rules?.countRewards)?"计入连续奖励和赠卡，不补发当天普通阅读小脚步。":"修复连续天数，不补发当天普通阅读小脚步。",source:rules?.enabled?`每月免费${rules.monthlyCount}张，当月使用，月底作废`:"每月赠送规则尚未启用",available:repairCards.filter(c=>c.month===month&&!c.usedOn&&Date.parse(c.expiresAt)>s.now()).length,expiresAt:repairMonthExpiry(month),enabled:!!rules?.enabled});
+  return{serverNow:s.time(),types,repairRules:rules,repairCards,repairDays:(s.db.prepare("SELECT date FROM reading_repair_days ORDER BY date DESC").all() as {date:string}[]).map(r=>r.date)};
+ });}
+ useRepair(id:string,value:unknown,viewer:Viewer){const {date}=z.object({date:DaySchema}).strict().parse(value),s=this.store;return s.transaction(()=>{this.issueCurrent();const row=s.db.prepare("SELECT * FROM reading_repair_cards WHERE id=?").get(id);if(!row)throw new HomeworkError(404,"这张阅读补卡不存在，请刷新卡包。");const card=this.card(row);
+  if(card.usedOn){if(card.usedOn===date)return{card,pointsAdded:0,reused:true};throw new HomeworkError(409,"这张阅读补卡已经使用过了。");}
+  if(card.month!==s.today().slice(0,7)||Date.parse(card.expiresAt)<=s.now())throw new HomeworkError(409,"这张阅读补卡已过期，只能在获赠当月使用。");
+  if(date>s.today())throw new HomeworkError(400,"只能补今天或过去的日期，不能提前补未来的阅读。");
+  if(s.db.prepare("SELECT 1 FROM eligible_days WHERE date=? UNION SELECT 1 FROM reading_repair_days WHERE date=?").get(date,date))throw new HomeworkError(409,"这一天已计入连续阅读，请选择缺少的日期。");
+  s.db.prepare("INSERT INTO reading_repair_days VALUES(?,?,?,?)").run(date,id,Number(card.countRewards),s.time());s.db.prepare("UPDATE reading_repair_cards SET used_on=?,used_at=?,actor_id=? WHERE id=? AND used_on IS NULL").run(date,s.time(),viewer.id,id);
+  const pointsAdded=card.countRewards?s.creditReadingStreaks(date,viewer.id,{completedAt:s.now(),backfilled:true}):0;
+  s.boosts.readingChanged();s.audit(viewer.id,"reading-repair-used",JSON.stringify({cardId:id,date}));return{card:this.card(s.db.prepare("SELECT * FROM reading_repair_cards WHERE id=?").get(id)!),pointsAdded};
+ });}
+}

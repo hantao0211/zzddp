@@ -1,0 +1,7 @@
+import {z} from "zod";
+
+export const ReadingRepairRulesSchema=z.object({enabled:z.boolean(),monthlyCount:z.number().int().min(1).max(12),countRewards:z.boolean()}).strict();
+export type ReadingRepairRules=z.infer<typeof ReadingRepairRulesSchema>;
+export type ReadingRepairCard={id:string;month:string;expiresAt:string;usedOn:string|null;usedAt:string|null;countRewards:boolean};
+export type WalletCardType={key:string;kind:"boost"|"reading_repair";title:string;description:string;source:string;available:number;hours?:number;cardId?:string;expiresAt?:string;enabled:boolean};
+export type CardWalletState={serverNow:string;types:WalletCardType[];repairRules:ReadingRepairRules|null;repairCards:ReadingRepairCard[];repairDays:string[]};
