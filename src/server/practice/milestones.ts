@@ -1,3 +1,4 @@
+import {shanghaiDay} from "../../domain/homework";
 import {z} from "zod";
 import {contextSchema,emptyContext,goalSchema,goalResult,isMilestone,milestoneKinds,type ExamNode,type MilestoneGoal,type MilestoneData} from "../../domain/exam-milestones";
 import type {ExamMeta} from "../../domain/assessment";
@@ -53,7 +54,7 @@ export class ExamMilestones {
       const exam=data.exams.find(e=>e.id===action.examId),result=exam&&goalResult(goal,exam);
       if(!result?.reached)throw new HomeworkError(409,"当前成绩还不能确认达成这个目标。");
       reading.db.prepare("UPDATE exam_goals SET status='earned',earnedExam=?,actual=? WHERE id=?").run(action.examId,result.value,id);
-      reading.award("exam-goal:"+id,reading.today(),goal.points,goal.subject+" · "+goal.kind+"目标达成","exam_goal",actor);
+      reading.award("exam-goal:"+id,reading.today(),goal.points,goal.subject+" · "+goal.kind+"目标达成","exam_goal",actor,{completedAt:Date.parse(exam!.uploadedAt),backfilled:exam!.date!==shanghaiDay(Date.parse(exam!.uploadedAt))});
     });
   }
 }

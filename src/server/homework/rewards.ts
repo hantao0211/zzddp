@@ -1,3 +1,6 @@
+import {homeworkTaskDetail} from "../../domain/homework-task-detail";
+import {taskSubmission} from "../../domain/task-submission";
+import {shanghaiDay} from "../../domain/homework";
 import { record } from "../diagnostics/events";
 import { isHomeworkDayComplete } from "../../domain/homework-reward";
 import type { HomeworkSnapshot } from "../../domain/homework";
@@ -22,7 +25,16 @@ export class HomeworkRewards {
       if (earned.has(day.date) || this.checked.get(day.date) === revision) continue;
       const snapshot = this.homework.snapshot(day.date);
       if (snapshot.pending) continue;
-      if (isHomeworkDayComplete(snapshot)) this.reading.creditHomework(day.date, day.revision);
+      if (isHomeworkDayComplete(snapshot)) {
+        const times=(snapshot.report?.tasks??[]).map(task=>{
+          if(taskSubmission(task)==="self")return Date.parse(task.selfCompletion?.confirmedAt??"");
+          const pages=new Set(homeworkTaskDetail(snapshot,task).homework.photos.map(p=>p.pageId));
+          const uploads=snapshot.uploads.filter(u=>u.kind==="homework"&&u.files.some(f=>f.pages.some(p=>pages.has(p.id))));
+          return uploads.length?Math.max(...uploads.map(u=>Date.parse(u.createdAt))):NaN;
+        });
+        const completedAt=times.length&&times.every(Number.isFinite)?Math.max(...times):NaN;
+        this.reading.creditHomework(day.date,day.revision,{completedAt,backfilled:!Number.isFinite(completedAt)||shanghaiDay(completedAt)!==day.date});
+      }
       this.checked.set(day.date, revision);
     }
   }
