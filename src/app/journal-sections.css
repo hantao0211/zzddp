@@ -720,3 +720,14 @@
   font-size:.78rem; line-height:1.2;
 }
 .card-wallet-panel .wallet-card-rules { margin-bottom:.5rem; }
+
+.wallet-trial-controls { display:flex; align-items:center; flex-wrap:wrap; gap:.25rem .65rem; margin-block:.65rem; }
+.wallet-trial-controls > button, .boost-trial > button { min-height:44px; }
+.wallet-trial-controls small { color:var(--muted); font-size:.75rem; }
+.wallet-trial-note { color:var(--accent-dark); }
+.boost-trial { border:1px dashed var(--accent); background:color-mix(in srgb,var(--accent) 10%,var(--journal-paper,var(--white))); }
+.boost-trial small { line-height:1.6; }
+.boost-trial > button { align-self:flex-start; }
+.card-wallet-panel .wallet-card-face[data-trial] { border:2px dashed var(--accent); }
+.wallet-trial-notice { font-size:.8rem; }
+@media(prefers-color-scheme:dark) { .boost-trial { background:#382d39; color:#f4e6f0; } .wallet-trial-note { color:var(--accent); } }

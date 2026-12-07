@@ -4,6 +4,7 @@ import {Sparkles,X,Clock3,WalletCards,CalendarCheck,ChevronDown} from "lucide-re
 import type {CardWalletState,ReadingRepairCard} from "@/domain/card-wallet";
 import {previousDay} from "@/domain/reading";
 import type {BoostState,BoostCard} from "@/domain/boost-cards";
+import {useBoostTrial} from "./use-boost-trial";
 import {accountRequest} from "./account-login";
 const call=(path:string,value:unknown,method="POST")=>accountRequest("reading/"+path,value,method);
 const deadline=(value:string)=>new Date(value).toLocaleString("zh-CN",{timeZone:"Asia/Shanghai",month:"numeric",day:"numeric",hour:"2-digit",minute:"2-digit",hour12:false});
@@ -27,22 +28,29 @@ export function CardWalletPanel({state,wallet,today,refresh}:{state?:BoostState;
  useEffect(()=>{if(!state?.active?.expiresAt){setRemaining(0);return;}const start=performance.now(),server=Date.parse(state.serverNow),end=Date.parse(state.active.expiresAt);let requested=false;const update=()=>{const left=Math.max(0,end-server-(performance.now()-start));setRemaining(left);if(!left&&!requested){requested=true;void refresh().catch(()=>{});}};update();const interval=setInterval(update,1000);return()=>clearInterval(interval);},[state?.active?.id,state?.active?.expiresAt,state?.serverNow]);
  useEffect(()=>{if(!wallet)return;const next=wallet.types.filter(t=>t.expiresAt).map(t=>Date.parse(t.expiresAt!)-Date.parse(wallet.serverNow)).filter(n=>n>0).sort((a,b)=>a-b)[0];if(!next)return;const timer=setTimeout(()=>void refresh().catch(()=>{}),Math.min(next+50,2147483647));return()=>clearTimeout(timer);},[wallet?.serverNow]);
  const types=wallet?.types??[],active=state?.active&&remaining>0;
+ const trial=useBoostTrial(!!state?.active);
+ const trialSeconds=Math.ceil(trial.remaining/1000),trialClock=`${Math.floor(trialSeconds/60)}:${String(trialSeconds%60).padStart(2,"0")}`;
+ const trialHours=state?.rules?.hours??types.find(t=>t.kind==="boost")?.hours;
  if(!wallet)return null;
  const hours=Math.floor(remaining/3600000),minutes=Math.floor(remaining/60000)%60,seconds=Math.floor(remaining/1000)%60;
- return <details className="card card-wallet-panel"><summary className="wallet-summary"><h2><WalletCards aria-hidden="true"/>我的卡包</h2><span className="wallet-summary-status">{active&&<span className="wallet-active-note">加速中 · {hours}时{minutes}分</span>}<small>可用{types.reduce((n,t)=>n+t.available,0)}张</small><ChevronDown className="wallet-toggle-icon" size={18} aria-hidden="true"/></span></summary>
+ return <details className="card card-wallet-panel"><summary className="wallet-summary"><h2><WalletCards aria-hidden="true"/>我的卡包</h2><span className="wallet-summary-status">{active&&<span className="wallet-active-note">加速中 · {hours}时{minutes}分</span>}{trial.active&&<span className="wallet-active-note wallet-trial-note">试用中 · 不翻倍</span>}<small>可用{types.reduce((n,t)=>n+t.available,0)}张</small><ChevronDown className="wallet-toggle-icon" size={18} aria-hidden="true"/></span></summary>
  {active&&<div className="boost-active" role="status"><strong>{state.active!.hours}小时加速卡 · 小脚步翻倍中</strong><span><Clock3 size={16} aria-hidden="true"/>剩余{hours}小时{minutes}分{seconds}秒</span><small>北京时间{deadline(state.active!.expiresAt!)}结束 · 不能暂停</small></div>}
+ <div className="wallet-trial-controls"><button type="button" className="text-button" disabled={!!state?.active||trial.active} onClick={()=>trial.start()}>试用加速效果</button><small>{state?.active?"真实加速生效中，当前显示实际状态。":"体验2分钟，不消耗卡片。"}</small></div>
+ {trial.active&&<div className="boost-active boost-trial" role="region" aria-label="加速卡试用状态"><strong>试用中 · 小脚步不会翻倍</strong><span aria-live="off"><Clock3 size={16} aria-hidden="true"/>试用剩余 {trialClock}</span><small>仅预览界面，不消耗卡片，不发放额外小脚步。离开成长页或刷新即结束。</small><button type="button" className="text-button" onClick={()=>trial.stop()}>结束试用</button></div>}
+ {trial.notice&&<p className="reading-muted wallet-trial-notice" role="status">{trial.notice}</p>}
  <div className="wallet-card-grid">{types.map(type=>{
   const boost=type.kind==="boost",Icon=boost?Sparkles:CalendarCheck;
   const currentRepair=wallet.repairCards.find(c=>!c.usedOn&&c.month===today.slice(0,7));
-  return <article className="wallet-card-face" data-kind={type.kind} data-empty={type.available===0?"":undefined} key={type.key}>
+  return <article className="wallet-card-face" data-kind={type.kind} data-trial={boost&&trial.active&&type.hours===trialHours?"":undefined} data-empty={type.available===0?"":undefined} key={type.key}>
    <div className="wallet-card-heading"><span className="wallet-card-icon"><Icon size={20} aria-hidden="true"/></span><h3>{type.title}</h3><strong aria-label={`可用${type.available}张`}>{type.available}张</strong></div>
-   <p className="wallet-card-effect">{boost?"小脚步 ×2":"补上1天连读"}</p><p className="wallet-card-source">{type.source}</p>
+   <p className="wallet-card-effect">{boost?(trial.active&&type.hours===trialHours?"试用中 · 不翻倍":"小脚步 ×2"):"补上1天连读"}</p><p className="wallet-card-source">{type.source}</p>
    {!boost&&type.expiresAt&&<p className="wallet-card-expiry">{new Date(Date.parse(type.expiresAt)-1).toLocaleDateString("zh-CN",{timeZone:"Asia/Shanghai",month:"numeric",day:"numeric"})}到期</p>}
    <details className="wallet-card-rules"><summary>使用规则</summary><p className="wallet-card-description">{boost&&"仅将小脚步翻倍，卡片及其他奖励不翻倍。"}{type.description}</p></details>
-   <button className="button wallet-card-action" disabled={type.available===0||boost&&!!active} onClick={()=>{
+   <button className="button wallet-card-action" disabled={type.available===0||boost&&(!!active||trial.active)} onClick={()=>{
+    if(boost&&trial.active)return;
     if(boost&&type.cardId&&type.hours)setSelected({id:type.cardId,hours:type.hours,earnedOn:"",activatedAt:null,expiresAt:null});
     if(!boost&&currentRepair)setRepair(currentRepair);
-   }}>{boost&&active&&state.active?.hours===type.hours&&!type.available?"正在生效":!type.available?"暂无库存":boost&&active?"当前加速结束后可用":"使用这张卡"}</button>
+   }}>{boost&&active&&state.active?.hours===type.hours&&!type.available?"正在生效":!type.available?"暂无库存":boost&&trial.active?"结束试用后可用":boost&&active?"当前加速结束后可用":"使用这张卡"}</button>
   </article>;
  })}</div>
  {(state?.cards.some(c=>c.activatedAt)||wallet.repairCards.some(c=>c.usedOn))&&<details className="wallet-history"><summary>卡片使用记录</summary>{state?.cards.filter(c=>c.activatedAt).slice(0,10).map(c=><p className="reading-muted" key={c.id}>{c.hours}小时加速卡 · {c.id===state.active?.id&&active?"生效中":"已结束"}{c.expiresAt&&` · ${deadline(c.expiresAt)}结束`}</p>)}{wallet.repairCards.filter(c=>c.usedOn).slice(0,10).map(c=><p className="reading-muted" key={c.id}>{c.month}阅读补卡 · 已消耗1张 · 补上{c.usedOn}的连读</p>)}</details>}
