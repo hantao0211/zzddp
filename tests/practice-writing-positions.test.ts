@@ -53,3 +53,23 @@ test("answer-area content, extra blanks, unknown labels and duplicated labels ar
   assert.equal(formatPracticeQuestionText(text),text);
  }
 });
+
+
+test("compact numbered answer rows are removed even without a space after their labels",()=>{
+ const stem="用 has 或 have 填空。\n（1） ____ she got a bike?\n（2） ____ they got a bike?\n（3） ____ your friend got a bike?";
+ for(const tail of ["（1）________ （2）________ （3）________","(1)____   (2)____   (3)____","（1）＿＿＿＿\t（2）＿＿＿＿\t（3）＿＿＿＿","（1）____\n（2）____\n（3）____"]){
+  const text=stem+"\n作答区：\n"+tail;
+  assert.equal(formatPracticeQuestionText(text),stem);
+  assert.equal(formatPracticeQuestionText(formatPracticeQuestionText(text)),stem);
+  assert.equal(blanks(text).length,3);
+  assert.ok(handwritingLayout(text,"英语").every(group=>group.space===0));
+ }
+});
+test("compact mixed answer rows preserve the unmatched question and any substantive requirements",()=>{
+ const stem="完成下面两题。\n（1） 6+____=9。\n（2） 说明理由。";
+ assert.equal(formatPracticeQuestionText(stem+"\n作答区：\n（1）____ （2）____"),stem+"\n作答区：\n（2）____");
+ const substantive=stem+"\n作答区：\n（1）____ （2）请写出理由：____";
+ assert.equal(formatPracticeQuestionText(substantive),substantive);
+ const unknown="（1） 6+____=9。\n作答区：\n（3）____ （4）____";
+ assert.equal(formatPracticeQuestionText(unknown),unknown);
+});

@@ -37,7 +37,8 @@ function removeRedundantAnswerArea(text: string): string {
     const targets = numbered.length ? numbered.map(match => match[2]) : [body];
     return !requiresWrittenWorking(body) && targets.every(target => blankCount(target) > 0) && blankCount(body) >= blankCount(tail) ? body : text;
   }
-  const rows = tail.split(subquestion), parsed = rows.map(row => /^[ \t\u3000]*[（(](\d{1,2})[）)]([\s\S]*)$/u.exec(row));
+  // Answer rows may be stored on one line with no space between the number and blank.
+  const rows = tail.split(/[\n\t \u3000]+(?=[（(]\d{1,2}[）)])/u), parsed = rows.map(row => /^[ \t\u3000]*[（(](\d{1,2})[）)]([\s\S]*)$/u.exec(row));
   if (parsed.some(row => !row || !onlyAnswerSlots(row[2]))) return text;
   const seen = new Set<string>();
   if (parsed.some(row => { const key = row![1]; if (seen.has(key)) return true; seen.add(key); return false; })) return text;
