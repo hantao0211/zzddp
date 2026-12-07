@@ -1,4 +1,5 @@
 "use client";
+import {EarningAmount} from "./earning-amount";
 import { examDateLabel } from "@/domain/exam-date";
 import { NumberInput } from "./number-input";
 import { useState, type FormEvent } from "react";
@@ -85,7 +86,7 @@ export function ExamMilestonePanel({data,act,busy,canManage,openExam,initialSubj
       {adding&&<GoalEditor subject={subject} busy={busy} act={act} close={s=>{if(s)setSubject(s);setAdding(false);}}/>}
       {!goals.length&&!adding&&<p>还没有{subject}考试目标。</p>}
       {goals.map(g=><article className="exam-sheet mile-entry" key={g.id}><small>{g.created} 约定 · {g.subject}</small><h3>{g.kind} · {metrics[g.metric]}{g.metric==="percent"?"达到 "+fmt(g.target)+"%":"进入前 "+g.target+" 名"}</h3>
-        {g.points>0&&<p>达成奖励 · {g.points} 个小脚步</p>}{g.celebration&&<p>家庭约定 · {g.celebration}</p>}
+        {g.points>0&&<p>达成奖励 · <EarningAmount value={g.points} eligible={g.status!=="earned"&&!exams.some(e=>goalResult(g,e)?.reached)}/></p>}{g.celebration&&<p>家庭约定 · {g.celebration}</p>}
         {g.status==="earned"?<p className="mile-earned"><Award size={16}/>目标达成！{g.actual!==null&&metricValue(g.metric,g.actual)}{g.points>0&&" · 小脚步已到账"}</p>:<>
           {!exams.some(e=>goalResult(g,e))&&<small>等待符合条件的考试成绩。</small>}
           {exams.map(e=>{const result=goalResult(g,e);return result&&<div className="exam-tools" key={e.id}><span>{e.date} · {metricValue(g.metric,result.value)} · {result.reached?"已达到":"继续加油"}</span>{canManage&&result.reached&&<button className="button primary compact" disabled={busy} onClick={()=>act(async()=>{await homeworkPost("/practice/milestone-goals/"+g.id,{action:"confirm",examId:e.id});})}>确认达成</button>}</div>;})}

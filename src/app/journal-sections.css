@@ -731,3 +731,22 @@
 .card-wallet-panel .wallet-card-face[data-trial] { border:2px dashed var(--accent); }
 .wallet-trial-notice { font-size:.8rem; }
 @media(prefers-color-scheme:dark) { .boost-trial { background:#382d39; color:#f4e6f0; } .wallet-trial-note { color:var(--accent); } }
+
+/* Prospective points only: saved receipts, balances and prices retain their actual values. */
+.earning-amount{display:inline-flex;align-items:center;flex-wrap:wrap;gap:4px 7px;max-width:100%;vertical-align:middle;line-height:1.45}
+.earning-amount .earning-total{color:var(--accent,#ad4e6b);font-weight:750;text-shadow:0 0 14px color-mix(in srgb,currentColor 25%,transparent)}
+.earning-boost-badge{display:inline-flex;align-items:center;gap:3px;flex-shrink:0;padding:2px 7px;border:1px solid currentColor;border-radius:999px;color:var(--accent,#ad4e6b);background:color-mix(in srgb,currentColor 8%,transparent);font-size:.72rem;font-weight:700;white-space:nowrap;animation:earning-glow 2.8s ease-in-out infinite}
+.earning-breakdown{flex-basis:100%;font-size:.72rem;font-weight:400;color:var(--muted,#83767c)}
+.earning-amount[data-mode="trial"] .earning-boost-badge{border-style:dashed}
+.boost-status-strip{display:flex;align-items:center;gap:9px;margin:0 0 18px;padding:10px 12px;border:1px solid var(--accent,#ad4e6b);border-radius:14px;background:color-mix(in srgb,var(--accent,#ad4e6b) 10%,transparent);color:var(--ink,#30292d)}
+.boost-status-strip>svg{color:var(--accent,#ad4e6b);flex-shrink:0}
+.boost-status-strip>div{flex:1;min-width:0}
+.boost-status-strip strong{display:block;font-size:.84rem}
+.boost-status-strip small{display:flex;align-items:center;flex-wrap:wrap;gap:4px;font-size:.72rem;color:var(--muted,#83767c);font-variant-numeric:tabular-nums;margin-top:3px}
+.boost-status-strip .text-button{min-height:44px;flex-shrink:0;font-size:.78rem;padding:4px}
+.boost-status-strip[data-mode="trial"]{border-style:dashed}
+.reading-earning-preview{display:flex;align-items:center;flex-wrap:wrap;gap:6px;font-size:.88rem}
+.reading-earning-preview>small{flex-basis:100%}
+.activity-list .activity-reward:has(.earning-amount){align-self:center}
+@keyframes earning-glow{50%{box-shadow:0 0 10px color-mix(in srgb,currentColor 22%,transparent)}}
+@media(prefers-reduced-motion:reduce){.earning-boost-badge{animation:none}}

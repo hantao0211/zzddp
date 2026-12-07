@@ -4,7 +4,7 @@ import {Sparkles,X,Clock3,WalletCards,CalendarCheck,ChevronDown} from "lucide-re
 import type {CardWalletState,ReadingRepairCard} from "@/domain/card-wallet";
 import {previousDay} from "@/domain/reading";
 import type {BoostState,BoostCard} from "@/domain/boost-cards";
-import {useBoostTrial} from "./use-boost-trial";
+import {useBoostView,useBoostClock} from "./boost-presentation";
 import {accountRequest} from "./account-login";
 const call=(path:string,value:unknown,method="POST")=>accountRequest("reading/"+path,value,method);
 const deadline=(value:string)=>new Date(value).toLocaleString("zh-CN",{timeZone:"Asia/Shanghai",month:"numeric",day:"numeric",hour:"2-digit",minute:"2-digit",hour12:false});
@@ -28,15 +28,16 @@ export function CardWalletPanel({state,wallet,today,refresh}:{state?:BoostState;
  useEffect(()=>{if(!state?.active?.expiresAt){setRemaining(0);return;}const start=performance.now(),server=Date.parse(state.serverNow),end=Date.parse(state.active.expiresAt);let requested=false;const update=()=>{const left=Math.max(0,end-server-(performance.now()-start));setRemaining(left);if(!left&&!requested){requested=true;void refresh().catch(()=>{});}};update();const interval=setInterval(update,1000);return()=>clearInterval(interval);},[state?.active?.id,state?.active?.expiresAt,state?.serverNow]);
  useEffect(()=>{if(!wallet)return;const next=wallet.types.filter(t=>t.expiresAt).map(t=>Date.parse(t.expiresAt!)-Date.parse(wallet.serverNow)).filter(n=>n>0).sort((a,b)=>a-b)[0];if(!next)return;const timer=setTimeout(()=>void refresh().catch(()=>{}),Math.min(next+50,2147483647));return()=>clearTimeout(timer);},[wallet?.serverNow]);
  const types=wallet?.types??[],active=state?.active&&remaining>0;
- const trial=useBoostTrial(!!state?.active);
+ const view=useBoostView(),sharedClock=useBoostClock();
+ const trial={active:view.mode==="trial",remaining:sharedClock.trialRemaining,notice:sharedClock.notice,start:view.start,stop:view.stop};
  const trialSeconds=Math.ceil(trial.remaining/1000),trialClock=`${Math.floor(trialSeconds/60)}:${String(trialSeconds%60).padStart(2,"0")}`;
  const trialHours=state?.rules?.hours??types.find(t=>t.kind==="boost")?.hours;
  if(!wallet)return null;
  const hours=Math.floor(remaining/3600000),minutes=Math.floor(remaining/60000)%60,seconds=Math.floor(remaining/1000)%60;
  return <details className="card card-wallet-panel"><summary className="wallet-summary"><h2><WalletCards aria-hidden="true"/>我的卡包</h2><span className="wallet-summary-status">{active&&<span className="wallet-active-note">加速中 · {hours}时{minutes}分</span>}{trial.active&&<span className="wallet-active-note wallet-trial-note">试用中 · 不翻倍</span>}<small>可用{types.reduce((n,t)=>n+t.available,0)}张</small><ChevronDown className="wallet-toggle-icon" size={18} aria-hidden="true"/></span></summary>
  {active&&<div className="boost-active" role="status"><strong>{state.active!.hours}小时加速卡 · 小脚步翻倍中</strong><span><Clock3 size={16} aria-hidden="true"/>剩余{hours}小时{minutes}分{seconds}秒</span><small>北京时间{deadline(state.active!.expiresAt!)}结束 · 不能暂停</small></div>}
- <div className="wallet-trial-controls"><button type="button" className="text-button" disabled={!!state?.active||trial.active} onClick={()=>trial.start()}>试用加速效果</button><small>{state?.active?"真实加速生效中，当前显示实际状态。":"体验2分钟，不消耗卡片。"}</small></div>
- {trial.active&&<div className="boost-active boost-trial" role="region" aria-label="加速卡试用状态"><strong>试用中 · 小脚步不会翻倍</strong><span aria-live="off"><Clock3 size={16} aria-hidden="true"/>试用剩余 {trialClock}</span><small>仅预览界面，不消耗卡片，不发放额外小脚步。离开成长页或刷新即结束。</small><button type="button" className="text-button" onClick={()=>trial.stop()}>结束试用</button></div>}
+ <div className="wallet-trial-controls"><button type="button" className="text-button" disabled={!view.ready||!!state?.active||trial.active} onClick={()=>trial.start()}>试用加速效果</button><small>{state?.active?"真实加速生效中，当前显示实际状态。":"体验2分钟，不消耗卡片。"}</small></div>
+ {trial.active&&<div className="boost-active boost-trial" role="region" aria-label="加速卡试用状态"><strong>试用中 · 小脚步不会翻倍</strong><span aria-live="off"><Clock3 size={16} aria-hidden="true"/>试用剩余 {trialClock}</span><small>仅预览界面，不消耗卡片，不发放额外小脚步。可切换页面查看效果；到期、刷新或退出账号即结束。</small><button type="button" className="text-button" onClick={()=>trial.stop()}>结束试用</button></div>}
  {trial.notice&&<p className="reading-muted wallet-trial-notice" role="status">{trial.notice}</p>}
  <div className="wallet-card-grid">{types.map(type=>{
   const boost=type.kind==="boost",Icon=boost?Sparkles:CalendarCheck;

@@ -1,10 +1,12 @@
 "use client";
 import { Archive, ArrowRight, BookOpen, CircleAlert, ClipboardList, Pencil } from "lucide-react";
 import type { HomeworkSnapshot } from "@/domain/homework";
+import {EarningAmount} from "./earning-amount";
 import {StepAmount} from "./growth-tokens";
 type HomeStudyView = "grading" | "mistakes" | "practice" | "materials";
 
-export function HomeStudyTools({ grading, homeworkReward, onNavigate }: {
+export function HomeStudyTools({ grading, homeworkReward, onNavigate, date }: {
+  date: string;
   grading: HomeworkSnapshot["grading"];
   homeworkReward: HomeworkSnapshot["homeworkReward"];
   onNavigate: (view: HomeStudyView, focusFailures?: boolean) => void;
@@ -39,10 +41,10 @@ export function HomeStudyTools({ grading, homeworkReward, onNavigate }: {
         </button>)}
     </div>
     <div className="home-study-rewards" aria-label="小脚步奖励">
-      <p><span>小练习每科每天最多攒</span> <StepAmount value={2} /></p>
+      <p><span>小练习每科每天最多攒</span> <EarningAmount value={2} date={date}/></p>
       {homeworkReward?.eligible && <p className="study-homework-reward" role="status">
         <span>{homeworkReward.earned ? "作业完成奖励已到账" : "当天作业全部做完，攒"}</span>
-        <StepAmount value={homeworkReward.points} signed />
+        {homeworkReward.earned ? <StepAmount value={homeworkReward.points} signed/> : <EarningAmount value={homeworkReward.points} date={date}/>}
       </p>}
     </div>
   </section>;

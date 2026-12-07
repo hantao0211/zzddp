@@ -1,6 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useMemo, useState, type MouseEvent } from "react";
+import { BoostPresentationProvider } from "./boost-presentation";
 import { LearningApp } from "./learning-app";
 import { ReadingApp } from "./reading-app";
 import { StudyAssistant } from "./study-assistant";
@@ -64,10 +65,10 @@ export function StudyWorkspace({ initialPage }: { initialPage: "home" | "reading
   }
 
   return <StudyNavigationContext.Provider value={navigation}>
-    <div key={session} onClick={followStudyLink}>
+    <BoostPresentationProvider key={session} homeActive={page==="home"} disabled={demoMode}><div onClick={followStudyLink}>
       {(initialPage === "home" || preloaded || page === "home") && <div data-study-pane="" hidden={page !== "home"}><LearningApp active={page === "home"} onDemoModeChange={setDemoMode} /></div>}
       {(initialPage === "reading" || preloaded || page !== "home") && <div data-study-pane="" hidden={page === "home"}><ReadingApp active={page !== "home"} /></div>}
       {ready && <StudyAssistant studyDate={date || undefined} navigationManaged={!demoMode} readingMode={page !== "home"} readingLogId={readingLogId} />}
-    </div>
+    </div></BoostPresentationProvider>
   </StudyNavigationContext.Provider>;
 }
