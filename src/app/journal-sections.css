@@ -750,3 +750,20 @@
 .activity-list .activity-reward:has(.earning-amount){align-self:center}
 @keyframes earning-glow{50%{box-shadow:0 0 10px color-mix(in srgb,currentColor 22%,transparent)}}
 @media(prefers-reduced-motion:reduce){.earning-boost-badge{animation:none}}
+
+/* Keep earning entries compact; tap the rocket for the calculation and timing. */
+button.earning-boost-badge{min-height:32px;cursor:pointer;touch-action:manipulation;font-family:inherit}
+button.earning-boost-badge:focus-visible{outline:2px solid var(--ink);outline-offset:3px}
+.boost-status-heading{display:flex;align-items:center;flex-wrap:wrap;gap:6px}
+.boost-status-heading strong{font-weight:400;font-size:.76rem}
+.boost-tip{position:fixed;inset:auto;margin:0;box-sizing:border-box;width:290px;max-width:calc(100vw - 24px);max-height:calc(100dvh - 24px);overflow:auto;padding:14px;border:1px solid var(--border,#d6c9c3);border-radius:16px;background:var(--journal-paper,#fffdf7);color:var(--ink,#30292d);box-shadow:0 8px 32px #0003;z-index:1000;text-align:left;font-size:13px;line-height:1.65;white-space:normal}
+.boost-tip header{display:flex;align-items:center;justify-content:space-between;gap:8px}
+.boost-tip header strong{display:flex;align-items:center;gap:6px;color:var(--accent,#ad4e6b);font-size:14px}
+.boost-tip header .icon-button{min-height:36px;min-width:36px;padding:6px;flex-shrink:0}
+.boost-tip p{margin:10px 0}
+.boost-tip .boost-tip-time{display:flex;align-items:center;gap:5px;color:var(--muted,#83767c);font-variant-numeric:tabular-nums}
+.boost-tip-points{padding:8px;border-radius:8px;background:color-mix(in srgb,var(--accent,#ad4e6b) 8%,transparent)}
+.boost-tip small{font-size:12px;color:var(--muted,#83767c)}
+
+.study-shell .growth-activities .activity-reward:has(.earning-amount){flex-shrink:0}
+.study-shell .growth-activities .economy-grid>.journal-tile:has(.earning-amount){aspect-ratio:auto;height:auto}

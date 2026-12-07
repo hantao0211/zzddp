@@ -1,9 +1,10 @@
 "use client";
 import {createContext,useCallback,useContext,useEffect,useMemo,useState,type ReactNode} from "react";
-import {Clock3,Sparkles} from "lucide-react";
+import {Clock3} from "lucide-react";
 import type {BoostState} from "@/domain/boost-cards";
 import type {ReadingState} from "@/domain/reading";
 import {accountRequest} from "./account-login";
+import {BoostTip} from "./boost-tip";
 import {useBoostTrial} from "./use-boost-trial";
 type Mode="off"|"active"|"trial";
 const noop=()=>{};
@@ -44,5 +45,5 @@ export function BoostPresentationProvider({children,homeActive,disabled=false}:{
 const clockText=(ms:number)=>{const seconds=Math.ceil(ms/1000);return `${Math.floor(seconds/3600)}:${String(Math.floor(seconds/60)%60).padStart(2,"0")}:${String(seconds%60).padStart(2,"0")}`;};
 export function BoostStatusStrip(){
  const view=useBoostView(),clock=useBoostClock();if(view.mode==="off")return null;
- return <aside className="boost-status-strip" data-mode={view.mode} aria-label="小脚步加速状态"><Sparkles size={18} aria-hidden="true"/><div><strong>{view.mode==="trial"?"×2 效果试用 · 不实际加奖":"小脚步 ×2 加速中"}</strong><small><Clock3 size={13} aria-hidden="true"/>剩余 {clockText(view.mode==="trial"?clock.trialRemaining:clock.remaining)}{view.mode==="active"&&" · 按实际完成时间结算"}</small></div>{view.mode==="trial"&&<button type="button" className="text-button" onClick={view.stop}>结束试用</button>}</aside>;
+ return <aside className="boost-status-strip" data-mode={view.mode} aria-label="小脚步加速状态"><div><div className="boost-status-heading"><BoostTip/><strong>{view.mode==="trial"?"仅体验效果，不实际加奖":"小脚步翻倍"}</strong></div><small><Clock3 size={13} aria-hidden="true"/>剩余 {clockText(view.mode==="trial"?clock.trialRemaining:clock.remaining)}{view.mode==="active"&&" · 按实际完成时间结算"}</small></div>{view.mode==="trial"&&<button type="button" className="text-button" onClick={view.stop}>结束试用</button>}</aside>;
 }
