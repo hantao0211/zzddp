@@ -1,4 +1,4 @@
-import { formatPracticeQuestionText } from "./practice-question-text";
+import { formatPracticeQuestionText, requiresWrittenWorking } from "./practice-question-text";
 
 const placeholder = /([_＿]{2,}|[（(][ \t\u3000]*[）)])/gu;
 const working = /过程|步骤|列式|竖式|简便方法|计算过程|脱式|验算|说明理由|写一段|写几句|写一写|仿写|作文|用自己的话|解答|解方程/;
@@ -7,7 +7,7 @@ export function handwritingLayout(question: string, subject: string) {
   const text = formatPracticeQuestionText(question)
     .replace(/[^\S\n]+(?=[（(]\d{1,2}[）)]\s*[^+×÷=)）])/gu, "\n");
   const groups = text.split(/\n(?=[ \t\u3000]*[（(]\d{1,2}[）)])/u);
-  const needsWorking = working.test(groups[0]);
+  const needsWorking = requiresWrittenWorking(groups[0]);
   return groups.map((group, index) => {
     const parts = group.split(placeholder);
     const segments = parts.map((value, i) => {
@@ -19,8 +19,8 @@ export function handwritingLayout(question: string, subject: string) {
     const intro = groups.length > 1 && index === 0 && !/^[（(]\d/.test(group);
     let space = 0;
     if (!intro) {
-      if (needsWorking || working.test(group)) space = groups.length > 1 ? 44 : 70;
-      else if (parts.length > 1) space = 5;
+      if (parts.length > 1) space = needsWorking || requiresWrittenWorking(group) ? (groups.length > 1 ? 44 : 70) : 0;
+      else if (needsWorking || working.test(group)) space = groups.length > 1 ? 44 : 70;
       else if (/选择|判断|\nA[.．、]/.test(group)) space = 20;
       else space = groups.length > 1 ? 32 : 55;
     }

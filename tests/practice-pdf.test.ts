@@ -17,7 +17,7 @@ test("authenticated worksheet PDF and parent key use A4, Chinese text, and revie
   const store = new PracticeStore(homework, reading), api = new PracticeHTTP(store);
   const id = "11111111-1111-4111-8111-111111111112", date = "2026-11-20";
   const questions = Array.from({length:6}, (_,i) => ({
-    id:"q"+i, question:i?"说明理由并写出计算过程。":"在横线上填数：56×__=43×__。",
+    id:"q"+i, question:i===1?"填写合适的单词。\n（1） Please ____ a book.\n（2） I like to ____.\n作答区：\n（1） ____\n（2） ____":i?"说明理由并写出计算过程。":"在横线上填数：56×__=43×__。",
     estimatedMinutes:2, answer:"ORIGINAL-"+i, explanation:"参考思路",
   }));
   const paper = {subject:"数学",title:"手写练习",questions};
@@ -43,7 +43,7 @@ test("authenticated worksheet PDF and parent key use A4, Chinese text, and revie
       const input=Buffer.from(await res.arrayBuffer());
       assert.equal(input.subarray(0,5).toString(),"%PDF-");
       const text=execFileSync("pdftotext",["-","-"],{input,encoding:"utf8"}).replace(/\s/g,"");
-      assert.ok(text.includes("在横线上填数"));assert.ok(text.includes("计算过程"));
+      assert.ok(text.includes("在横线上填数"));assert.ok(text.includes("计算过程"));assert.ok(!text.includes("作答区"));assert.ok(text.includes("Please"));
       assert.equal(text.includes("CORRECTED"),answers);assert.equal(text.includes("ORIGINAL-1"),answers);
       assert.ok(!text.includes("ORIGINAL-0"));
       const info=execFileSync("pdfinfo",["-"],{input,encoding:"utf8"});

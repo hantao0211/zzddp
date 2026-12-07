@@ -13,7 +13,10 @@ const questions = [
   "在横线上填合适的数或字母：\n（1）56×__=43×__\n（2）(35+48)+__=35+(__+52)\n（3）(m+n)×12=m×__+__×__\n（4）15×(4×b)=(15×__)×b",
   "图书角有350本书。请写出计算过程。",
   "列式计算：\n（1） 9×24\n（2） 17×38",
-  "在括号里填数：45+（ ）=90。"
+  "在括号里填数：45+（ ）=90。",
+  "根据音标写单词，再填入句子。\n（1） /riːd/ 对应的单词是：____\n（2） Please ____ a book.\n作答区：\n（1） ____\n（2） ____",
+  "选出合适的词。 A. read B. write C. draw\n你的答案：____",
+  "完成下面两题。\n（1） 8+____=10。\n（2） 说明理由。\n作答区：\n（1） ____\n（2） ____"
 ].map((question, i) => ({ question, id:"q"+i, estimatedMinutes:4 }));
 const paper = { title:"手写验收", subject:"数学", questions };
 const item = {id:"11111111-1111-4111-8111-111111111112", subject:paper.subject, date, status:"ready", profileLabel:"4年级",
@@ -48,7 +51,10 @@ for (const engine of [chromium, webkit]) {
   const preview=page.getByRole("region",{name:"练习题单"});
   async function check(sheet) {
     const blanks=sheet.locator(".xb-writing-blank");
-    assert.equal(await blanks.count(),9);
+    assert.equal(await blanks.count(),14);
+    const fill=sheet.locator("article").nth(4);assert.ok(!(await fill.innerText()).includes("作答区"));assert.equal(await fill.locator(".xb-writing-blank").count(),2);assert.ok(await fill.locator(".xb-writing-group").evaluateAll(els=>els.every(el=>parseFloat(getComputedStyle(el).paddingBottom)===0)));
+    const choice=sheet.locator("article").nth(5);assert.match(await choice.innerText(),/你的答案/);assert.equal(await choice.locator(".xb-writing-blank").count(),1);
+    const mixed=sheet.locator("article").nth(6);assert.equal(await mixed.locator(".xb-writing-blank").count(),2);
     assert.ok(await blanks.evaluateAll(els=>els.every(el=>el.getBoundingClientRect().width>=90 && getComputedStyle(el).borderBottomStyle==="solid")));
     const spaces=await sheet.locator("article").nth(2).locator(".xb-writing-group").evaluateAll(els=>els.map(el=>parseFloat(getComputedStyle(el).paddingBottom)));
     assert.equal(spaces.length,3);
@@ -59,6 +65,7 @@ for (const engine of [chromium, webkit]) {
   for(const width of [320,390,1024]){
     await page.setViewportSize({width,height:844});
     await check(preview);
+    if(process.env.SMOKE_OUTPUT_DIR&&width===390)await preview.locator("article").nth(4).screenshot({path:process.env.SMOKE_OUTPUT_DIR+"/"+engine.name()+"-inline-fill.png"});
     assert.ok(await preview.evaluate(el=>el.scrollWidth<=el.clientWidth));
   }
   await page.emulateMedia({media:"print"});
@@ -121,6 +128,6 @@ for (const engine of [chromium, webkit]) {
   await printDialog.getByText(/在「文件」中打开/).waitFor();
   assert.equal(await printDialog.getByRole("button",{name:"打开打印选项",exact:true}).count(),0);
   await printDialog.getByRole("link",{name:"保存 PDF",exact:true}).waitFor();
-  console.log(engine.name(),"worksheet, print feedback, standalone PDF sharing and download fallback passed");
+  console.log(engine.name(),"inline blanks without duplicate answer areas, mixed response types, worksheet, print feedback and standalone PDF sharing passed");
  }finally{await browser.close();}
 }
