@@ -50,13 +50,13 @@ test("OpenAI routine calls use the shared monthly budget but never the extra-rev
  const f=setup(t);await f.openai();const before=f.policy.overview().usedUsd;
  await f.policy.dailyClient().run("grade_homework",value,{});assert.equal(f.calls.at(-1)!.body.max_output_tokens,16000);
  assert.equal(f.policy.overview().today,0);assert.ok(f.policy.overview().usedUsd>before);
- f.set({monthlyUsd:0});const n=f.calls.length;await assert.rejects(f.policy.dailyClient().run("extract_homework",value,{}),/预算/);assert.equal(f.calls.length,n);
+ f.set({monthlyUsd:0});const n=f.calls.length;assert.deepEqual(await f.policy.dailyClient().run("extract_homework",value,{}),{value:"done"});assert.equal(f.calls.length,n+1);assert.ok(f.calls.at(-1)!.url.includes("deepseek.com"));assert.equal(f.policy.overview().today,0);
 });
 test("concurrent routine requests reserve the monthly budget before paid dispatch",async t=>{
  const f=setup(t);f.set({dailyProvider:"openai",dailyModel:"gpt-6.1-sol",monthlyUsd:0.1,dailyQuestions:0});
  let release!:()=>void;const gate=new Promise<void>(r=>{release=r});let counted=0;f.state.holdCount=async()=>{if(++counted===2)release();await gate;};
  const results=await Promise.allSettled([f.policy.dailyClient().run("extract_homework",value,{}),f.policy.dailyClient().run("extract_homework",value,{})]);
- assert.equal(results.filter(r=>r.status==="fulfilled").length,1);assert.equal(f.calls.filter(c=>c.url.endsWith("/responses")).length,1);
+ assert.equal(results.filter(r=>r.status==="fulfilled").length,2);assert.equal(f.calls.filter(c=>c.url.includes("deepseek.com")).length,1);assert.equal(f.calls.filter(c=>c.url.endsWith("/responses")).length,1);
 });
 test("a changed selection during input counting cannot dispatch the stale OpenAI model",async t=>{
  const f=setup(t);await f.openai();f.state.holdCount=async()=>{f.set({dailyProvider:"deepseek",dailyModel:"deepseek-flash"});};const n=f.calls.filter(c=>c.url.endsWith("/responses")).length;

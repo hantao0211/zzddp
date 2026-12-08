@@ -373,6 +373,7 @@ test("paid independent review resolves a real conflict, enforces limits and reus
     if(!online) throw new Error("test offline");
     if(String(url).endsWith("/input_tokens")) return Response.json({input_tokens:900});
     generated++;
+    if(String(url).includes("deepseek.com")) return new Response("fallback offline",{status:503});
     const body=JSON.parse(String(init?.body));
     const text=body.input[0].content[0].text as string;
     const data=JSON.parse(text.split("任务数据：")[1].split("\n图片顺序")[0]);
@@ -421,7 +422,9 @@ test("paid independent review resolves a real conflict, enforces limits and reus
     assert.equal(generated,2);
     await policy.save({...settings,dailyQuestions:3,monthlyUsd:0.01});
     assert.equal(await policy.review(["budget"],"余额不足","正误冲突",{},[],"budget",run),null);
-    assert.equal(generated,2);
+    assert.equal(generated,3,"budget rejection attempts DeepSeek; this fixture makes that provider unavailable");
+    assert.equal(policy.overview().recent[0].provider,"deepseek");
+    assert.equal(policy.overview().recent[0].status,"failed");
     await policy.save({...settings,dailyQuestions:3});
     online=false;
     assert.equal(await policy.review(["offline"],"断线","正误冲突",{},[],"offline",run),null);

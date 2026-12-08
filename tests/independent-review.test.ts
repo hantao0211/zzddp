@@ -8,12 +8,13 @@ import {HomeworkStore} from "../src/server/homework/store";
 import {HomeworkGrader} from "../src/server/homework/grader";
 import {GradingQuestionSchema,gradingReadingTitle} from "../src/domain/grading";
 const date="2026-11-18";
-for(const [dailyProvider,reviewProvider,reviewModel,limit,unresolved] of [
+for(const [dailyProvider,reviewProvider,reviewModel,limit,unresolved,exhausted] of [
  ["openai","openai","gpt-6.1-terra",1,false],["openai","openai","gpt-6.1-sol",1,false],["openai","openai","gpt-6.1-terra",0,false],
  ["openai","deepseek","deepseek-flash",1,false],["deepseek","openai","gpt-6.1-terra",1,false],["deepseek","deepseek","deepseek-flash",1,false],
- ["deepseek","deepseek","deepseek-flash",0,false],["openai","deepseek","deepseek-flash",1,true]
+ ["deepseek","deepseek","deepseek-flash",0,false],["openai","deepseek","deepseek-flash",1,true],
+ ["openai","openai","gpt-6.1-sol",1,false,true],["openai","openai","gpt-6.1-sol",1,true,true]
 ] as const)
- test(`${dailyProvider} routine with ${reviewProvider}/${reviewModel} review, cap ${limit}, unresolved ${unresolved}: actual grading route`,async t=>{
+ test(`${dailyProvider} routine with ${reviewProvider}/${reviewModel} review, cap ${limit}, unresolved ${unresolved}, exhausted ${!!exhausted}: actual grading route`,async t=>{
  const dir=mkdtempSync(join(tmpdir(),"xb-independent-review-")),store=new HomeworkStore(dir,Date.now,null,false,true);
  t.after(()=>{store.close();rmSync(dir,{recursive:true,force:true});});
  const upload=store.begin({date,kind:"homework",files:[{name:"synthetic.png",size:1,sha256:"d".repeat(64)}]}),file=upload.files[0].id,page=file+"-p1";
@@ -31,12 +32,14 @@ for(const [dailyProvider,reviewProvider,reviewModel,limit,unresolved] of [
   const result=generated===1?{scopeComplete:true,note:"",questions:[answer(true)]}:{scopeComplete:true,omittedLabels:[],checks:meta.questions.map((q:{questionId:string})=>({...answer(),...(generated===3 && unresolved?{verdict:"uncertain",confidence:"low"}:{}),questionId:q.questionId}))};
   return ds?Response.json({choices:[{finish_reason:"stop",message:{content:JSON.stringify(result)}}]}):Response.json({status:"completed",usage:{input_tokens:200,output_tokens:100},output:[{content:[{type:"output_text",text:JSON.stringify(result)}]}]});
  });
- store.db.prepare("INSERT INTO model_policy VALUES(1,?)").run(JSON.stringify({...policy.policy,dailyProvider,dailyModel,reviewProvider,reviewModel,monthlyUsd:dailyProvider==="deepseek"&&reviewProvider==="deepseek"?0:3,dailyQuestions:limit}));
+ store.db.prepare("INSERT INTO model_policy VALUES(1,?)").run(JSON.stringify({...policy.policy,dailyProvider,dailyModel,reviewProvider,reviewModel,monthlyUsd:exhausted || dailyProvider==="deepseek"&&reviewProvider==="deepseek"?0:3,dailyQuestions:limit}));
  const grader=new HomeworkGrader(store,()=>policy.dailyClient(),{images:()=>[{fileId:page,mimeType:"image/png",base64:"dGVzdA=="}]},undefined,policy);
  await grader.tick();
- assert.deepEqual(models,limit?[dailyModel,dailyModel,reviewModel]:[dailyModel,dailyModel,dailyModel,dailyModel]);
- assert.deepEqual(providers,limit?[dailyProvider,dailyProvider,reviewProvider]:[dailyProvider,dailyProvider,dailyProvider,dailyProvider]);
- assert.equal(policy.overview().today,limit);assert.equal(policy.overview().usedUsd>0,dailyProvider==="openai" || (reviewProvider==="openai" && !!limit));
+ const actualDaily=exhausted?"deepseek":dailyProvider,actualReview=exhausted?"deepseek":reviewProvider;
+ const actualDailyModel=exhausted?"deepseek-flash":dailyModel,actualReviewModel=exhausted?"deepseek-flash":reviewModel;
+ assert.deepEqual(models,limit?[actualDailyModel,actualDailyModel,actualReviewModel]:[actualDailyModel,actualDailyModel,actualDailyModel,actualDailyModel]);
+ assert.deepEqual(providers,limit?[actualDaily,actualDaily,actualReview]:[actualDaily,actualDaily,actualDaily,actualDaily]);
+ assert.equal(policy.overview().today,limit);assert.equal(policy.overview().usedUsd>0,!exhausted && (dailyProvider==="openai" || (reviewProvider==="openai" && !!limit)));
  assert.ok(pictures.every(p=>JSON.stringify(p)===JSON.stringify(pictures[0])),"all independent rounds see the same evidence");
  assert.equal(store.grading.summary(date)[unresolved?"uncertain":"correct"],1);
  if(unresolved){
@@ -46,7 +49,7 @@ for(const [dailyProvider,reviewProvider,reviewModel,limit,unresolved] of [
   const run=store.db.prepare("SELECT id FROM grading_runs LIMIT 1").get()!.id;store.db.prepare("UPDATE grading_runs SET result=NULL WHERE id=?").run(run);
   assert.equal(policy.question(key).readings[0].provider,"deepseek");
  }
- if(limit) assert.equal(policy.overview().recent[0].provider,reviewProvider);
+ if(limit) assert.equal(policy.overview().recent[0].provider,actualReview);
  assert.equal(Number(store.db.prepare("SELECT count(*) AS n FROM analysis_cache WHERE key LIKE 'grade-cross:%'").get()!.n),limit);
 });
 test("a changed OpenAI review model is probed before saving; failure preserves the previous selection",async t=>{

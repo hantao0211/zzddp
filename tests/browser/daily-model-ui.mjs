@@ -11,7 +11,7 @@ for(const engine of [chromium,webkit]){
    let policy={dailyModel:'deepseek-flash',reviewModel:'gpt-6.1-terra',monthlyUsd:3,dailyQuestions:0,retryFailedTasks:true},fail=false,writes=[];
    await page.route('**/assistant-api/**',async route=>{
     const p=new URL(route.request().url()).pathname;
-    const overview=()=>({viewer,days:[],memories:[],knowledge:{rules:[],corrections:[],history:[]},limits:{chat:100,asr:30,tts:40},usage:{chat:0,asr:0,tts:0},features:{},modelRouting:{policy,usedUsd:0,today:0,configured:true,recent:[]}});
+    const overview=()=>({viewer,days:[],memories:[],knowledge:{rules:[],corrections:[],history:[]},limits:{chat:100,asr:30,tts:40},usage:{chat:0,asr:0,tts:0},features:{},modelRouting:{budgetFallbackModel:"deepseek-flash",policy,usedUsd:0,today:0,configured:true,recent:[]}});
     if(p.endsWith('/model-policy')){
      const draft=route.request().postDataJSON();writes.push(draft);
      if(fail)return route.fulfill({status:409,json:{error:'日常模型样图验证未通过，原设置已保留。'}});
@@ -20,6 +20,8 @@ for(const engine of [chromium,webkit]){
     return route.fulfill({json:p.endsWith('/status')?{authenticated:true,viewer}:p.endsWith('/overview')?overview():{items:[]}});
    });
    await page.goto(new URL('/admin/',base).href);await page.getByRole('button',{name:'家庭设置',exact:true}).click();
+   await page.getByRole('note').filter({hasText:'预算不足时自动接替：DeepSeek · deepseek-flash'}).waitFor();
+   await page.getByText(/预算不足（含设为 0）时，日常任务、复核和中断复测自动使用 DeepSeek/).waitFor();
    const provider=page.getByLabel('日常服务商'),save=page.getByRole('button',{name:'保存模型设置'});assert.equal(await provider.inputValue(),'deepseek');
    await page.getByLabel('日常模型 · DeepSeek').fill('deepseek-custom');await provider.selectOption('openai');
    const model=page.getByLabel('日常模型 · OpenAI');assert.equal(await model.inputValue(),'gpt-6.1-terra');await model.selectOption('gpt-6.1-sol');

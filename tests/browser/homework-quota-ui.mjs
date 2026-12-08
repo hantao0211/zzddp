@@ -24,7 +24,7 @@ try{
  });
  async function openSettings(){await page.goto(base+'/admin/',{waitUntil:'networkidle'});await page.getByRole('button',{name:'家庭设置',exact:true}).click();await page.getByRole('region',{name:'作业每日AI额度',exact:true}).waitFor();}
  await openSettings();const panel=page.getByRole('region',{name:'作业每日AI额度',exact:true}),input=panel.getByLabel('每日AI调用上限',{exact:true});
- const summary=page.locator('summary').filter({hasText:'复核与OpenAI用量'});
+ const summary=page.locator('summary').filter({hasText:'模型调用明细'});
  await summary.click();
  const rows=page.locator('.review-usage-row strong');
  const pager=page.getByRole('group',{name:'调用用量分页'});

@@ -23,7 +23,7 @@ export type ReviewEntry = {
   questionKey?: string | null; unavailableReason?: string | null; day: string; title: string; reason: string; model: string; status: string; amount: number; estimate: number | null; outcome: string;
 };
 export type ModelOverview = {
-  policy: ModelPolicy; usedUsd: number; today: number; recent: ReviewEntry[]; configured: boolean;
+  budgetFallbackModel?: string; policy: ModelPolicy; usedUsd: number; today: number; recent: ReviewEntry[]; configured: boolean;
 };
 export type ReviewedQuestion = {
   date: string; subject: string; title: string; pageId: string; archived: boolean; unfinished?: boolean;

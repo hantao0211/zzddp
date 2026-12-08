@@ -75,7 +75,7 @@ export class HomeworkGrader {
 
         const policy=this.modelPolicy;
         const recovered=policy?.recoveredGradingRound(run.id);
-        if(policy && policy.policy.dailyQuestions>0 && (policy.policy.reviewProvider==="deepseek" || policy.policy.monthlyUsd>0)){
+        if(policy && policy.policy.dailyQuestions>0){
           const crossChecks: typeof second.checks = [];
           for(const [i, graded] of result.questions.entries()){
             if(graded.kind!=="objective" || agreedReadings.has(graded.id)) continue;
@@ -84,17 +84,13 @@ export class HomeworkGrader {
             const distinct=!printedUnitAgreement(original,blind) && original.studentAnswer.trim()!==blind.studentAnswer.trim() && !equivalentAnswer(original.studentAnswer,blind.studentAnswer);
             if(!opposed && !distinct) continue;
             routed.add(original.id);
-            if (recovered && policy.policy.reviewProvider!=="deepseek") {
-              result.questions[i]={...graded,verdict:"uncertain",confidence:"low",verification:"uncertain",explanation:"OpenAI 已参与本页中断复测，两轮对本题的判读仍有分歧，请家长核对。"};
-              continue;
-            }
             const evidenceIds=new Set([...original.evidence.map(e=>e.fileId), ...(source.dictationReferenceIds ?? [])]);
             const pages=verificationPages(source.pages, source.primaryPageId, [original]).filter(p=>evidenceIds.has(p.id));
             const target=blindGradingQuestions(questions,[original]);
             const photo=[...this.images.images(pages), ...(isFigureCount(original) ? details : [])];
             const identity=[pages.map((p)=>[this.store.file(p.file_id)?.sha256 ?? p.id,p.number]),source.subject,source.title,source.assigned,verificationSource.requirements,source.familyRules,original.label,i,...(locationVersion==="v3" ? [locationVersion] : [])];
             const metadata={source:{...verificationSource,pages:pages.map(p=>({ fileId:p.id, page:p.number })),focus:true},questions:target};
-            const review=await policy.review(identity,source.title+" · "+original.label,distinct?"识读冲突":"正误冲突",metadata,photo,original.id,run.id);
+            const review=await policy.review(identity,source.title+" · "+original.label,distinct?"识读冲突":"正误冲突",metadata,photo,original.id,run.id,!!recovered);
             if(!review){
               result.questions[i]={...graded,verdict:"uncertain",confidence:"low",verification:"uncertain",explanation:"两次核对有分歧，本次独立复核未完成，留待确认。"};
               continue;

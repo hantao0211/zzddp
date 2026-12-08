@@ -75,14 +75,15 @@ export function ModelRoutingSettings({data,refresh}:{data:ModelOverview;refresh:
       <label>每日自动复核上限（次）<NumberInput min="0" max="100" required value={draft.dailyQuestions} onValueChange={value=>setDraft({...draft,dailyQuestions:value})}/></label>
       <label className="reading-checkbox"><input type="checkbox" disabled={dailyProvider==="openai"} checked={!!draft.retryFailedTasks} onChange={e=>setDraft({...draft,retryFailedTasks:e.target.checked})}/> DeepSeek 调用中断时，允许将本步骤的文字和图片交给 OpenAI 复测一次</label>
       {dailyProvider==="deepseek" && reviewProvider==="deepseek" && draft.retryFailedTasks && <label>中断复测模型 · OpenAI<select value={retryModelFor(draft)} onChange={e=>setDraft({...draft,retryModel:e.target.value as typeof reviewModels[number]})}>{reviewModels.map(m=><option key={m}>{m}</option>)}</select></label>}
-      <small>OpenAI 调用共用月预算；月预算为 0 时停止 OpenAI 调用。DeepSeek 复核按其服务计费，不计入 OpenAI 预算。两家服务的额外复核与中断复测共用每日上限，日常调用不占此上限。更换启用的模型先用模拟图验证，通过后才保存。</small>
+      <small>所有 OpenAI 调用共用月预算；预算不足（含设为 0）时，日常任务、复核和中断复测自动使用 DeepSeek 继续处理。DeepSeek 按其服务计费，不计入 OpenAI 预算。两家服务的额外复核与中断复测共用每日上限，日常调用不占此上限。更换启用的模型先用模拟图验证，通过后才保存；验证预算不足时保留原设置，不用其他模型冒充验证。</small>
       <button className="button primary" disabled={busy}>{busy?"正在保存…":"保存模型设置"}</button>
       {message && <p role="status">{message}</p>}
     </form>
+    <p role="note">预算不足时自动接替：DeepSeek{data.budgetFallbackModel && ` · ${data.budgetFallbackModel}`}。预算恢复后，新任务按原模型设置处理，已完成结果保留。</p>
     <p>本月预算占用 {usd(data.usedUsd)} / {usd(data.policy.monthlyUsd)} · 今日额外复核 {data.today} 次</p>
     <details onToggle={event=>{if(!event.currentTarget.open)setPage(0);}}>
-      <summary>复核与OpenAI用量{data.recent.length>0 && ` · 最近 ${data.recent.length} 条`}</summary>
-      <small>按北京时间统计。OpenAI 预算包含用量预估与预留；DeepSeek 记录仅统计复核次数，不计入 OpenAI 预算。</small>
+      <summary>模型调用明细{data.recent.length>0 && ` · 最近 ${data.recent.length} 条`}</summary>
+      <small>按北京时间统计。OpenAI 预算包含用量预估与预留；DeepSeek 记录包含额外复核和预算不足时的接替调用，不计入 OpenAI 预算。</small>
       {pages>1 && <div className="review-usage-pages" role="group" aria-label="调用用量分页">
         <button type="button" className="text-button" disabled={current===0} onClick={()=>setPage(current-1)}>上一页</button>
         <span aria-live="polite">第 {current+1} / {pages} 页</span>
