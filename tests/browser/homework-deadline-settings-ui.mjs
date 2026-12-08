@@ -1,0 +1,39 @@
+import assert from 'node:assert/strict';
+import {readFile,mkdir} from 'node:fs/promises';
+import {pathToFileURL} from 'node:url';
+const root=process.env.READING_QA_DIRECTORY,base=process.env.SMOKE_BASE_URL||'https://127.0.0.1:13465',out=process.env.SMOKE_OUTPUT_DIR;assert.ok(root.endsWith('/xiaobu-reading-qa'));
+const {chromium,webkit}=await import(pathToFileURL(process.env.SMOKE_PLAYWRIGHT_PACKAGE).href),engine=process.env.SMOKE_BROWSER==='webkit'?webkit:chromium;
+const browser=await engine.launch({headless:true,args:engine===chromium?['--no-sandbox']:[]}),password='Synthetic-gift-2026';await mkdir(out,{recursive:true});
+try{
+ const opts={ignoreHTTPSErrors:true,viewport:{width:390,height:844},isMobile:true,hasTouch:true,colorScheme:engine===webkit?'dark':'light'},parent=await browser.newPage(opts),errors=[];parent.on('pageerror',e=>errors.push(e.message));
+ const api=async(page,path,data,method='POST')=>{const res=await page.request.fetch(base+'/assistant-api/'+path,{method,headers:{Origin:base},...(data?{data}:{})});return{status:res.status(),data:await res.json()};};
+ assert.equal((await api(parent,'parent-setup',{setupCode:(await readFile(root+'/parent-setup-code','utf8')).trim(),username:'qa-parent',name:'模拟家长',password})).status,200);assert.equal((await api(parent,'admin/accounts',{username:'qa-child',name:'模拟孩子',role:'child',password})).status,200);
+ await parent.goto(base+'/reading/?view=manage');await parent.getByRole('button',{name:'商品兑换',exact:true}).click();await parent.getByText('上架新商品',{exact:true}).click();await parent.getByLabel('商品名称',{exact:true}).fill('模拟月度游戏');await parent.getByLabel('所需小脚步',{exact:true}).fill('7');await parent.getByLabel('每月免费次数（计入每月总次数）',{exact:true}).fill('1');await parent.getByLabel('每月最多次数（选填）',{exact:true}).fill('4');await parent.getByLabel('长期上架，持续按月计算名额',{exact:true}).check();assert.equal(await parent.getByLabel('申请截止',{exact:true}).isDisabled(),true);await parent.getByRole('button',{name:'确认约定并上架',exact:true}).click();await parent.getByText('约定已保存，孩子可查看当前版本，旧兑换按原约定兑现。',{exact:true}).waitFor();
+
+ await parent.getByRole('button',{name:'奖励规则',exact:true}).click();
+ const section=parent.locator('section.card').filter({has:parent.getByRole('heading',{name:'限时完成加奖',exact:true})});
+ await section.getByText('暂未设置限时加奖。',{exact:true}).waitFor();
+ await section.getByRole('button',{name:'新增限时规则',exact:true}).click();
+ await section.getByLabel('规则名称',{exact:true}).fill('模拟周末加奖');
+ await section.getByLabel('额外小脚步',{exact:true}).fill('4');
+ await section.getByRole('button',{name:'增加一档',exact:true}).click();
+ await section.getByLabel('额外小脚步',{exact:true}).nth(1).fill('2');
+ // Failed save must retain the complete draft.
+ await parent.route('**/reading/homework-deadlines',async route=>{if(route.request().method()==='PATCH')return route.fulfill({status:503,contentType:'application/json',body:JSON.stringify({error:'模拟保存失败'})});return route.continue();});
+ await section.getByRole('button',{name:'保存限时加奖',exact:true}).click();await section.getByRole('alert').filter({hasText:'模拟保存失败'}).waitFor();assert.equal(await section.getByLabel('规则名称',{exact:true}).inputValue(),'模拟周末加奖');
+ await parent.unroute('**/reading/homework-deadlines');
+ await section.getByRole('button',{name:'保存限时加奖',exact:true}).click();await section.getByRole('status').filter({hasText:'已保存'}).waitFor();
+ let settings=(await api(parent,'reading/homework-deadlines',undefined,'GET')).data;assert.deepEqual(settings.rules[0].tiers.map(t=>t.points),[4,2]);assert.ok(settings.effectiveOn>settings.today);
+ for(const width of [320,390,768]){await parent.setViewportSize({width,height:844});assert.ok(await section.evaluate(el=>el.scrollWidth<=el.clientWidth+1));await section.screenshot({path:out+'/settings-'+width+'.png'});}
+ await parent.reload();await section.getByLabel('规则名称',{exact:true}).waitFor();assert.equal(await section.getByLabel('规则名称',{exact:true}).inputValue(),'模拟周末加奖');
+ // The two modes have explicit date ranges and do not overwrite unsaved tier values.
+ await section.getByLabel(/^适用作业/).selectOption('dates');assert.equal(await section.getByLabel('作业开始日期',{exact:true}).inputValue(),settings.rules[0].startsOn);await section.getByRole('button',{name:'保存限时加奖',exact:true}).click();await section.getByRole('status').filter({hasText:'已保存'}).waitFor();
+ const a=await browser.newPage(opts),b=await browser.newPage(opts);for(const page of [a,b]){page.on('pageerror',e=>errors.push(e.message));assert.equal((await api(page,'session',{username:'qa-child',password})).status,200);await page.goto(base+'/reading/?view=mall');const item=page.locator('#family-reward-shop').getByRole('button',{name:'查看模拟月度游戏详情',exact:true});await item.getByText('本次免费',{exact:true}).waitFor();assert.match(await item.innerText(),/每次/);assert.match(await item.innerText(),/×7/);assert.equal(await item.getByText('本月免费',{exact:true}).count(),0);await item.screenshot({path:out+'/shop-free.png'});await item.click();await page.getByRole('dialog').getByText(/^本次免费/).waitFor();await page.getByText(/本月还可免费 1 次/).waitFor();}
+ for(const width of [320,390]){await a.setViewportSize({width,height:844});assert.ok(await a.getByRole('dialog').evaluate(el=>el.scrollWidth<=el.clientWidth+1));}
+ await a.getByRole('button',{name:'免费兑换本次',exact:true}).click();await a.getByRole('dialog').waitFor({state:'hidden'});let state=(await api(a,'reading/state',undefined,'GET')).data;assert.equal(state.growth.balance,100);assert.equal(state.redemptions[0].cost,0);assert.ok(state.redemptions[0].giftMonth);const free=state.redemptions[0].id;
+ await b.getByRole('button',{name:'免费兑换本次',exact:true}).click();await b.getByRole('dialog').locator('p.form-error[role=alert]').filter({hasText:'本月赠送名额或价格有更新'}).waitFor();assert.equal((await api(b,'reading/state',undefined,'GET')).data.growth.balance,100);await b.getByRole('button',{name:'刷新商城',exact:true}).click();await b.getByRole('dialog').waitFor({state:'hidden'});
+ await b.locator('#family-reward-shop').getByRole('button',{name:'查看模拟月度游戏详情',exact:true}).click();await b.getByText(/^本次暂扣/).waitFor();assert.equal((await b.locator('.exchange-totals strong').first().innerText()).replace(/\s/g,''),'7个小脚步');await b.getByRole('dialog').screenshot({path:out+'/monthly-gift-paid.png'});await b.getByRole('button',{name:'7 个小脚步兑换',exact:true}).click();await b.getByRole('dialog').waitFor({state:'hidden'});
+ state=(await api(b,'reading/state',undefined,'GET')).data;assert.equal(state.growth.balance,93);assert.equal(state.redemptions.length,2);const paid=state.redemptions.find(r=>r.cost===7);assert.ok(paid);assert.equal(state.rewards[0].usage.monthCount,2);assert.equal(state.rewards[0].monthlyFreeRemaining,0);assert.equal(state.rewards[0].expiresOn,null);await b.reload();await b.getByText('本月赠送已用完',{exact:true}).first().waitFor();await b.locator('#family-reward-shop').screenshot({path:out+'/shop-paid.png'});assert.equal((await api(b,'reading/homework-deadlines',undefined,'GET')).status,403);assert.equal((await api(b,'reading/homework-deadlines',{revision:1,rules:[]},'PATCH')).status,403);
+ assert.equal((await api(parent,'reading/redemptions/'+free,{status:'approved'},'PATCH')).status,200);assert.equal((await api(parent,'reading/redemptions/'+free,{status:'fulfilled'},'PATCH')).status,200);assert.equal((await api(parent,'reading/redemptions/'+paid.id,{status:'rejected'},'PATCH')).status,200);state=(await api(b,'reading/state',undefined,'GET')).data;assert.equal(state.growth.balance,100);assert.equal(state.rewards[0].monthlyFreeRemaining,0);
+ assert.equal((await api(b,'reading/rewards/'+state.rewards[0].id,{title:'不能修改',cost:1},'PATCH')).status,403);assert.deepEqual(errors,[]);console.log('TIMED_SETTINGS_RETRY_DATE_RANGE_PERSISTENCE_PRICE_FREE_PAID_STALE_QUOTE_CHILD_PERMISSIONS_OK',process.env.SMOKE_BROWSER);
+}finally{await browser.close();}

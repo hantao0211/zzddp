@@ -1,3 +1,5 @@
+import {deadlineMatch} from "../../domain/homework-deadlines";
+import {homeworkCompletedAt} from "../../domain/homework-completed-at";
 import {homeworkTaskDetail} from "../../domain/homework-task-detail";
 import {taskSubmission} from "../../domain/task-submission";
 import {shanghaiDay} from "../../domain/homework";
@@ -11,18 +13,16 @@ import type { ReadingStore } from "../reading/store";
 export class HomeworkRewards {
   private timer?: ReturnType<typeof setInterval>;
   private checked = new Map<string, string>();
-  private points?: number;
+  private points?: string;
   readonly startDate: string;
   constructor(private homework: HomeworkStore, private reading: ReadingStore) { this.startDate = reading.enableHomeworkRewards(); }
   tick() {
-    const points = this.reading.homeworkRewardRules().dailyPoints;
+    const points = JSON.stringify([this.reading.homeworkRewardRules(),this.reading.deadlines.settings().revision,this.reading.today()]);
     if (points !== this.points) { this.checked.clear(); this.points = points; }
-    if (!points) return;
-    const earned = new Set(this.reading.homeworkRewardDates());
     const days = this.homework.db.prepare("SELECT date,revision FROM days WHERE date>=? AND date<=? AND status IN ('processed','needs_rescan')").all(this.startDate, this.reading.today()) as { date: string; revision: number }[];
     for (const day of days) {
       const revision = `${day.revision}:${this.homework.completions.revision(day.date)}`;
-      if (earned.has(day.date) || this.checked.get(day.date) === revision) continue;
+      if (this.checked.get(day.date) === revision) continue;
       const snapshot = this.homework.snapshot(day.date);
       if (snapshot.pending) continue;
       if (isHomeworkDayComplete(snapshot)) {
@@ -33,7 +33,10 @@ export class HomeworkRewards {
           return uploads.length?Math.max(...uploads.map(u=>Date.parse(u.createdAt))):NaN;
         });
         const completedAt=times.length&&times.every(Number.isFinite)?Math.max(...times):NaN;
-        this.reading.creditHomework(day.date,day.revision,{completedAt,backfilled:!Number.isFinite(completedAt)||shanghaiDay(completedAt)!==day.date});
+        const receivedAt=homeworkCompletedAt(snapshot),plan=this.reading.deadlines.plan(day.date);
+        const onTime=!!plan&&receivedAt<=this.reading.now()&&!!deadlineMatch(day.date,plan.rule,receivedAt);
+        this.reading.creditHomework(day.date,day.revision,onTime?{completedAt:receivedAt,backfilled:false}:{completedAt,backfilled:!Number.isFinite(completedAt)||shanghaiDay(completedAt)!==day.date});
+        if(!snapshot.dayPlan?.noHomework)this.reading.transaction(()=>this.reading.deadlines.credit(day.date,receivedAt));
       }
       this.checked.set(day.date, revision);
     }
@@ -51,5 +54,5 @@ export class HomeworkRewards {
       earnedSteps: this.reading.earnedSteps(snapshot.date),
     };
   }
-  status(date: string) { return this.reading.homeworkRewardStatus(date); }
+  status(date: string, snapshot?:HomeworkSnapshot) { const timed=this.reading.deadlines.status(date,snapshot&&isHomeworkDayComplete(snapshot)?homeworkCompletedAt(snapshot):undefined);return {...this.reading.homeworkRewardStatus(date),...(timed?{timed}:{})}; }
 }

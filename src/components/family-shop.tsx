@@ -14,7 +14,7 @@ import {addDays,money,shoppingCost,type RewardContract} from "@/domain/growth-ec
 type Props={data:ReadingState;refresh:(message:string)=>Promise<void>};
 const call=(path:string,value?:unknown,method="POST")=>accountRequest("reading/"+path,value,method);
 const message=(e:unknown)=>e instanceof Error?e.message:"没有保存，请稍后重试。";
-function blocked(r:Reward,data:ReadingState){return rewardExpired(r,data.today)?"本期已到期":r.monthLimit&&(r.usage?.monthCount||0)>=r.monthLimit?"本月名额已用完":r.yearLimit&&(r.usage?.yearCount||0)>=r.yearLimit?"今年名额已用完":r.kind==="shopping"&&r.usage?.remainingCents===0?"本月额度已用完":"";}
+function blocked(r:Reward,data:ReadingState){return rewardExpired(r,data.today)?"本期已到期":r.monthLimit&&(r.usage?.monthCount||0)>=r.monthLimit?"本月次数已用完":r.yearLimit&&(r.usage?.yearCount||0)>=r.yearLimit?"今年名额已用完":r.kind==="shopping"&&r.usage?.remainingCents===0?"本月额度已用完":"";}
 function Exchange({reward:r,data,refresh,close}:Props&{reward:Reward;close:()=>void}){
  const ref=useRef<HTMLDialogElement>(null),[amount,setAmount]=useState(""),[busy,setBusy]=useState(false),[error,setError]=useState("");
  const request=useRef<{id:string;amountCents?:number}|null>(null),[history,setHistory]=useState<RewardContract[]|null>(null);
@@ -72,6 +72,7 @@ function Exchange({reward:r,data,refresh,close}:Props&{reward:Reward;close:()=>v
    {shopping&&<label className="exchange-amount-field">本次实际购物金额（元）<input type="number" inputMode="decimal" min="0.01" step="0.01" max={budget/100} value={amount} required disabled={busy||!!restriction} onChange={e=>setAmount(e.target.value)}/></label>}
    <div className={shopping?"reading-dialog-body shopping-exchange-content":undefined}>
     {shopping&&<p>每个小脚步对应 {money(r.rateCents||200)} 元；本月还可购物 {money(r.usage?.remainingCents??r.monthlyBudgetCents??0)} 元。</p>}
+    {!shopping&&r.monthlyFreeCount>0&&<p>正常价格：每次 {r.cost} 个小脚步。{cost===0&&!restriction?`本次使用月度赠送名额，抵免 ${r.cost} 个小脚步，实际扣除 0 个。`:""}</p>}
     <div className="exchange-totals">
      <div>{!shopping&&cost===0?"本次免费":"本次暂扣"}<strong>{needsAmount?"—":<StepAmount value={cost}/>}</strong></div>
      <div>当前余额<strong><StepAmount value={data.growth.balance}/></strong></div>
@@ -89,7 +90,7 @@ function Exchange({reward:r,data,refresh,close}:Props&{reward:Reward;close:()=>v
    </div>
     <div className="exchange-actions">
      <button type="submit" className="button primary" disabled={busy||!!unavailable} aria-describedby={!busy&&unavailable?"exchange-blocked-reason":undefined}>
-      {busy?"正在申请…":"确认申请兑换"}
+      {busy?"正在申请…":!shopping&&cost===0&&!restriction?"免费兑换本次":!shopping?`${cost} 个小脚步兑换`:"确认申请兑换"}
      </button>
      {!!r.version&&<button type="button" className="button primary plum-action" onClick={openHistory} disabled={loadingHistory||busy} aria-busy={loadingHistory}>
       <History size={17} aria-hidden="true"/>{loadingHistory?"正在读取记录…":"查看约定与更正记录"}
@@ -110,15 +111,17 @@ export function FamilyRewardShop({data,refresh}:Props) {
   <div className={layout.view==="grid"?"reading-rewards mall-grid":"journal-item-list shop-list"}>{rewards.map(r=>{
    const status=blocked(r,data);
    const amount=r.kind==="shopping" ? `本月剩余${money(r.usage?.remainingCents??r.monthlyBudgetCents??0)}元` : r.valueCents ? `最高${money(r.valueCents)}元` : null;
-   const priceLabel=r.kind==="shopping" ? `每${money(r.rateCents||200)}元` : "消耗";
-   const priceSteps=r.kind==="shopping" ? 1 : (r.nextCost??r.cost);
+   const priceLabel=r.kind==="shopping" ? `每${money(r.rateCents||200)}元` : "每次";
+   const priceSteps=r.kind==="shopping" ? 1 : r.cost;
    return <article key={r.id}><button className="mall-item journal-tile" aria-label={`查看${r.title}详情`} aria-describedby={`mall-price-${r.id} mall-terms-${r.id} mall-date-${r.id}`} onClick={()=>setSelected(r)}>
     <span className="mall-item-heading journal-tile-heading"><span className="mall-item-icon journal-tile-icon"><RewardIcon icon={r.icon} title={r.title}/></span><h3 className="journal-tile-title">{r.title}</h3></span>
     <strong className="journal-tile-value mall-price" aria-hidden="true">
-     {priceSteps===0?<span>本月免费</span>:<><span className="mall-price-label">{priceLabel}</span><span className="reading-token"><Footprints size={18}/><span>×{priceSteps}</span></span></>}
+     <span className="mall-price-label">{priceLabel}</span><span className="reading-token"><Footprints size={18}/><span>×{priceSteps}</span></span>
     </strong>
-    <span className="visually-hidden" id={`mall-price-${r.id}`}>{priceSteps===0?"本月免费，不扣小脚步":<>{priceLabel}{r.kind==="shopping" && "消耗"}{priceSteps}个小脚步</>}</span>
+    <span className="visually-hidden" id={`mall-price-${r.id}`}>{priceLabel}{r.kind==="shopping" && "消耗"}{priceSteps}个小脚步</span>
     <span className="mall-terms" id={`mall-terms-${r.id}`}>
+     {!status&&r.kind!=="shopping"&&(r.nextCost??r.cost)===0&&<strong className="mall-availability">本次免费</strong>}
+     {r.monthlyFreeCount>0&&!status&&<small className="journal-tile-note">{(r.monthlyFreeRemaining??0)>0?`本月赠送剩余 ${r.monthlyFreeRemaining} 次，月底失效`:"本月赠送已用完"}</small>}
      <span className="mall-frequency">
       {rewardFrequency(r)}
      </span>

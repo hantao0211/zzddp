@@ -55,7 +55,7 @@ export type UploadView = {
   target?: UploadTarget | null;
   id: string; date: string; kind: "memo" | "homework"; createdAt: string; status: UploadStatus; note: string;
   subjects: z.infer<typeof SubjectSchema>[]; aiMs: number; issues: { pageId: string | null; message: string }[];
-  files: { id: string; name: string; size: number; stored: boolean; partial?: boolean; pages: { id: string; number: number }[] }[];
+  files: { id: string; name: string; size: number; stored: boolean; storedAt?: string; partial?: boolean; pages: { id: string; number: number }[] }[];
 };
 export type GardenProgress = { homeworkComplete: boolean; readingLogged: boolean; earnedSteps: number };
 export type HomeworkSnapshot = {

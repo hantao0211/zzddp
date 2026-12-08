@@ -1,3 +1,4 @@
+import {HomeworkDeadlines} from "./homework-deadlines";
 import {CardWallet} from "./card-wallet";
 import {BoostCards} from "./boost-cards";
 import type {AwardTiming} from "../../domain/boost-cards";
@@ -21,6 +22,7 @@ type Row={id:string;book_id:string;version:number;date:string;start_page:number;
 export type ReadingJob={id:number;log_id:string;version:number;attempts:number};
 export class BookEditConflict extends HomeworkError { readonly code="BOOK_UPDATED"; constructor(){super(409,"书籍信息刚更新过，请读取最新信息后再保存。你的填写仍保留。");} }
 export class ReadingStore{
+ readonly deadlines:HomeworkDeadlines;
  readonly db:DatabaseSync;readonly shop:FamilyShop;readonly activities:Activities;readonly boosts:BoostCards;readonly wallet:CardWallet;
  constructor(readonly directory:string,readonly now=Date.now){mkdirSync(directory,{recursive:true,mode:0o700});mkdirSync(join(directory,"images"),{recursive:true,mode:0o700});this.db=new DatabaseSync(join(directory,"reading.sqlite"));this.db.exec(`PRAGMA journal_mode=WAL;PRAGMA synchronous=FULL;PRAGMA busy_timeout=5000;
  CREATE TABLE IF NOT EXISTS books(id TEXT PRIMARY KEY,data TEXT NOT NULL,finished INTEGER NOT NULL DEFAULT 0,created_at TEXT NOT NULL);
@@ -47,7 +49,7 @@ export class ReadingStore{
  CREATE TABLE IF NOT EXISTS lookup_budget(day TEXT PRIMARY KEY,calls INTEGER NOT NULL DEFAULT 0);
  CREATE TABLE IF NOT EXISTS audit(id TEXT PRIMARY KEY,actor TEXT NOT NULL,action TEXT NOT NULL,target TEXT NOT NULL,created_at TEXT NOT NULL);
  UPDATE review_jobs SET status=CASE WHEN attempts<3 THEN 'queued' ELSE 'failed' END WHERE status='running';UPDATE logs SET review_status=COALESCE((SELECT status FROM review_jobs WHERE log_id=logs.id AND version=logs.version),'failed') WHERE review_status='running' AND NOT EXISTS(SELECT 1 FROM deleted_reading_logs WHERE deleted_reading_logs.id=logs.id);`);
- this.shop=new FamilyShop(this);this.activities=new Activities(this);this.boosts=new BoostCards(this);this.wallet=new CardWallet(this);
+ this.shop=new FamilyShop(this);this.activities=new Activities(this);this.boosts=new BoostCards(this);this.wallet=new CardWallet(this);this.deadlines=new HomeworkDeadlines(this);
 
  }
  close(){this.db.close();} transaction<T>(work:()=>T):T{this.db.exec("BEGIN IMMEDIATE");try{const v=work();this.db.exec("COMMIT");return v;}catch(e){this.db.exec("ROLLBACK");throw e;}}

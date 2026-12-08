@@ -9,7 +9,7 @@ import { needsReviewTraceUpdate } from "./review-policy";
 export const HOMEWORK_DAILY_STEPS = 1;
 export const HomeworkRewardRulesSchema = z.object({ dailyPoints: z.number().int().min(0).max(100) }).strict();
 export type HomeworkRewardRules = z.infer<typeof HomeworkRewardRulesSchema>;
-export type HomeworkRewardStatus = { points: number; eligible: boolean; earned: boolean };
+export type HomeworkRewardStatus = { points: number; eligible: boolean; earned: boolean; timed?: import("./homework-deadlines").HomeworkDeadlineStatus };
 export function isHomeworkDayComplete(snapshot: HomeworkSnapshot): boolean {
   const report = snapshot.report;
   if (snapshot.pending || (snapshot.status !== "processed" && snapshot.status !== "needs_rescan") || !report?.memoId || report.date !== snapshot.date || !report.tasks.length || report.unclassified.length) return false;

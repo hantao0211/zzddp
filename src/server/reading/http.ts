@@ -60,6 +60,8 @@ export class ReadingHTTP{
  if(path==="/economy/setup"&&req.method==="POST"){z.object({}).strict().parse(await body());send(res,installFamilyPlan(this.store,viewer.id));return;}
  if(path==="/activity-rule"&&req.method==="PATCH"){send(res,this.store.activities.changeRule(await body(),viewer));return;}
  if(path==="/activity-rules"&&req.method==="PATCH"){send(res,this.store.activities.setRules(await body(),viewer));return;}
+ if(path==="/homework-deadlines"&&req.method==="GET"){if(!isParent(viewer))throw new HomeworkError(403,"请家长查看奖励设置。");send(res,this.store.deadlines.settings());return;}
+ if(path==="/homework-deadlines"&&req.method==="PATCH"){send(res,this.store.deadlines.save(await body(),viewer));return;}
  if(path==="/homework-rules"&&req.method==="PATCH"){send(res,this.store.setHomeworkRewardRules(await body(),viewer));return;}
  if(path==="/rules"&&req.method==="PATCH"){send(res,this.store.setRules(await body(),viewer.id));return;}
  const rewardIcon=path.match(/^\/rewards\/([a-f0-9-]{36})\/icon$/);if(rewardIcon&&req.method==="PATCH"){send(res,this.store.shop.setIcon(rewardIcon[1],await body(),viewer.id));return;}

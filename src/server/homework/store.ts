@@ -47,6 +47,7 @@ export class HomeworkStore {
     this.db.exec(`PRAGMA journal_mode=WAL; PRAGMA synchronous=FULL; PRAGMA foreign_keys=ON; PRAGMA busy_timeout=5000;
       CREATE TABLE IF NOT EXISTS uploads (id TEXT PRIMARY KEY, fingerprint TEXT UNIQUE NOT NULL, date TEXT NOT NULL, kind TEXT NOT NULL, created_at TEXT NOT NULL, status TEXT NOT NULL, note TEXT NOT NULL DEFAULT '', result TEXT, subjects TEXT NOT NULL DEFAULT '[]', ai_ms INTEGER NOT NULL DEFAULT 0);
       CREATE TABLE IF NOT EXISTS files (id TEXT PRIMARY KEY, upload_id TEXT NOT NULL REFERENCES uploads(id), name TEXT NOT NULL, size INTEGER NOT NULL, sha256 TEXT NOT NULL, stored INTEGER NOT NULL DEFAULT 0, mime TEXT);
+      CREATE TABLE IF NOT EXISTS upload_receipts(file_id TEXT PRIMARY KEY,stored_at TEXT NOT NULL);
       CREATE TABLE IF NOT EXISTS pages (id TEXT PRIMARY KEY, file_id TEXT NOT NULL REFERENCES files(id), number INTEGER NOT NULL);
       CREATE TABLE IF NOT EXISTS days (date TEXT PRIMARY KEY, revision INTEGER NOT NULL DEFAULT 0, report TEXT, status TEXT NOT NULL DEFAULT 'queued', note TEXT NOT NULL DEFAULT '');
       CREATE TABLE IF NOT EXISTS jobs (id INTEGER PRIMARY KEY AUTOINCREMENT, key TEXT UNIQUE NOT NULL, kind TEXT NOT NULL, upload_id TEXT, date TEXT NOT NULL, revision INTEGER NOT NULL DEFAULT 0, status TEXT NOT NULL DEFAULT 'queued', attempts INTEGER NOT NULL DEFAULT 0, next_at INTEGER NOT NULL DEFAULT 0);
@@ -88,7 +89,7 @@ export class HomeworkStore {
     const scopeSource = u.kind === "homework" ? this.scopes.sourceForUpload(u) : undefined;
     const result = u.result ? u.kind === "memo" ? effectiveMemo(this, u).result : JSON.parse(u.result) : null;
     const issues: UploadView["issues"] = result ? u.kind === "memo" ? result.uncertainties.map((message: string) => ({ pageId: null, message })) : result.pages.flatMap((p: { fileId: string; readable: boolean; subject: string | null; uncertainties: string[] }) => [...(!p.readable ? ["这一页关键内容看不清，请对准整页补拍。"] : []), ...(!p.subject ? ["这一页暂不能确定科目。"] : []), ...p.uncertainties].map((message) => ({ pageId: p.fileId, message }))) : [];
-    return { scopeSource, ...(readUploadTarget(this, u.id) ? { target: readUploadTarget(this, u.id) } : {}), id: u.id, date: u.date, kind: u.kind, createdAt: u.created_at, status: u.status, note: u.status === "processed" ? u.note.replace("正在对照已上传作业", "可在当天作业查看查缺结果").replace("正在对照当天备忘录查缺", "可在当天作业查看查缺结果") : u.note, subjects: JSON.parse(u.subjects), aiMs: u.ai_ms, issues, files: this.files(id).map((f) => ({ id: f.id, name: f.name, size: f.size, stored: !!f.stored, ...(f.partial ? {partial:true} : {}), pages: this.pages(f.id).map((p) => ({ id: p.id, number: p.number })) })) };
+    return { scopeSource, ...(readUploadTarget(this, u.id) ? { target: readUploadTarget(this, u.id) } : {}), id: u.id, date: u.date, kind: u.kind, createdAt: u.created_at, status: u.status, note: u.status === "processed" ? u.note.replace("正在对照已上传作业", "可在当天作业查看查缺结果").replace("正在对照当天备忘录查缺", "可在当天作业查看查缺结果") : u.note, subjects: JSON.parse(u.subjects), aiMs: u.ai_ms, issues, files: this.files(id).map((f) => ({ id: f.id, name: f.name, size: f.size, stored: !!f.stored, storedAt: (this.db.prepare("SELECT stored_at FROM upload_receipts WHERE file_id=?").get(f.id) as {stored_at:string}|undefined)?.stored_at, ...(f.partial ? {partial:true} : {}), pages: this.pages(f.id).map((p) => ({ id: p.id, number: p.number })) })) };
   }
   begin(input: UploadInput) {
     if (input.targetTaskId && input.kind !== "homework") throw new HomeworkError(400, "备忘录不能指定作业。");
@@ -134,7 +135,7 @@ export class HomeworkStore {
       return this.view(id);
     });
   }
-  stored(id: string, mime: string) { this.db.prepare("UPDATE files SET stored=1,mime=? WHERE id=?").run(mime, id); }
+  stored(id: string, mime: string) { this.transaction(()=>{ const file=this.db.prepare("SELECT stored FROM files WHERE id=?").get(id); if(!file)return; if(!file.stored)this.db.prepare("INSERT OR IGNORE INTO upload_receipts VALUES(?,?)").run(id,new Date(this.now()).toISOString()); this.db.prepare("UPDATE files SET stored=1,mime=? WHERE id=?").run(mime, id); }); }
   bump(date: string) {
     this.db.prepare("INSERT INTO days(date,revision,status,note) VALUES(?,1,'queued','正在整理当天资料。') ON CONFLICT(date) DO UPDATE SET revision=revision+1,status='queued',note='正在整理当天资料。'").run(date);
     const revision = this.revision(date);

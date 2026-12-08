@@ -1,4 +1,5 @@
 "use client";
+import {HomeworkDeadlineStatus} from "./homework-deadline-status";
 import { HomeworkUploadList } from "./homework-upload-list";
 import { BackLabel } from "./back-label";
 import { PracticeCenter } from "./practice-center";
@@ -261,6 +262,7 @@ export function HomeworkApp({ onDemo, onDateChange, active=true }: { onDemo: () 
             <button onClick={() => chooseUpload("memo")}><span><ClipboardList size={25} aria-hidden="true"/></span><div><strong>拍备忘录</strong><small>记下今天要做什么</small></div></button>
             <button onClick={() => chooseUpload("homework")} className="study-primary-upload"><span><Camera size={25} aria-hidden="true"/></span><div><strong>交作业</strong><small>照片、扫描件都可以</small></div></button>
           </div>}
+          {!dayPlan.noHomework&&snapshot?.homeworkReward?.timed&&<HomeworkDeadlineStatus value={snapshot.homeworkReward.timed}/>}
           {summary && <section className="hw-home-summary" aria-label="作业概况">
             <div className="hw-summary-heading">{progressTitle}<div><button className="text-button study-edit-list" onClick={() => setMemoEdit({})}><Pencil size={15} aria-hidden="true" />修改清单</button></div></div>
             {snapshot?.pending&&snapshot.report&&<p className="hw-summary-processing" role="status"><LoaderCircle size={15} className="spin" aria-hidden="true"/><span>{snapshot.memoEdits?.length ? "清单已更新，小步正在按新要求重新检查。" : `${snapshot.processing?.memo ? "新备忘录" : "新照片"}在后台整理，下面保留上次结果，可继续交作业。`}</span></p>}
