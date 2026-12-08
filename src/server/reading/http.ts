@@ -47,6 +47,8 @@ export class ReadingHTTP{
  }
  const book=path.match(/^\/books\/([a-f0-9-]{36})\/finished$/);if(book&&req.method==="POST"){const v=z.object({finished:z.boolean()}).strict().parse(await body());send(res,this.store.finishBook(book[1],v.finished,viewer.id));return;}
  if(path==="/logs"&&req.method==="POST"){send(res,this.store.save(await body(),viewer));return;}
+ const reply=path.match(/^\/logs\/([a-f0-9-]{36})\/reply$/);
+ if(reply&&req.method==="POST"){send(res,this.store.saveReply(reply[1],await body(),viewer));return;}
  const log=path.match(/^\/logs\/([a-f0-9-]{36})(?:\/(retry))?$/);if(log){if(req.method==="DELETE"&&!log[2]){send(res,this.store.removeLog(log[1],await body(),viewer));return;}if(req.method==="GET"&&!log[2]){send(res,this.store.log(log[1],viewer));return;}if(req.method==="POST"&&log[2]){z.object({}).strict().parse(await body());send(res,this.store.retry(log[1],viewer));return;}}
  const image=path.match(/^\/images\/([a-f0-9-]{36})$/);if(image&&req.method==="GET"){const data=this.store.image(image[1]);res.writeHead(200,{"Content-Type":data.mime,"Content-Length":data.bytes.length,"Content-Disposition":"inline","Content-Security-Policy":"default-src 'none'; sandbox","Cross-Origin-Resource-Policy":"same-origin"});res.end(data.bytes);return;}
  if(path==="/redemptions"&&req.method==="POST"){const v=RedemptionInputSchema.parse(await body());send(res,this.store.redeem(v.id,v.rewardId,viewer,{revision:v.revision,quote:v.quote,amountCents:v.amountCents}));return;}
@@ -63,10 +65,10 @@ export class ReadingHTTP{
  if(path==="/homework-deadlines"&&req.method==="GET"){if(!isParent(viewer))throw new HomeworkError(403,"请家长查看奖励设置。");send(res,this.store.deadlines.settings());return;}
  if(path==="/homework-deadlines"&&req.method==="PATCH"){send(res,this.store.deadlines.save(await body(),viewer));return;}
  if(path==="/homework-rules"&&req.method==="PATCH"){send(res,this.store.setHomeworkRewardRules(await body(),viewer));return;}
- if(path==="/rules"&&req.method==="PATCH"){send(res,this.store.setRules(await body(),viewer.id));return;}
- const rewardIcon=path.match(/^\/rewards\/([a-f0-9-]{36})\/icon$/);if(rewardIcon&&req.method==="PATCH"){send(res,this.store.shop.setIcon(rewardIcon[1],await body(),viewer.id));return;}
  if(path==="/reading-repair-rules"&&req.method==="PATCH"){send(res,this.store.wallet.setRules(await body(),viewer));return;}
  if(path==="/boost-rules"&&req.method==="PATCH"){send(res,this.store.boosts.setRules(await body(),viewer));return;}
+ if(path==="/rules"&&req.method==="PATCH"){send(res,this.store.setRules(await body(),viewer.id));return;}
+ const rewardIcon=path.match(/^\/rewards\/([a-f0-9-]{36})\/icon$/);if(rewardIcon&&req.method==="PATCH"){send(res,this.store.shop.setIcon(rewardIcon[1],await body(),viewer.id));return;}
  const reward=path.match(/^\/rewards(?:\/([a-f0-9-]{36}))?$/);if(reward?.[1]&&req.method==="DELETE"){send(res,this.store.shop.remove(reward[1],await body(),viewer));return;}if(reward&&req.method===(reward[1]?"PATCH":"POST")){send(res,this.store.saveReward(await body(),viewer.id,reward[1]));return;}
  const redemption=path.match(/^\/redemptions\/([a-f0-9-]{36})$/);if(redemption&&req.method==="PATCH"){const v=z.object({status:z.enum(["approved","rejected","fulfilled"])}).strict().parse(await body());send(res,this.store.decide(redemption[1],v.status,viewer.id));return;}
  throw new HomeworkError(404,"没有找到这个阅读功能。");

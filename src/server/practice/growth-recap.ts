@@ -2,7 +2,7 @@ import type { GrowthRecap, SubjectRecap } from "../../domain/growth-recap";
 import { isSignatureRecord } from "../../domain/grading-signature";
 import type { PracticeStore } from "./store";
 
-export function growthRecap(store: PracticeStore, start: string, end: string): GrowthRecap {
+export function growthRecap(store: PracticeStore, start: string, end: string, period?: "week"|"month"|"term"): GrowthRecap {
   const subjects = new Map<string, SubjectRecap>();
   function count(subject: string, verdict: string, complete: boolean) {
     const judged = verdict === "correct" || verdict === "wrong";
@@ -41,8 +41,16 @@ export function growthRecap(store: PracticeStore, start: string, end: string): G
 
   const reading = store.reading.db.prepare(`SELECT COUNT(DISTINCT book_id) books, COUNT(DISTINCT date) days,
     COALESCE(SUM(minutes),0) minutes FROM active_reading_logs WHERE date BETWEEN ? AND ?`).get(start,end) as Omit<GrowthRecap["reading"],"finished">;
-  const marks = store.reading.db.prepare(`SELECT COUNT(DISTINCT target) n FROM audit
-    WHERE action IN ('book-finished:true','book-status:finished') AND date(created_at,'+8 hours') BETWEEN ? AND ?`).get(start,end);
+  const marks = store.reading.db.prepare(`WITH completions AS (
+    SELECT COALESCE(json_extract(b.data,'$.finishedOn'),
+      (SELECT MIN(l.date) FROM active_reading_logs l WHERE l.book_id=b.id
+       AND l.end_page>=json_extract(b.data,'$.totalPages'))) AS finished_on FROM books b
+
+  ) SELECT COUNT(*) n FROM completions WHERE
+    (length(finished_on)=10 AND finished_on BETWEEN ? AND ?) OR
+    (length(finished_on)=7 AND ? AND finished_on||'-01' >= ?
+      AND min(date(finished_on||'-01','+1 month','-1 day'), ?) <= ?)`)
+    .get(start,end,Number(period!=="week"),start,store.reading.today(),end);
   return { subjects: [...subjects.values()].sort((a,b)=>b.judged-a.judged || a.subject.localeCompare(b.subject,"zh")),
     reading: {...reading, finished: Number(marks?.n)}, steps: store.reading.earnedSteps(start,end) };
 }

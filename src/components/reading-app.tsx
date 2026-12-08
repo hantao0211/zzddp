@@ -11,12 +11,14 @@ import {BookOpen,Book,BookCheck,Bookmark,ChevronDown,Plus,Clock3,Flame,Sparkles,
 import {useStudyNavigation} from "./study-navigation";
 import {useStudyRefresh} from "./app-interactions";
 import {AdminIdentity, AdminNavigation, useAdminSection} from "./admin-navigation";
-import {GraduationCap, Store} from "lucide-react";
+import {GraduationCap, LibraryBig, Store} from "lucide-react";
 import {StudyShell} from "./study-shell";
 import {StudyPageHeading} from "./study-page-heading";
 import { BookFlip, GrowingSprout } from "./study-tab-illustrations";
 import {parseBookQuery,isBookCollection} from "@/domain/book-query";
 import {ReadingLogDelete,type ReadingDeleteResult} from "./reading-log-delete";
+import {ReadingReplyVoice} from "./reading-reply-voice";
+import {ReadingFinishDate} from "./reading-finish-date";
 import {ReadingBookEditor} from "./reading-book-editor";
 import {ReadingCheckinDialog} from "./reading-checkin-dialog";
 import {AccountLogin,accountRequest,sessionChanged} from "./account-login";
@@ -39,6 +41,12 @@ const call=(path:string,value?:unknown,method="POST")=>accountRequest("reading/"
 const errorText=(e:unknown)=>e instanceof Error?e.message:"操作未完成，请稍后重试。";
 const emptyForm=()=>({id:crypto.randomUUID(),version:0,bookId:"",date:"",startPage:1,endPage:1,minutes:0,summary:"",chapter:"",reflection:"",excerpt:"",keepImage:true,separateSession:false});
 const shelfIcons={unread:Book,wanted:Bookmark,reading:BookOpen,finished:BookCheck};
+const dailyReadingHeadings={
+ timing:{label:"正在阅读",Icon:BookFlip},
+ completed:{label:"今日阅读已完成",Icon:BookCheck},
+ ready:{label:"今天读这本",Icon:Bookmark},
+ choose:{label:"选本书开始读",Icon:LibraryBig},
+};
 
 function bookStatus(book:ReadingBook):ShelfStatus {
  return book.shelfStatus ?? (book.finished?"finished":book.logCount?"reading":"unread");
@@ -58,6 +66,7 @@ function ShelfStatusPicker({status,label,disabled,onChange}:{
 
 function BookPicker({close,added}:{close:()=>void;added:(b:ReadingBook)=>void}){
  const [query,setQuery]=useState(""),[results,setResults]=useState<CatalogBook[]>([]),[note,setNote]=useState(""),[searching,setSearching]=useState(false),[searchError,setSearchError]=useState(""),[busy,setBusy]=useState(false),[error,setError]=useState("");
+ const [finishedOn,setFinishedOn]=useState("");
  const [shelfStatus,setShelfStatus]=useState<ShelfStatus>("unread");
  const [book,setBook]=useState({title:"",author:"",isbn:"",publisher:"",totalPages:"",catalogId:null as string|null});
  const ref=useRef<HTMLDialogElement>(null);useEffect(()=>{ref.current?.showModal();return()=>ref.current?.close();},[]);
@@ -89,15 +98,51 @@ function BookPicker({close,added}:{close:()=>void;added:(b:ReadingBook)=>void}){
  }}/><button type="button" className="button secondary book-barcode-scan" disabled={busy||searching||scanning} onClick={()=>photoInput.current?.click()}>
  {scanning?<LoaderCircle size={18} className="spin" aria-hidden="true"/>:<Camera size={18} aria-hidden="true"/>}
  {searching?"正在查书…":scanning?"正在识别…":"拍书背查 ISBN"}
- </button><details ref={catalog} className="reading-catalog"><summary><Search size={17} aria-hidden="true"/>用书名或 ISBN 查找</summary><form className="reading-search" onSubmit={e=>{e.preventDefault();if(!searching&&!scanning)void lookup(query);}}><label>书名或ISBN<input value={query} onChange={e=>{setQuery(e.target.value);setResults([]);setNote("");setSearchError("");}} disabled={searching||scanning} aria-describedby="book-search-hint" maxLength={100} placeholder="输入书名或书背面的ISBN" required minLength={2}/></label><button className="button primary" disabled={searching||scanning}>{searching?<LoaderCircle size={18} aria-hidden="true"/>:<Search size={18} aria-hidden="true"/>}{searching?"正在查找…":"查找"}</button></form><p id="book-search-hint" className="reading-muted">输入书名，或书背面条形码旁的ISBN；其他编号可能无法查书。</p>{searchError&&<p className="form-error" role="alert">{searchError}</p>}{note&&<p role="status">{note}</p>}<div className="reading-search-results">{results.map(b=><button key={b.id} onClick={()=>{setBook({title:b.title,author:b.author,isbn:b.isbn,publisher:b.publisher,totalPages:isBookCollection(b.title)?"":b.totalPages?.toString()||"",catalogId:b.id});setResults([]);setNote(isBookCollection(b.title)?"这是套装书目。只读其中一本时，请改为单册书名，总页数填单册页数。":"已填入书籍信息，请核对版本后加入书架。");}}><BookOpen aria-hidden="true"/><span><strong>{b.title}</strong><small>{b.author} · {b.publisher}{b.isbn&&` · ${b.isbn}`}</small></span><ChevronRight aria-hidden="true"/></button>)}</div></details><form onSubmit={async e=>{e.preventDefault();setBusy(true);setError("");try{const b=await call("books",{...book,shelfStatus,totalPages:book.totalPages?Number(book.totalPages):null});added(b);}catch(e){setError(errorText(e));}finally{setBusy(false);}}}><p className="reading-muted">查到的书请核对版本，书目信息不等于AI已有全文。</p><label>书名<input value={book.title} onChange={e=>setBook({...book,title:e.target.value,catalogId:null})} maxLength={150} required/></label><div className="reading-fields"><label>作者（选填）<input value={book.author} onChange={e=>setBook({...book,author:e.target.value,catalogId:null})} maxLength={150}/></label><label>总页数（选填）<input type="number" min={1} max={20000} value={book.totalPages} onChange={e=>setBook({...book,totalPages:e.target.value})}/></label></div><div className="reading-add-status">书架状态 <ShelfStatusPicker status={shelfStatus} label="书架状态" disabled={busy} onChange={setShelfStatus}/></div><details><summary>版本信息（选填）</summary><label>ISBN<input value={book.isbn} onChange={e=>setBook({...book,isbn:e.target.value,catalogId:null})} maxLength={20}/></label><label>出版社<input value={book.publisher} onChange={e=>setBook({...book,publisher:e.target.value,catalogId:null})} maxLength={150}/></label></details>{error&&<p className="form-error" role="alert">{error}</p>}<button className="button primary" disabled={busy}><Plus size={18} aria-hidden="true"/>{busy?"正在添加…":"加入我的书架"}</button></form></div></dialog>;
+ </button><details ref={catalog} className="reading-catalog"><summary><Search size={17} aria-hidden="true"/>用书名或 ISBN 查找</summary><form className="reading-search" onSubmit={e=>{e.preventDefault();if(!searching&&!scanning)void lookup(query);}}><label>书名或ISBN<input value={query} onChange={e=>{setQuery(e.target.value);setResults([]);setNote("");setSearchError("");}} disabled={searching||scanning} aria-describedby="book-search-hint" maxLength={100} placeholder="输入书名或书背面的ISBN" required minLength={2}/></label><button className="button primary" disabled={searching||scanning}>{searching?<LoaderCircle size={18} aria-hidden="true"/>:<Search size={18} aria-hidden="true"/>}{searching?"正在查找…":"查找"}</button></form><p id="book-search-hint" className="reading-muted">输入书名，或书背面条形码旁的ISBN；其他编号可能无法查书。</p>{searchError&&<p className="form-error" role="alert">{searchError}</p>}{note&&<p role="status">{note}</p>}<div className="reading-search-results">{results.map(b=><button key={b.id} onClick={()=>{setBook({title:b.title,author:b.author,isbn:b.isbn,publisher:b.publisher,totalPages:isBookCollection(b.title)?"":b.totalPages?.toString()||"",catalogId:b.id});setResults([]);setNote(isBookCollection(b.title)?"这是套装书目。只读其中一本时，请改为单册书名，总页数填单册页数。":"已填入书籍信息，请核对版本后加入书架。");}}><BookOpen aria-hidden="true"/><span><strong>{b.title}</strong><small>{b.author} · {b.publisher}{b.isbn&&` · ${b.isbn}`}</small></span><ChevronRight aria-hidden="true"/></button>)}</div></details><form onSubmit={async e=>{e.preventDefault();setBusy(true);setError("");try{const b=await call("books",{...book,shelfStatus,finishedOn:shelfStatus==="finished"&&finishedOn||null,totalPages:book.totalPages?Number(book.totalPages):null});added(b);}catch(e){setError(errorText(e));}finally{setBusy(false);}}}><p className="reading-muted">查到的书请核对版本，书目信息不等于AI已有全文。</p><label>书名<input value={book.title} onChange={e=>setBook({...book,title:e.target.value,catalogId:null})} maxLength={150} required/></label><div className="reading-fields"><label>作者（选填）<input value={book.author} onChange={e=>setBook({...book,author:e.target.value,catalogId:null})} maxLength={150}/></label><label>总页数（选填）<input type="number" min={1} max={20000} value={book.totalPages} onChange={e=>setBook({...book,totalPages:e.target.value})}/></label></div><div className="reading-add-status">书架状态 <ShelfStatusPicker status={shelfStatus} label="书架状态" disabled={busy} onChange={setShelfStatus}/></div>{shelfStatus==="finished"&&<ReadingFinishDate value={finishedOn} change={setFinishedOn}/>}<details><summary>版本信息（选填）</summary><label>ISBN<input value={book.isbn} onChange={e=>setBook({...book,isbn:e.target.value,catalogId:null})} maxLength={20}/></label><label>出版社<input value={book.publisher} onChange={e=>setBook({...book,publisher:e.target.value,catalogId:null})} maxLength={150}/></label></details>{error&&<p className="form-error" role="alert">{error}</p>}<button className="button primary" disabled={busy}><Plus size={18} aria-hidden="true"/>{busy?"正在添加…":"加入我的书架"}</button></form></div></dialog>;
 }
 function ReadingCheckInStatus({log}:{log:ReadingLog}){
  return log.bookStreak>=2?<span className="reading-book-streak" aria-label={`${log.date}已打卡，这本书截至当天连读${log.bookStreak}天`} title="同一本书按阅读日期计算，同一天只计一次"><Sprout size={15} aria-hidden="true"/>连读{log.bookStreak}天</span>:<StatusIndicator kind="done">已打卡</StatusIndicator>;
 }
-function ReadingReviewCard({log,book,refresh,edit,ask,remove,parent}:{parent:boolean;log:ReadingLog;book?:ReadingBook;refresh:()=>Promise<void>;edit:(l:ReadingLog)=>void;ask:(l:ReadingLog)=>void;remove:(l:ReadingLog)=>void}){
- const [error,setError]=useState("");return <article className="reading-record"><div className="reading-record-heading"><span className="reading-book-icon"><BookOpen aria-hidden="true"/></span><div><h3>{book?.title||"阅读记录"}</h3><p className="reading-record-meta"><time dateTime={log.date}>{log.date}</time><span>· {log.startPage}—{log.endPage}页</span><span>· {log.minutes}分钟</span>{log.backfilled&&<span>· 补记</span>}</p></div><ReadingCheckInStatus log={log}/></div><p className="reading-summary">{log.summary}</p>{log.reflection&&<p>我的想法：{log.reflection}</p>}
- {log.reviewStatus==="done"&&log.review?<div className="reading-feedback"><h4><Sparkles size={18} aria-hidden="true"/>小步的阅读反馈</h4><p>{log.review.summaryFeedback}</p>{log.review.strengths.map((s,i)=><p className="reading-strength" key={i}><Check size={16} aria-hidden="true"/>{s}</p>)}{log.review.nextStep&&<p>{log.review.nextStep}</p>}<div className="reading-evidence-status"><StatusIndicator kind={log.review.comparison==="consistent"?"received":"uncertain"}>{log.review.comparison==="consistent"?"已对照提供的片段":log.review.comparison==="possible_mismatch"?"有一点值得再聊聊":"内容准确性暂未核对"}</StatusIndicator></div>{log.review.followUpQuestion&&<p className="reading-small-question"><MessageCircle size={18} aria-hidden="true"/>{log.review.followUpQuestion}</p>}<details><summary>评价依据与范围</summary><p>{log.review.comparisonReason}</p>{log.review.evidenceQuote&&<blockquote>{log.review.evidenceQuote}</blockquote>}<p>{log.review.timingNote}</p>{log.excerpt&&<p>你提供的原文：{log.excerpt}</p>}{log.imageId&&<img className="reading-evidence-image" loading="lazy" src={`/assistant-api/reading/images/${log.imageId}`} alt="这次阅读补充的书页照片"/>}</details></div>:<div className="reading-muted"><StatusIndicator kind={log.reviewStatus==="failed"?"uncertain":"pending"}>{log.reviewStatus==="failed"?"评价暂未完成，打卡和小脚步已保存。":"小步正在读你的概括，打卡和小脚步已保存。"}</StatusIndicator>{log.reviewStatus==="failed"&&log.canEdit&&<button className="button primary compact" onClick={async()=>{try{await call(`logs/${log.id}/retry`,{});await refresh();}catch(e){setError(errorText(e));}}}>重试评价</button>}</div>}
- <ReadingActualTime log={log} parent={parent} refresh={refresh}/><div className="reading-record-actions"><button className="text-button" onClick={()=>ask(log)}><MessageCircle size={17} aria-hidden="true"/>和小步聊这次阅读</button>{log.canEdit&&<button className="text-button" onClick={()=>edit(log)}><NotebookPen size={17} aria-hidden="true"/>修改记录</button>}{log.canEdit&&<button className="text-button reading-delete-link" onClick={()=>remove(log)}><Trash2 size={16} aria-hidden="true"/>删除记录</button>}</div>{error&&<p role="alert" className="form-error">{error}</p>}</article>;
+function currentReply(log:ReadingLog){
+ return log.replies?.find(r=>r.version===log.version&&r.question===log.review?.followUpQuestion.trim());
+}
+function ReadingQuestion({log,saved,active}:{active:boolean;log:ReadingLog;saved:(updated:ReadingLog)=>void}){
+ const question=log.review!.followUpQuestion.trim(),reply=currentReply(log);
+ const [draft,setDraft]=useState(""),[editRevision,setEditRevision]=useState<number|null>(null);
+ const [busy,setBusy]=useState(false),[error,setError]=useState("");
+ const [voiceBusy,setVoiceBusy]=useState(false);
+ const writing=!reply||editRevision!==null;
+ return <section className="reading-question">
+  <h4><MessageCircle size={17} aria-hidden="true"/>小步想问你</h4>
+  <p>{question}</p>
+  {writing?<form onSubmit={async e=>{
+   e.preventDefault();if(busy||voiceBusy||!draft.trim()||draft.length>2000)return;
+   setBusy(true);setError("");
+   try{
+    const updated=await call(`logs/${log.id}/reply`,{version:log.version,question,answer:draft.trim(),revision:editRevision??0}) as ReadingLog;
+    saved(updated);setEditRevision(null);setDraft("");
+   }catch(e){setError(errorText(e));}finally{setBusy(false);}
+  }}>
+   <ReadingReplyVoice active={active} disabled={busy} onBusy={setVoiceBusy} onText={text=>setDraft(current=>current+(current?"\n":"")+text)}/>
+   <label>我的回答<textarea rows={2} maxLength={2000} value={draft} disabled={busy} placeholder="用自己的话说说吧…" onChange={e=>setDraft(e.target.value)}/></label>
+   <button className="button primary compact" disabled={busy||voiceBusy||!draft.trim()||draft.length>2000}>{busy?"正在保存…":reply?"保存修改":"发给小步"}</button>
+   {draft.length>2000&&<p role="alert" className="form-error">回答超过2000字，请精简后再发送，识别内容已保留。</p>}
+   {reply&&<button type="button" className="text-button" disabled={busy} onClick={()=>{setEditRevision(null);setError("");}}>取消</button>}
+   {error&&<p role="alert" className="form-error">{error}</p>}
+  </form>:<div className="reading-saved-answer"><h4>孩子的回答</h4><p>{reply.answer}</p>
+   <button className="text-button" onClick={()=>{setDraft(reply.answer);setEditRevision(reply.revision);}}>修改回答</button></div>}
+ </section>;
+}
+function ReadingReviewCard({log,book,refresh,edit,ask,remove,saved,parent,active}:{active:boolean;parent:boolean;saved:(updated:ReadingLog)=>void;log:ReadingLog;book?:ReadingBook;refresh:()=>Promise<void>;edit:(l:ReadingLog)=>void;ask:(l:ReadingLog)=>void;remove:(l:ReadingLog)=>void}){
+ const [error,setError]=useState("");return <article className="reading-record"><div className="reading-record-heading"><span className="reading-book-icon"><BookOpen aria-hidden="true"/></span><div><h3>{book?.title||"阅读记录"}</h3><p className="reading-record-meta"><time dateTime={log.date}>{log.date}</time><span>· {log.startPage}—{log.endPage}页</span><span>· {log.minutes}分钟</span>{log.backfilled&&<span>· 补记</span>}</p></div><ReadingCheckInStatus log={log}/></div>
+ <ReadingActualTime log={log} parent={parent} refresh={refresh}/><div className="reading-child-entry">
+  <h4>孩子的阅读讲述</h4>
+  <p className="reading-summary">{log.summary}</p>
+  {log.reflection && <><h4>孩子的读后感想</h4><p className="reading-summary">{log.reflection}</p></>}
+ </div>
+ {log.reviewStatus==="done"&&log.review?<div className="reading-feedback"><h4><Sparkles size={18} aria-hidden="true"/>小步的阅读反馈</h4><p>{log.review.summaryFeedback}</p>{log.review.strengths.map((s,i)=><p className="reading-strength" key={i}><Check size={16} aria-hidden="true"/>{s}</p>)}{log.review.nextStep&&<p>{log.review.nextStep}</p>}<div className="reading-evidence-status"><StatusIndicator kind={log.review.comparison==="consistent"?"received":"uncertain"}>{log.review.comparison==="consistent"?"已对照提供的片段":log.review.comparison==="possible_mismatch"?"有一点值得再聊聊":"内容准确性暂未核对"}</StatusIndicator></div>{log.review.followUpQuestion.trim()&&<ReadingQuestion active={active} key={JSON.stringify([log.id,log.version,log.review.followUpQuestion])} log={log} saved={saved}/>}<details><summary>评价依据与范围</summary><p>{log.review.comparisonReason}</p>{log.review.evidenceQuote&&<blockquote>{log.review.evidenceQuote}</blockquote>}<p>{log.review.timingNote}</p>{log.excerpt&&<p>你提供的原文：{log.excerpt}</p>}{log.imageId&&<img className="reading-evidence-image" loading="lazy" src={`/assistant-api/reading/images/${log.imageId}`} alt="这次阅读补充的书页照片"/>}</details></div>:<div className="reading-muted"><StatusIndicator kind={log.reviewStatus==="failed"?"uncertain":"pending"}>{log.reviewStatus==="failed"?"评价暂未完成，打卡和小脚步已保存。":"小步正在读你的概括，打卡和小脚步已保存。"}</StatusIndicator>{log.reviewStatus==="failed"&&log.canEdit&&<button className="button primary compact" onClick={async()=>{try{await call(`logs/${log.id}/retry`,{});await refresh();}catch(e){setError(errorText(e));}}}>重试评价</button>}</div>}
+ {log.replies?.filter(r=>r!==currentReply(log)).map(r=><section className="reading-question" key={JSON.stringify([r.version,r.question])}><h4>此前小步的追问</h4><p>{r.question}</p><h4>孩子的回答</h4><p>{r.answer}</p></section>)}
+ <div className="reading-record-actions"><button className="text-button" onClick={()=>ask(log)}><MessageCircle size={17} aria-hidden="true"/>和小步聊这次阅读</button>{log.canEdit&&<button className="text-button" onClick={()=>edit(log)}><NotebookPen size={17} aria-hidden="true"/>修改记录</button>}{log.canEdit&&<button className="text-button reading-delete-link" onClick={()=>remove(log)}><Trash2 size={16} aria-hidden="true"/>删除记录</button>}</div>{error&&<p role="alert" className="form-error">{error}</p>}</article>;
 }
 function ReadingTimer({startedAt,active}:{startedAt:number|null;active:boolean}){
  const [seconds,setSeconds]=useState(0);
@@ -140,9 +185,16 @@ export function ReadingApp({active=true}:{active?:boolean}={}){
    const r=await call("logs",{...form,...(photo?{image:photo}:{})}) as {log:ReadingLog;book:ReadingBook;pointsAdded:number;reused?:boolean};
    if(epoch!==mutationEpoch.current)return;
    editingLogRef.current=r.log;savedReceipt.current=true;setReceipt({...r,wasEdit:form.version>0});
-   setData(current=>current?{...current,books:current.books.map(book=>book.id===r.book.id?r.book:book),logs:[r.log,...current.logs.filter(log=>log.id!==r.log.id)]}:current);
+   setData(current=>current?{...current,books:current.books.map(book=>book.id===r.book.id?r.book:book),logs:[r.log,...current.logs.filter(log=>log.id!==r.log.id)].sort((a,b)=>b.date.localeCompare(a.date)||b.createdAt.localeCompare(a.createdAt))}:current);
    setHistory(null);setHistoryRevision(value=>value+1);
   });
+ }
+ function replySaved(updated:ReadingLog){
+  loadSequence.current++;
+  const replace=(log:ReadingLog)=>log.id===updated.id?updated:log;
+  setData(state=>state?{...state,logs:state.logs.map(replace)}:state);
+  setHistory(state=>state?{...state,items:state.items.map(replace)}:state);
+  setHistoryRevision(value=>value+1);
  }
  function startAnotherReading(){resetReadingForm(receipt?.book??entryBook);}
  function resetReadingForm(book?:ReadingBook){if(!book||!data||busy)return;editingLogRef.current=null;savedReceipt.current=false;setReceipt(null);setForm({...emptyForm(),separateSession:true,date:data.today,bookId:book.id,...nextReadingPages(book)});setPhoto(undefined);setPhotoName("");setError("");setNotice("");formRef.current?.scrollIntoView({behavior:"smooth",block:"start"});}
@@ -196,17 +248,23 @@ export function ReadingApp({active=true}:{active?:boolean}={}){
  }
  const entryBook=data?.books.find(book=>book.id===form?.bookId);
  const readingBooks=data?.books.filter(book=>bookStatus(book)==="reading")??[];
- const currentBook=readingBooks.find(book=>book.id===preferredReadingId)
-  ?? readingBooks.find(book=>book.id===entryBook?.id) ?? readingBooks[0] ?? entryBook ?? data?.books[0];
+ const shelfBook=readingBooks.find(book=>book.id===preferredReadingId)
+  ?? readingBooks.find(book=>book.id===entryBook?.id) ?? readingBooks[0];
+ const timedBook=data?.books.find(book=>book.id===timer?.bookId);
+ const todayLog=data?.logs.find(log=>log.date===data.today);
+ const todayBook=data?.books.find(book=>book.id===todayLog?.bookId);
+ const currentBook=timedBook??todayBook??shelfBook??entryBook??data?.books[0];
+ const readingStatus=timedBook?"timing":todayBook?"completed":shelfBook?"ready":"choose";
+ const {label:statusHeading,Icon:DailyReadingIcon}=dailyReadingHeadings[readingStatus];
  const defaultPages=nextReadingPages(entryBook);
  const draftStarted=!!form&&(!!(form.summary||form.chapter||form.reflection||form.excerpt||form.minutes||photo)||
   form.startPage!==defaultPages.startPage||form.endPage!==defaultPages.endPage||form.date!==data?.today);
- const entryAction=timer?"返回阅读计时":receipt?"再记一次阅读":form?.version?"继续修改":draftStarted?"继续填写":"阅读打卡";
+ const entryAction=timer?"返回阅读计时":!receipt&&form?.version?"继续修改":!receipt&&draftStarted?"继续填写":todayBook?"再记一次阅读":"阅读打卡";
  const resumeEntry=!!(timer||(!receipt&&(form?.version||draftStarted)));
  function openHomeEntry(){
   if(!form||!currentBook||!data)return;
   setNotice("");
-  if(receipt){
+  if(receipt||(!resumeEntry&&todayBook)){
    resetReadingForm(currentBook);
   }else if(!resumeEntry&&form.bookId!==currentBook.id){
    setForm({...emptyForm(),date:data.today,bookId:currentBook.id,...nextReadingPages(currentBook)});
@@ -233,14 +291,18 @@ export function ReadingApp({active=true}:{active?:boolean}={}){
  {locked?<section className="card reading-auth"><h1>登录阅读空间</h1><p>与作业和小助手共用家庭账号。</p><AccountLogin legacy onSignedIn={()=>void load()}/></section>:!data||!form?<p role="status"><LoaderCircle className="spin"/>正在打开阅读空间…</p>:<>
  {tab==="reading"&&<><StudyPageHeading className="reading-heading" title="我的阅读手帐" subtitle={<><BookOpen size={16} aria-hidden="true"/><span>{data.stats.minutes ? `累计阅读 ${data.stats.minutes} 分钟` : "读一读，说一说"}</span></>} aside={<span className="reading-streak study-heading-badge"><Flame aria-hidden="true"/><span className="study-streak-value">连续<strong>{data.stats.currentStreak}</strong>天</span></span>}/>
  <div className="study-reading-main reading-journal-home">
- <section className="card">
-  <div className="reading-section-heading"><h2><BookFlip />{currentBook&&bookStatus(currentBook)==="reading"?"正在读":"我的读物"}</h2>
+ <section className="card" data-reading-status={readingStatus}>
+  <div className="reading-section-heading"><h2><DailyReadingIcon size={22} aria-hidden="true"/>{statusHeading}</h2>
    {data.books.length>0&&<button className="text-button" disabled={busy} onClick={()=>setAddBook(true)}><Plus size={18} aria-hidden="true"/>添加书籍</button>}
   </div>
   {currentBook?<div className="reading-current-book" data-current-book-id={currentBook.id}>
-   <span className="reading-pocket-cover" aria-hidden="true"><Bookmark size={18}/><BookOpen size={28}/></span>
+   <span className="reading-pocket-cover" aria-hidden="true">
+    <Bookmark size={18}/>
+    <span className="reading-pocket-title">{Array.from(currentBook.title.replace(/^[\s《〈「『]+/u,"")).slice(0,2).join("")}</span>
+    <BookOpen size={22}/>
+   </span>
    <div className="reading-current-copy"><h3>{currentBook.title}</h3>{currentBook.author&&<p>{currentBook.author}</p>}
-    <small>{currentBook.lastReadPage && bookStatus(currentBook)==="reading" ? `上次读到第 ${currentBook.lastReadPage} 页` : shelfStatusLabels[bookStatus(currentBook)]}{currentBook.totalPages ? ` · 共 ${currentBook.totalPages} 页` : ""}</small>
+    {readingStatus==="completed"&&todayLog?<small>本次读到第 {todayLog.endPage} 页 · {todayLog.minutes} 分钟</small>:<small>{currentBook.lastReadPage && bookStatus(currentBook)==="reading" ? `上次读到第 ${currentBook.lastReadPage} 页` : shelfStatusLabels[bookStatus(currentBook)]}{currentBook.totalPages ? ` · 共 ${currentBook.totalPages} 页` : ""}</small>}
     {resumeEntry&&entryBook&&entryBook.id!==currentBook.id&&<small>未完成的打卡 · {entryBook.title}</small>}
    </div>
    <button className="button primary reading-entry-trigger" disabled={busy||transcribing} onClick={openHomeEntry}>
@@ -278,20 +340,21 @@ export function ReadingApp({active=true}:{active?:boolean}={}){
       <span>{b.title}</span><Pencil size={13} aria-hidden="true"/>
      </button></h3>
      <p>{b.logCount || b.uniquePages || b.minutes
-      ? `已记录${b.uniquePages}${b.totalPages ? " / "+b.totalPages : ""}页 · ${b.minutes}分钟`
-      : `${b.totalPages ? "全"+b.totalPages+"页 · " : ""}暂无打卡`}</p>
+      ? `已读到第 ${b.furthestReadPage??b.lastReadPage??b.uniquePages} 页${b.totalPages ? " / 共 "+b.totalPages+" 页" : ""} · ${b.minutes}分钟`
+      : `${b.totalPages ? "全"+b.totalPages+"页 · " : ""}暂无打卡`}{b.finished&&b.finishedOn&&` · ${b.finishedOn} 读完`}</p>
     </div>
-    <ShelfStatusPicker status={bookStatus(b)} label={`《${b.title}》的阅读状态`} disabled={busy} onChange={status=>void action(async()=>{
+    {b.finishedAutomatically?<span className="reading-shelf-status shelf-finished" title="阅读记录已到末页，自动标记已读完"><BookCheck size={15} aria-hidden="true"/>已读完</span>:<ShelfStatusPicker status={bookStatus(b)} label={`《${b.title}》的阅读状态`} disabled={busy} onChange={status=>void action(async()=>{
      const updated:ReadingBook=await call(`books/${b.id}/status`,{status});
      if(loadedViewer.current!==data.viewer.id)return;
      loadSequence.current++;
      if(status==="reading")setPreferredReadingId(updated.id);
+     if(status==="finished"&&!updated.finishedOn)setEditingBook(updated);
      setData(current=>current?.viewer.id===data.viewer.id?{...current,books:current.books.map(book=>book.id===updated.id?updated:book)}:current);
-    })}/>
+    })}/>}
    </article>)}</div>
   {!data.books.length&&<p className="reading-muted">书架还是空的。</p>}
  </details>
- <section className="card"><h2><History size={21} aria-hidden="true"/>最近一次阅读</h2>{data.reviewBudget.used>=data.reviewBudget.limit&&<p className="reading-muted">今天AI评价额度已用完，排队记录会在后续继续评价；打卡和小脚步不受影响。</p>}{data.logs.slice(0,1).map(log=><ReadingReviewCard parent={data.viewer.role!=="child"} key={log.id} log={log} book={data.books.find(b=>b.id===log.bookId)} refresh={load} edit={edit} ask={ask} remove={setDeletingLog}/>)}{!data.logs.length&&<p className="reading-muted">第一次打卡后，这里会留下阅读脚印。</p>}<details className="reading-history" open={historyOpen} onToggle={e=>setHistoryOpen(e.currentTarget.open)}><summary>查看阅读历史</summary><div className="reading-history-filters"><label>按日期<select value={historyDate?"specific":"all"} onChange={e=>{setHistoryDate(e.target.value==="specific"?data.today:"");setHistoryPage(0);setExpandedHistoryId(null);}}><option value="all">全部日期</option><option value="specific">指定日期</option></select></label><label>按书籍<select value={historyBook} onChange={e=>{setHistoryBook(e.target.value);setHistoryPage(0);setExpandedHistoryId(null);}}><option value="">全部书籍</option>{data.books.map(b=><option key={b.id} value={b.id}>{b.title}</option>)}</select></label>{historyDate&&<label className="reading-history-specific-date">阅读日期<input type="date" value={historyDate} max={data.today} onChange={e=>{setHistoryDate(e.target.value);setHistoryPage(0);setExpandedHistoryId(null);}}/></label>}</div><div aria-busy={historyBusy}>{historyBusy&&<p className="reading-muted" role="status">正在加载阅读记录…</p>}{historyError&&<p className="form-error" role="alert">{historyError} <button className="button primary compact" disabled={historyBusy} onClick={()=>void filterHistory(historyRetryOffset.current)}>重试加载</button></p>}{visibleHistory&&<p className="reading-muted" role="status">{visibleHistory.total?`共${visibleHistory.total}条阅读记录 · 第${historyPage+1}/${Math.ceil(visibleHistory.total/HISTORY_PAGE_SIZE)}页`:"没有符合条件的阅读记录。"}</p>}{historyOpen&&(visibleHistory?.items||[]).map(log=><details className="reading-history-entry" key={log.id} open={expandedHistoryId===log.id} onToggle={e=>{const open=e.currentTarget.open;setExpandedHistoryId(current=>open?log.id:current===log.id?null:current);}}><summary><span className="reading-history-label"><strong>{data.books.find(b=>b.id===log.bookId)?.title||"阅读记录"}</strong><small>{log.date} · {log.startPage}—{log.endPage}页 · {log.minutes}分钟</small></span><span className="reading-history-meta"><ReadingCheckInStatus log={log}/><ChevronRight size={18} aria-hidden="true"/></span></summary>{expandedHistoryId===log.id&&<ReadingReviewCard parent={data.viewer.role!=="child"} log={log} book={data.books.find(b=>b.id===log.bookId)} refresh={load} edit={edit} ask={ask} remove={setDeletingLog}/>}</details>)}{visibleHistory&&visibleHistory.total>HISTORY_PAGE_SIZE&&<nav className="reading-history-pages" aria-label="阅读历史翻页"><button className="button secondary" disabled={historyBusy||historyPage===0} onClick={()=>{setHistoryPage(page=>page-1);setExpandedHistoryId(null);}}>上一页</button><span className="reading-muted">每页{HISTORY_PAGE_SIZE}条</span><button className="button secondary" disabled={historyBusy||(historyPage+1)*HISTORY_PAGE_SIZE>=visibleHistory.total} onClick={()=>{setHistoryPage(page=>page+1);setExpandedHistoryId(null);}}>下一页</button></nav>}</div></details></section></div></>}
+ <section className="card"><h2><History size={21} aria-hidden="true"/>最近一次阅读</h2>{data.reviewBudget.used>=data.reviewBudget.limit&&<p className="reading-muted">今天AI评价额度已用完，排队记录会在后续继续评价；打卡和小脚步不受影响。</p>}{data.logs.slice(0,1).map(log=><ReadingReviewCard active={active&&tab==="reading"} parent={data.viewer.role!=="child"} saved={replySaved} key={log.id} log={log} book={data.books.find(b=>b.id===log.bookId)} refresh={load} edit={edit} ask={ask} remove={setDeletingLog}/>)}{!data.logs.length&&<p className="reading-muted">第一次打卡后，这里会留下阅读脚印。</p>}<details className="reading-history" open={historyOpen} onToggle={e=>setHistoryOpen(e.currentTarget.open)}><summary>查看阅读历史</summary><div className="reading-history-filters"><label>按日期<select value={historyDate?"specific":"all"} onChange={e=>{setHistoryDate(e.target.value==="specific"?data.today:"");setHistoryPage(0);setExpandedHistoryId(null);}}><option value="all">全部日期</option><option value="specific">指定日期</option></select></label><label>按书籍<select value={historyBook} onChange={e=>{setHistoryBook(e.target.value);setHistoryPage(0);setExpandedHistoryId(null);}}><option value="">全部书籍</option>{data.books.map(b=><option key={b.id} value={b.id}>{b.title}</option>)}</select></label>{historyDate&&<label className="reading-history-specific-date">阅读日期<input type="date" value={historyDate} max={data.today} onChange={e=>{setHistoryDate(e.target.value);setHistoryPage(0);setExpandedHistoryId(null);}}/></label>}</div><div aria-busy={historyBusy}>{historyBusy&&<p className="reading-muted" role="status">正在加载阅读记录…</p>}{historyError&&<p className="form-error" role="alert">{historyError} <button className="button primary compact" disabled={historyBusy} onClick={()=>void filterHistory(historyRetryOffset.current)}>重试加载</button></p>}{visibleHistory&&<p className="reading-muted" role="status">{visibleHistory.total?`共${visibleHistory.total}条阅读记录 · 第${historyPage+1}/${Math.ceil(visibleHistory.total/HISTORY_PAGE_SIZE)}页`:"没有符合条件的阅读记录。"}</p>}{historyOpen&&(visibleHistory?.items||[]).map(log=><details className="reading-history-entry" key={log.id} open={expandedHistoryId===log.id} onToggle={e=>{const open=e.currentTarget.open;setExpandedHistoryId(current=>open?log.id:current===log.id?null:current);}}><summary><span className="reading-history-label"><strong>{data.books.find(b=>b.id===log.bookId)?.title||"阅读记录"}</strong><small>{log.date} · {log.startPage}—{log.endPage}页 · {log.minutes}分钟</small></span><span className="reading-history-meta">{log.review?.followUpQuestion.trim()||log.replies?.length?<small>{currentReply(log)||!log.review?.followUpQuestion.trim()?"已回答":"可回答"}</small>:null}<ReadingCheckInStatus log={log}/><ChevronRight size={18} aria-hidden="true"/></span></summary>{expandedHistoryId===log.id&&<ReadingReviewCard active={active&&tab==="reading"} parent={data.viewer.role!=="child"} saved={replySaved} log={log} book={data.books.find(b=>b.id===log.bookId)} refresh={load} edit={edit} ask={ask} remove={setDeletingLog}/>}</details>)}{visibleHistory&&visibleHistory.total>HISTORY_PAGE_SIZE&&<nav className="reading-history-pages" aria-label="阅读历史翻页"><button className="button secondary" disabled={historyBusy||historyPage===0} onClick={()=>{setHistoryPage(page=>page-1);setExpandedHistoryId(null);}}>上一页</button><span className="reading-muted">每页{HISTORY_PAGE_SIZE}条</span><button className="button secondary" disabled={historyBusy||(historyPage+1)*HISTORY_PAGE_SIZE>=visibleHistory.total} onClick={()=>{setHistoryPage(page=>page+1);setExpandedHistoryId(null);}}>下一页</button></nav>}</div></details></section></div></>}
  {tab==="growth"&&<><StudyPageHeading className="reading-heading growth-heading" title="我的小脚步" subtitle={data.studentProfile?<StudentProfileSummary profile={data.studentProfile}/>:<><Sprout size={16} aria-hidden="true"/><span>记录每一点成长</span></>} aside={<span className="reading-points study-heading-badge"><StepAmount value={data.growth.balance}/></span>}/>{active&&<GrowthRecapCard key={data.viewer.id} today={data.today}/>}{active&&<CardWalletPanel key={data.viewer.id} state={data.boosts} wallet={data.wallet} today={data.today} refresh={load}/>}<GrowthActivities data={data} refresh={async message=>{await load();setNotice(message);}}/><section className="card reading-homework-reward"><h2>{data.activities ? <Footprints aria-hidden="true"/> : <GrowingSprout />}每天作业，走一小步</h2>{(data.homeworkRewardRules?.dailyPoints??1)>0?<><p>当天作业全部做完，自动攒 <EarningAmount value={data.homeworkRewardRules?.dailyPoints??1} eligible={!data.growth.ledger.some(l=>l.kind==="homework"&&l.date===data.today)}/>。</p><p className="reading-muted">每天只奖励一次，不要求全部答对。可和阅读奖励一起攒，用来兑换心愿。</p></>:<p className="reading-muted">家长暂时关闭了作业完成奖励，已攒的小脚步会保留。</p>}</section><details className="card reading-growth-details"><summary><Flame size={19} aria-hidden="true"/>阅读成长与连续奖励</summary><div className="reading-stats">{[[Flame,"连续阅读",data.stats.currentStreak,"天"],[BookOpen,"累计阅读",data.stats.days,"天"],[Clock3,"累计时长",data.stats.minutes,"分钟"],[Check,"读完书籍",data.stats.booksFinished,"本"]].map(([Icon,label,value,unit])=>{const I=Icon as typeof Flame;return <div className="card" key={String(label)}><I aria-hidden="true"/><span>{String(label)}</span><strong>{String(value)}<small>{String(unit)}</small></strong></div>;})}</div><section className="card"><h2><Flame aria-hidden="true"/>连续阅读的小目标</h2><p>每日打卡攒 <EarningAmount value={data.rules.dailyPoints} eligible={!data.growth.ledger.some(l=>l.kind==="daily"&&l.date===data.today)}/>。断签不扣已有小脚步，累计成果会保留。</p><div className="reading-milestones">{data.rules.milestones.map(m=><span key={m.days} className={data.stats.currentStreak>=m.days?"reached":""}>{data.stats.currentStreak>=m.days?<Check aria-hidden="true"/>:<Flame aria-hidden="true"/>}<strong>{m.days}天</strong><EarningAmount value={m.points} eligible={!data.growth.ledger.some(l=>l.kind==="daily"&&l.date===data.today)&&m.days===data.stats.currentStreak+1}/></span>)}</div><p className="reading-muted">最长连续{data.stats.bestStreak}天 · 累计读{data.stats.pages}页（含重读）。{data.rules.backfillCounts?"补记可计入连续奖励。":"补记须由家长核实真实阅读，次日才补读不能续上前一天。"}</p><details><summary>最近的阅读日历</summary><div className="reading-calendar">{data.calendar.map(d=><span key={d.date}><CalendarDays size={15} aria-hidden="true"/>{d.date}{d.minutes>0?` · ${d.minutes}分钟`:""}{d.repaired?" · 已消耗补卡续签":d.backfilled?"（补记）":""}</span>)}</div></details></section></details><details className="card"><summary>小脚步明细 · 累计攒了{data.growth.earned}个小脚步</summary>{data.growth.ledger.map(l=><div className="reading-ledger" key={l.id}><span>{l.date} · {l.label}</span><strong><StepAmount value={l.points} signed/></strong></div>)}</details></>}
  {tab==="mall"&&<><StudyPageHeading className="reading-heading" title="我的心愿商城" subtitle={<><Heart size={16} aria-hidden="true"/><span>攒小步，换心愿</span></>} aside={<span className="reading-points study-heading-badge"><StepAmount value={data.growth.balance}/></span>}/><FamilyRewardShop data={data} refresh={async message=>{await load();setNotice(message);}}/><WishPanel data={data} refresh={async message=>{await load();setNotice(message);}}/><RedemptionHistory data={data} refresh={async message=>{await load();setNotice(message);}}/></>}
  {tab==="manage"&&<section className="card"><h1>这里需要家长账号</h1><a href="/admin/">打开家长登录</a></section>}

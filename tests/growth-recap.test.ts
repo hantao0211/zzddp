@@ -52,6 +52,6 @@ test("小结只统计期间有效作答，部分卷、签名和存疑不影响�
     assert.equal(english()?.denominator,1);
     homework.db.exec("UPDATE exams SET metadata='{}'");
     assert.equal(english()?.judged,1);
-    assert.equal(growthRecap(store,"2026-12-01","2026-12-31").reading.finished,1);
+    assert.equal(growthRecap(store,"2026-12-01","2026-12-31").reading.finished,0);
   } finally {homework.close();reading.close();rmSync(dir,{recursive:true,force:true});}
 });
