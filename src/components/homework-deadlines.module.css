@@ -1,13 +1,18 @@
-.settings { min-width:0; }
+.settings { min-width:0; --form-field-height:46px; }
 .settings form { display:grid; gap:16px; }
-.rule { min-width:0; border:1px solid var(--border, #baa9ae); border-radius:16px; padding:14px; display:grid; gap:12px; }
+.rule { min-width:0; min-inline-size:0; margin:0; border:1px solid var(--border, #baa9ae); border-radius:16px; padding:14px; display:grid; gap:12px; }
 .rule legend { padding:0 8px; }
-.pair { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:10px; align-items:end; }
+.pair { display:grid; grid-template-columns:repeat(auto-fit,minmax(min(100%,240px),1fr)); gap:16px; align-items:end; }
 .settings label { min-width:0; }
+.settings .pair > label { display:flex; flex-direction:column; gap:8px; margin:0; }
 .settings input,.settings select { min-width:0; max-width:100%; box-sizing:border-box; }
+.settings input:not([type=checkbox]),.settings select { width:100%; min-height:46px; }
+.settings input:is([type=date],[type=time]) { display:block; appearance:none; -webkit-appearance:none; min-inline-size:0; min-height:46px; }
+.settings input::-webkit-date-and-time-value { text-align:start; min-width:0; }
+.settings input::-webkit-datetime-edit { min-width:0; padding:0; }
 .tier { display:grid; gap:10px; padding-top:12px; border-top:1px solid var(--border, #baa9ae); }
 .actions { display:flex; gap:12px; flex-wrap:wrap; align-items:center; }
 .status { margin:12px 0; padding:12px; border:1px solid var(--border, #baa9ae); border-radius:12px; font-size:.9rem; }
 .status p { margin:6px 0; }
 .status ul { padding-left:20px; margin:6px 0; }
-@media (max-width:600px) { .pair { grid-template-columns:1fr; } }
+@media (max-width:600px) { .pair { grid-template-columns:minmax(0,1fr); } }
