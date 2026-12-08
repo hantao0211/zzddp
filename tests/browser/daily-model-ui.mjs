@@ -23,12 +23,12 @@ for(const engine of [chromium,webkit]){
    const provider=page.getByLabel('日常服务商'),save=page.getByRole('button',{name:'保存模型设置'});assert.equal(await provider.inputValue(),'deepseek');
    await page.getByLabel('日常模型 · DeepSeek').fill('deepseek-custom');await provider.selectOption('openai');
    const model=page.getByLabel('日常模型 · OpenAI');assert.equal(await model.inputValue(),'gpt-6.1-terra');await model.selectOption('gpt-6.1-sol');
-   assert.ok(await page.getByLabel('复核模型 · OpenAI').isDisabled());assert.ok(await page.getByRole('checkbox',{name:/DeepSeek 调用中断/}).isDisabled());
+   assert.ok(await page.getByLabel('复核模型 · OpenAI').isEnabled());await page.getByLabel('复核模型 · OpenAI').selectOption('gpt-6.1-sol');await page.getByText(/这不属于跨模型验证/).waitFor();await page.getByLabel('复核模型 · OpenAI').selectOption('gpt-6-luna');assert.ok(await page.getByRole('checkbox',{name:/DeepSeek 调用中断/}).isDisabled());
    await page.getByRole('note').filter({hasText:'OpenAI 负责日常任务'}).waitFor();
    await provider.selectOption('deepseek');assert.equal(await page.getByLabel('日常模型 · DeepSeek').inputValue(),'deepseek-custom');await provider.selectOption('openai');assert.equal(await model.inputValue(),'gpt-6.1-sol');
    fail=true;await save.click();await page.getByRole('status').filter({hasText:'原设置已保留'}).waitFor();assert.equal(policy.dailyModel,'deepseek-flash');
-   fail=false;await save.click();await page.getByRole('status').filter({hasText:'模型设置已保存'}).waitFor();assert.equal(policy.dailyProvider,'openai');assert.equal(policy.dailyModel,'gpt-6.1-sol');assert.equal(policy.dailyQuestions,0);
-   assert.equal(writes.length,2);await page.reload();await page.getByRole('button',{name:'家庭设置',exact:true}).click();assert.equal(await provider.inputValue(),'openai');assert.equal(await model.inputValue(),'gpt-6.1-sol');
+   fail=false;await save.click();await page.getByRole('status').filter({hasText:'模型设置已保存'}).waitFor();assert.equal(policy.dailyProvider,'openai');assert.equal(policy.dailyModel,'gpt-6.1-sol');assert.equal(policy.reviewModel,'gpt-6-luna');assert.equal(policy.dailyQuestions,0);
+   assert.equal(writes.length,2);await page.reload();await page.getByRole('button',{name:'家庭设置',exact:true}).click();assert.equal(await provider.inputValue(),'openai');assert.equal(await model.inputValue(),'gpt-6.1-sol');assert.equal(await page.getByLabel('复核模型 · OpenAI').inputValue(),'gpt-6-luna');
    assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=window.innerWidth));assert.deepEqual(errors,[]);
    if(process.env.SMOKE_OUTPUT_DIR&&width===390)await provider.locator('..').locator('..').screenshot({path:process.env.SMOKE_OUTPUT_DIR+'/'+engine.name()+'-daily-model.png'});
    await page.close();

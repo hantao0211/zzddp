@@ -512,7 +512,7 @@ test("dictation routes genuinely disputed spellings, and accepts independently a
       return schema.parse({scopeComplete:true,omittedLabels:[],checks:[{...first,questionId:input.questions[0].questionId,
         studentAnswer:(disputed?"louk":"lok")+"（原）；look（订正）"}]});
     }};
-    const policy = {policy:{dailyQuestions:3,monthlyUsd:3},async review(){paid++;return null}} as unknown as import("../src/server/ai/review-policy").ReviewPolicy;
+    const policy = {policy:{dailyQuestions:3,monthlyUsd:3},recoveredGradingRound:()=>false,async review(){paid++;return null}} as unknown as import("../src/server/ai/review-policy").ReviewPolicy;
     try {
       const grader = new HomeworkGrader(f.store,()=>ai,{images:()=>[]},undefined,policy);
       await grader.tick();
@@ -566,7 +566,7 @@ test("word copying accepts a single-word summary of two identical copies without
       if(task==="grade_homework") return schema.parse({scopeComplete:true,note:"",questions:[first]});
       assert.equal(task,"verify_homework_grading");
       return schema.parse({scopeComplete:true,omittedLabels:[],checks:[{...check,questionId:(input as {questions:{questionId:string}[]}).questions[0].questionId}]});
-    }}),{images:()=>[]},undefined,{policy:{dailyQuestions:3,monthlyUsd:3},review:()=>assert.fail("formatting triggered a paid review")} as any);
+    }}),{images:()=>[]},undefined,{policy:{dailyQuestions:3,monthlyUsd:3},recoveredGradingRound:()=>false,review:()=>assert.fail("formatting triggered a paid review")} as any);
     await grader.tick();
     assert.equal(f.store.grading.summary(date).correct,1);
     assert.equal(f.store.grading.results(date).batches[0].result?.questions[0].studentAnswer,"春风，春风");

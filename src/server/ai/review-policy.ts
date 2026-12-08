@@ -108,7 +108,7 @@ export class ReviewPolicy {
           if(call.current && !call.current()) this.waiting("作业要求已更新");
           const effective=call.probe ? policy : this.policy;
           const latest=this.totals();
-          if ((call.retryTask && !effective.retryFailedTasks) || (call.dailyTask ? effective.dailyProvider!=="openai" || effective.dailyModel!==model : effective.reviewModel!==model || effective.dailyProvider==="openai") || (latest.usedUsd*1e6+reserve)>Math.round(effective.monthlyUsd*1e6) || (!call.probe && !call.dailyTask && latest.today>=effective.dailyQuestions))
+          if ((call.retryTask && !effective.retryFailedTasks) || (call.dailyTask ? effective.dailyProvider!=="openai" || effective.dailyModel!==model : effective.reviewModel!==model) || (latest.usedUsd*1e6+reserve)>Math.round(effective.monthlyUsd*1e6) || (!call.probe && !call.dailyTask && latest.today>=effective.dailyQuestions))
             this.waiting("本期 OpenAI 预算不足或模型设置已更新");
           if (!call.probe && !call.dailyTask && !(call.retryTask && ["reading_review","reading_dialogue","tutor_answer","homework_dialogue"].includes(call.retryTask))) this.store.reserve();
           this.store.db.prepare("INSERT INTO model_reviews(key,day,title,reason,model,status,amount,probe,identity) VALUES(?,?,?,?,?,'running',?,?,?)")
@@ -201,7 +201,7 @@ export class ReviewPolicy {
       policy=ModelPolicySchema.parse({...policy,dailyProvider:policy.dailyProvider ?? old.dailyProvider});
       this.configuration(policy);
       if (policy.retryFailedTasks === undefined && old.retryFailedTasks !== undefined) policy={...policy,retryFailedTasks:old.retryFailedTasks};
-      const enabled=policy.dailyProvider!=="openai" && policy.monthlyUsd>0 && policy.dailyQuestions>0;
+      const enabled=policy.monthlyUsd>0 && policy.dailyQuestions>0;
       const probe=async (ai:VisionAI)=>{
         const result=await ai.run("check_model_image",z.object({color:z.enum(["红","橙","黄","绿","蓝","紫","黑","白"])}),{instruction:"这是一个合成图像测试。只返回 JSON 的 color 字段，从红、橙、黄、绿、蓝、紫、黑、白八个颜色中选择一个。"},[probeImage]);
         if(result.color!=="蓝") this.waiting("样图识读验证失败");
@@ -215,7 +215,7 @@ export class ReviewPolicy {
           this.store.db.prepare("UPDATE model_reviews SET status='done',outcome='样图通过' WHERE key=?").run(key);
         } catch { this.fail(key); this.waiting("日常模型样图验证未通过，请检查密钥、代理或预算。原设置已保留。"); }
       }
-      if(enabled && (old.dailyProvider==="openai" || policy.reviewModel!==old.reviewModel || !old.monthlyUsd || !old.dailyQuestions)) {
+      if(enabled && (policy.reviewModel!==old.reviewModel || !old.monthlyUsd || !old.dailyQuestions)) {
         const key=randomUUID();
         try {
           await probe(this.client(policy,{key,title:"模型设置",reason:"样图验证",probe:true}));
@@ -228,7 +228,6 @@ export class ReviewPolicy {
   }
   async review(identity:unknown, title:string,reason:string,metadata:unknown,photo:AIImage[],questionId:string,runId:string):Promise<{check:Review;key:string}|null> {
     const policy=this.policy;
-    if(policy.dailyProvider === "openai") return null;
     const digest=createHash("sha256").update(JSON.stringify(["blind-v1",identity,policy.dailyModel,policy.reviewModel])).digest("hex");
     const key=digest+"."+runId;
     const cached=this.store.db.prepare("SELECT key,result FROM model_reviews WHERE identity=? AND result IS NOT NULL LIMIT 1").get(digest);

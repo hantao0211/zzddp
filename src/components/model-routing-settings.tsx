@@ -59,8 +59,9 @@ export function ModelRoutingSettings({data,refresh}:{data:ModelOverview;refresh:
       {dailyProvider === "openai"
         ? <label>日常模型 · OpenAI<select value={draft.dailyModel} onChange={e=>setDraft({...draft,dailyModel:e.target.value})}>{reviewModels.map(m=><option key={m}>{m}</option>)}</select></label>
         : <label>日常模型 · DeepSeek<input required pattern="[A-Za-z0-9][A-Za-z0-9._:\-]{0,99}" value={draft.dailyModel} onChange={e=>setDraft({...draft,dailyModel:e.target.value})}/></label>}
-      {dailyProvider === "openai" && <p role="note">OpenAI 负责日常任务，费用计入下方月预算；原有两轮核对保留，不再额外调用 OpenAI 做跨模型复核或中断复测。语音识别和朗读服务不随此设置切换。</p>}
-      <label>复核模型 · OpenAI<select disabled={dailyProvider==="openai"} value={draft.reviewModel} onChange={e=>setDraft({...draft,reviewModel:e.target.value as typeof draft.reviewModel})}>{reviewModels.map(m=><option key={m}>{m}</option>)}</select></label>
+      {dailyProvider === "openai" && <p role="note">OpenAI 负责日常任务，费用计入下方月预算；原有两轮核对保留，疑题可按下方所选模型再独立复核。语音识别和朗读服务不随此设置切换。</p>}
+      <label>复核模型 · OpenAI<select value={draft.reviewModel} onChange={e=>setDraft({...draft,reviewModel:e.target.value as typeof draft.reviewModel})}>{reviewModels.map(m=><option key={m}>{m}</option>)}</select></label>
+      {dailyProvider === "openai" && <small>{draft.dailyModel === draft.reviewModel ? "与日常使用同一模型时，会另起一次独立复核；这不属于跨模型验证。" : "复核使用所选模型，与日常模型分别调用。"} 中断复测目前仅用于 DeepSeek 日常任务。</small>}
       <label>每月 OpenAI 预算（美元）<NumberInput min="0" max="1000" step="0.01" required value={draft.monthlyUsd} onValueChange={value=>setDraft({...draft,monthlyUsd:value})}/></label>
       <label>每日自动复核上限（次）<NumberInput min="0" max="100" required value={draft.dailyQuestions} onValueChange={value=>setDraft({...draft,dailyQuestions:value})}/></label>
       <label className="reading-checkbox"><input type="checkbox" disabled={dailyProvider==="openai"} checked={!!draft.retryFailedTasks} onChange={e=>setDraft({...draft,retryFailedTasks:e.target.checked})}/> DeepSeek 调用中断时，允许将本步骤的文字和图片交给 OpenAI 复测一次</label>
