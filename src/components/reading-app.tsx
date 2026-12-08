@@ -107,7 +107,8 @@ function BookPicker({close,added}:{close:()=>void;added:(b:ReadingBook)=>void}){
 }
 function ReadingCheckInStatus({log}:{log:ReadingLog}){
  if(log.pace?.status==="pending")return <StatusIndicator kind="uncertain">待纠正</StatusIndicator>;
- return log.bookStreak>=2?<span className="reading-book-streak" aria-label={`${log.date}已打卡，这本书截至当天连读${log.bookStreak}天`} title="同一本书按阅读日期计算，同一天只计一次"><Sprout size={15} aria-hidden="true"/>连读{log.bookStreak}天</span>:<StatusIndicator kind="done">已打卡</StatusIndicator>;
+ const days=log.readingStreak??log.bookStreak;
+ return days>=2?<span className="reading-book-streak" aria-label={`${log.date}已打卡，截至当天跨书籍连续阅读${days}天`} title="跨书籍按实际阅读日期累计，同一天只计一次；已消耗阅读补卡的日期可续上连续阅读"><Sprout size={15} aria-hidden="true"/>连续{days}天</span>:<StatusIndicator kind="done">已打卡</StatusIndicator>;
 }
 function currentReply(log:ReadingLog){
  return log.replies?.find(r=>r.version===log.version&&r.question===log.review?.followUpQuestion.trim());

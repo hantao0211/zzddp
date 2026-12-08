@@ -281,3 +281,12 @@ test("a server-timed session across Shanghai midnight earns on its start day; ma
   assert.equal(f.store.save(f.input(),child).pointsAdded,f.store.rules().dailyPoints);
  }finally{f.cleanup();}
 });
+
+test("history streaks span books and pages, deduplicate a day and follow verified repair dates",()=>{const f=fixture();try{
+ const other=f.store.addBook({title:"另一本模拟书",totalPages:100},child.id);const ids:string[]=[];
+ for(const day of [18,19,20]){f.setTime(`2026-11-${day}T10:00:00+08:00`);const input={...f.input(),bookId:day===20?other.id:f.book.id};ids.push(f.store.save(input,child).log.id);}
+ assert.equal(f.store.log(ids[2],child).bookStreak,1);assert.equal(f.store.log(ids[2],child).readingStreak,3);assert.equal(f.store.snapshot(child,1).logs[0].readingStreak,3);
+ const duplicate=f.store.save({...f.input(),bookId:other.id,separateSession:true},child).log;assert.equal(duplicate.readingStreak,3);
+ f.setTime("2026-11-22T10:00:00+08:00");const last=f.store.save(f.input(),child).log;assert.equal(last.readingStreak,1);
+ f.store.wallet.setRules({enabled:true,monthlyCount:1,countRewards:true},parent);const card=f.store.wallet.state().repairCards[0];f.store.wallet.useRepair(card.id,{date:"2026-11-21"},parent);assert.equal(f.store.log(last.id,child).readingStreak,5);assert.equal(f.store.log(ids[0],child).readingStreak,1);
+ }finally{f.cleanup();}});

@@ -124,11 +124,16 @@ export class ReadingStore{
   const days=this.db.prepare(`SELECT DISTINCT book_id AS bookId,date FROM active_reading_logs WHERE book_id IN (${ids.map(()=>"?").join(",")})`).all(...ids) as {bookId:string;date:string}[];
   return bookReadingStreaks(days);
  }
+ private readingRuns(){
+  const runs=new Map<string,number>();let previous="",run=0;
+  for(const date of this.streakDates()){run=previous===previousDay(date)?run+1:1;runs.set(date,run);previous=date;}
+  return runs;
+ }
  logs(ids:string[],viewer:Viewer){
   const runs=this.bookRuns(ids.map(id=>{const row=this.row(id);if(!row)throw new HomeworkError(404,"这条阅读记录不存在。");return row.book_id;}));
-  return ids.map(id=>this.log(id,viewer,runs));
+  const readingRuns=this.readingRuns();return ids.map(id=>this.log(id,viewer,runs,readingRuns));
  }
- log(id:string,viewer:Viewer,runs?:ReturnType<typeof bookReadingStreaks>):ReadingLog{const r=this.row(id);if(!r)throw new HomeworkError(404,"这条阅读记录不存在。");const actual=this.db.prepare("SELECT started_at,completed_at,verified_by FROM reading_actual_times WHERE log_id=?").get(id);return{...(actual?{actualTime:{startedAt:new Date(Number(actual.started_at)).toISOString(),completedAt:actual.completed_at===null?null:new Date(Number(actual.completed_at)).toISOString(),source:actual.verified_by==="timer"?"timer" as const:"parent" as const}}:{}),pace:this.achievements.pace(r),replies:this.replies(id),id:r.id,version:r.version,bookId:r.book_id,date:r.date,bookStreak:(runs??this.bookRuns([r.book_id])).get(r.book_id)?.get(r.date)??1,startPage:r.start_page,endPage:r.end_page,minutes:r.minutes,summary:r.summary,chapter:r.chapter,reflection:r.reflection,excerpt:r.excerpt,imageId:r.image_id,actorId:r.actor_id,backfilled:!!r.backfilled,createdAt:r.created_at,updatedAt:r.updated_at,reviewStatus:r.review_status,review:r.review?JSON.parse(r.review):null,canEdit:isParent(viewer)||r.actor_id===viewer.id};}
+ log(id:string,viewer:Viewer,runs?:ReturnType<typeof bookReadingStreaks>,readingRuns?:Map<string,number>):ReadingLog{const r=this.row(id);if(!r)throw new HomeworkError(404,"这条阅读记录不存在。");const actual=this.db.prepare("SELECT started_at,completed_at,verified_by FROM reading_actual_times WHERE log_id=?").get(id);return{...(actual?{actualTime:{startedAt:new Date(Number(actual.started_at)).toISOString(),completedAt:actual.completed_at===null?null:new Date(Number(actual.completed_at)).toISOString(),source:actual.verified_by==="timer"?"timer" as const:"parent" as const}}:{}),pace:this.achievements.pace(r),replies:this.replies(id),id:r.id,version:r.version,bookId:r.book_id,date:r.date,readingStreak:(readingRuns??this.readingRuns()).get(r.date)??0,bookStreak:(runs??this.bookRuns([r.book_id])).get(r.book_id)?.get(r.date)??1,startPage:r.start_page,endPage:r.end_page,minutes:r.minutes,summary:r.summary,chapter:r.chapter,reflection:r.reflection,excerpt:r.excerpt,imageId:r.image_id,actorId:r.actor_id,backfilled:!!r.backfilled,createdAt:r.created_at,updatedAt:r.updated_at,reviewStatus:r.review_status,review:r.review?JSON.parse(r.review):null,canEdit:isParent(viewer)||r.actor_id===viewer.id};}
  image(id:string){const row=this.db.prepare("SELECT mime FROM images WHERE id=?").get(id) as {mime:string}|undefined;if(!row)throw new HomeworkError(404,"阅读依据照片不存在。");return{mime:row.mime,bytes:readFileSync(join(this.directory,"images",id))};}
  startTimer(logId:string,bookId:string,viewer:Viewer){
   this.book(bookId);
