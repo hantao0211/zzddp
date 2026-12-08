@@ -103,6 +103,12 @@ function RecapPage({period,day,today,onDay,refresh,scope}: {
 export function GrowthRecapCard({today,refresh,scope="all"}:{today:string;refresh?:()=>Promise<void>;scope?:RewardScope}) {
   const [period,setPeriod]=useState<RecapPeriod|null>(null),[day,setDay]=useState(today);
   const inbox=useRewardInbox();
+  useEffect(()=>{
+    const target=inbox.selection;
+    if(scope==="practice"&&target?.kind==="practice"&&target.day&&target.period==="week"){
+      setDay(target.day);setPeriod("week");
+    }
+  },[scope,inbox.selection]);
   const pending=(p:RecapPeriod)=>inbox.data?.items.filter(i=>matchesScope(i.kind,scope)&&i.period===p&&i.status==="claimable")??[];
   const periods:RecapPeriod[]=scope==="practice"?["week"]:["week","month","term"];
   const title=scope==="reading"?"我的阅读时光":scope==="practice"?"我的答题足迹":"我的成长小结";
