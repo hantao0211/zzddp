@@ -29,8 +29,9 @@ function examStopError(reason: string | undefined) {
   }
 }
 
+export type AICallScope = { runId?: string; round?: string };
 export interface StructuredAI {
-  run<T>(task: AITask, schema: z.ZodType<T>, metadata: unknown, images?: AIImage[]): Promise<T>;
+  run<T>(task: AITask, schema: z.ZodType<T>, metadata: unknown, images?: AIImage[], scope?: AICallScope): Promise<T>;
 }
 
 export function validateAIImages(images: AIImage[]) {
@@ -38,6 +39,7 @@ export function validateAIImages(images: AIImage[]) {
 }
 
 export interface OpenAIAccounting {
+  fullTask?: boolean;
   beforeRequest(body: Record<string, unknown>): Promise<void>;
   usage(input: number, output: number): void;
 }
@@ -49,15 +51,16 @@ export class VisionAI implements StructuredAI {
     const userText = `${AI_INSTRUCTIONS[task]}\nJSON Schema：${JSON.stringify(z.toJSONSchema(schema))}\n任务数据：${JSON.stringify(metadata)}\n图片顺序：${JSON.stringify(images.map((image) => image.fileId))}`;
     const isDeepSeek = this.config.provider === "deepseek";
     const detailed = ["transcribe_essay","locate_exam_answers","transcribe_exam_answers","read_marked_exam", "generate_practice", "verify_practice", "index_curriculum", "grade_practice", "grade_homework", "verify_homework_grading", "assess_written_completion", "recheck_written_parts"].includes(task);
+    const outputLimit = ["tutor_answer", "reading_review", "reading_dialogue"].includes(task) ? 2048 : ["homework_dialogue","review_homework_question"].includes(task) ? 4096 : detailed ? 16000 : 8192;
     const body = isDeepSeek ? {
       model: this.config.model,
       messages: [{ role: "system", content: AI_SYSTEM_INSTRUCTIONS }, { role: "user", content: [{ type: "text", text: userText }, ...images.map((image) => ({ type: "image_url", image_url: { url: `data:${image.mimeType};base64,${image.base64}` } }))] }],
-      response_format: { type: "json_object" }, max_tokens: ["tutor_answer", "reading_review", "reading_dialogue"].includes(task) ? 2048 : ["homework_dialogue","review_homework_question"].includes(task) ? 4096 : detailed ? 16000 : 8192,
+      response_format: { type: "json_object" }, max_tokens: outputLimit,
       ...(["tutor_answer", "homework_dialogue", "review_homework_question", "reading_review", "reading_dialogue", "organize_homework"].includes(task) ? { thinking: { type: "disabled" } } : {}),
     } : {
       model: this.config.model, store: false, instructions: AI_SYSTEM_INSTRUCTIONS,
       input: [{ role: "user", content: [{ type: "input_text", text: userText }, ...images.map((image) => ({ type: "input_image", image_url: `data:${image.mimeType};base64,${image.base64}`, detail: "high" }))] }],
-      text: { format: { type: "json_object" } }, max_output_tokens: this.accounting ? 2048 : detailed ? 16000 : 8192, ...(this.accounting ? { service_tier: "default" } : {}),
+      text: { format: { type: "json_object" } }, max_output_tokens: this.accounting && !this.accounting.fullTask ? 2048 : outputLimit, ...(this.accounting ? { service_tier: "default" } : {}),
     };
     if (!isDeepSeek && this.accounting) await this.accounting.beforeRequest(body);
     let response: Response;
@@ -68,13 +71,15 @@ export class VisionAI implements StructuredAI {
         body: JSON.stringify(body), signal: AbortSignal.timeout(90_000),
       });
     } catch { throw new AIServiceError("NETWORK_ERROR", true, "AI服务暂时不可达，任务应保留后重试。"); }
-    if (!response.ok) throw new AIServiceError(`HTTP_${response.status}`, response.status === 429 || response.status >= 500, `AI服务返回${response.status}，不会将未处理资料标记为已完成。`);
+    if (!response.ok) throw new AIServiceError(`HTTP_${response.status}`, response.status === 408 || response.status === 429 || response.status >= 500, `AI服务返回${response.status}，不会将未处理资料标记为已完成。`);
     let payload: { usage?: { input_tokens?: number; output_tokens?: number }; choices?: { finish_reason?: string; message?: { content?: string } }[]; status?: string; incomplete_details?: { reason?: string }; output?: { content?: { type?: string; text?: string }[] }[] };
     try { payload = await response.json(); if (!payload || typeof payload !== "object") throw new Error("Invalid envelope"); }
     catch { throw new AIServiceError("INVALID_ENVELOPE", true, "AI响应格式不完整，结果未发布。"); }
     const usage = payload.usage;
     if (typeof usage?.input_tokens === "number" && typeof usage.output_tokens === "number" && this.accounting)
       this.accounting.usage(usage.input_tokens, usage.output_tokens);
+    if (isDeepSeek && payload.choices?.[0]?.finish_reason === "content_filter")
+      throw new AIServiceError(task.includes("exam") ? "EXAM_CONTENT_FILTER" : "CONTENT_FILTER", false, "AI 服务限制了这次输出。");
     if ((isDeepSeek && payload.choices?.[0]?.finish_reason !== "stop") || (!isDeepSeek && payload.status !== "completed")) {
       if (task === "transcribe_exam_answers" || task === "locate_exam_answers" || task === "read_marked_exam" || task === "index_exam_page")
         throw examStopError(isDeepSeek ? payload.choices?.[0]?.finish_reason : payload.incomplete_details?.reason);
@@ -82,6 +87,6 @@ export class VisionAI implements StructuredAI {
     }
     const text = isDeepSeek ? payload.choices?.[0]?.message?.content : payload.output?.flatMap((item) => item.content || []).filter((item) => item.type === "output_text").map((item) => item.text || "").join("");
     try { return schema.parse(JSON.parse(text || "")); }
-    catch { throw new AIServiceError("INVALID_RESULT", true, "AI结果不符合数据要求，保留原件等待重试。"); }
+    catch (error) { if (error instanceof AIServiceError) throw error; throw new AIServiceError("INVALID_RESULT", true, "AI结果不符合数据要求，保留原件等待重试。"); }
   }
 }

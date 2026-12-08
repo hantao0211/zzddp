@@ -17,7 +17,7 @@ import { HomeworkWorker } from "../homework/worker";
 import { ServerImages } from "../homework/images";
 import { HomeworkHTTP } from "../homework/http";
 import { HomeworkRewards } from "../homework/rewards";
-import { VisionAI, readAIConfiguration } from "../ai/provider";
+import { readAIConfiguration } from "../ai/provider";
 import { AssistantStore, readAssistantLimits } from "./store";
 import { DeepSeekSpeech } from "./speech";
 import { createAssistantServer } from "./server";
@@ -32,14 +32,14 @@ try {
   if (!origin) throw new Error("ASSISTANT_ORIGIN must be configured for this deployment");
   const homeworkStore = new HomeworkStore(join(process.env.ASSISTANT_STATE_DIRECTORY || "/var/lib/xiaobu-assistant", "learning"), Date.now, readReviewPolicy(), readWrittenCompletion(), readAutoGrading());
   const modelPolicy = new ReviewPolicy(homeworkStore,config);
-  const worker = new HomeworkWorker(homeworkStore, () => new VisionAI(modelPolicy.daily()), new ServerImages(homeworkStore),modelPolicy);
+  const worker = new HomeworkWorker(homeworkStore, () => modelPolicy.dailyClient(), new ServerImages(homeworkStore),modelPolicy);
   const port = Number(process.env.ASSISTANT_PORT || 3091);
   if (!Number.isInteger(port) || port < 1024 || port > 65535) throw new Error("Invalid port");
   const reading = new ReadingStore(join(process.env.ASSISTANT_STATE_DIRECTORY || "/var/lib/xiaobu-assistant", "reading"));
   const practices=new PracticeStore(homeworkStore,reading);
-  const practiceWorker=new PracticeWorker(practices,()=>new VisionAI(modelPolicy.daily()));
+  const practiceWorker=new PracticeWorker(practices,()=>modelPolicy.dailyClient());
   const homeworkRewards = new HomeworkRewards(homeworkStore, reading);
-  const readingWorker = new ReadingWorker(reading, () => new VisionAI(modelPolicy.daily()));
+  const readingWorker = new ReadingWorker(reading, () => modelPolicy.dailyClient());
   const server = createAssistantServer({
     reading: new ReadingHTTP(reading),
     accounts: new Accounts(process.env.ASSISTANT_STATE_DIRECTORY || "/var/lib/xiaobu-assistant"),
@@ -50,7 +50,7 @@ try {
     origin,
     accessHash: process.env.ASSISTANT_ACCESS_HASH || "",
     store: new AssistantStore(process.env.ASSISTANT_STATE_DIRECTORY || "/var/lib/xiaobu-assistant", Date.now, readAssistantLimits()),
-    ai: (signal) => new VisionAI(modelPolicy.daily(), (url, init) => fetch(url, { ...init, signal: AbortSignal.any([signal, ...(init?.signal ? [init.signal] : [])]) })),
+    ai: signal => modelPolicy.dailyClient(signal),
     speech: config.provider === "deepseek" ? new DeepSeekSpeech(config.apiKey) : undefined,
   });
   worker.start(); readingWorker.start(); homeworkRewards.start();practiceWorker.start();

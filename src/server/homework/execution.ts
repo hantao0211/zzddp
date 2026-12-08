@@ -1,6 +1,6 @@
 import type { z } from "zod";
 import type { AITask } from "../../domain/ai-contracts";
-import { validateAIImages, type AIImage, type StructuredAI } from "../ai/provider";
+import { validateAIImages, type AICallScope, type AIImage, type StructuredAI } from "../ai/provider";
 import { WorkPool } from "../work/concurrency";
 import { HomeworkError, type HomeworkStore, type Job } from "./store";
 import type { CallContext } from "./usage";
@@ -14,7 +14,7 @@ export class HomeworkExecution {
   constructor(private store: HomeworkStore, private factory: () => StructuredAI) {}
   forJob(job?: Job, beforeCall?: () => void, context?: CallContext) {
     const store = this.store, factory = this.factory, calls = this.calls;
-    return { run<T>(task: AITask, schema: z.ZodType<T>, metadata: unknown, images: AIImage[] | (() => AIImage[]) = []): Promise<T> {
+    return { run<T>(task: AITask, schema: z.ZodType<T>, metadata: unknown, images: AIImage[] | (() => AIImage[]) = [], scope?: AICallScope): Promise<T> {
       return calls.run(async () => {
         if (job?.kind === "organize" && job.revision !== store.revision(job.date)) throw new HomeworkError(409, "有新资料已收到，使用最新资料继续整理。");
         beforeCall?.();
@@ -24,7 +24,7 @@ export class HomeworkExecution {
         validateAIImages(prepared);
         const provider = factory(), id = store.usage.start(task, metadata, job, context);
         try {
-          const result = await provider.run(task, schema, metadata, prepared);
+          const result = await provider.run(task, schema, metadata, prepared, {runId:context?.runId, ...scope});
           store.usage.finish(id); return result;
         } catch (error) { store.usage.finish(id, error); throw error; }
       }, job?.kind === "recognize" ? 0 : job?.kind === "organize" ? 1 : 2);

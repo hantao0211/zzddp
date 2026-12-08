@@ -74,7 +74,8 @@ export class HomeworkGrader {
         }) };
 
         const policy=this.modelPolicy;
-        if(policy && policy.policy.dailyQuestions>0 && policy.policy.monthlyUsd>0){
+        const recovered=policy?.recoveredGradingRound(run.id);
+        if(policy && policy.policy.dailyProvider!=="openai" && policy.policy.dailyQuestions>0 && policy.policy.monthlyUsd>0){
           const crossChecks: typeof second.checks = [];
           for(const [i, graded] of result.questions.entries()){
             if(graded.kind!=="objective" || agreedReadings.has(graded.id)) continue;
@@ -83,6 +84,10 @@ export class HomeworkGrader {
             const distinct=!printedUnitAgreement(original,blind) && original.studentAnswer.trim()!==blind.studentAnswer.trim() && !equivalentAnswer(original.studentAnswer,blind.studentAnswer);
             if(!opposed && !distinct) continue;
             routed.add(original.id);
+            if (recovered) {
+              result.questions[i]={...graded,verdict:"uncertain",confidence:"low",verification:"uncertain",explanation:"OpenAI 已参与本页中断复测，两轮对本题的判读仍有分歧，请家长核对。"};
+              continue;
+            }
             const evidenceIds=new Set([...original.evidence.map(e=>e.fileId), ...(source.dictationReferenceIds ?? [])]);
             const pages=verificationPages(source.pages, source.primaryPageId, [original]).filter(p=>evidenceIds.has(p.id));
             const target=blindGradingQuestions(questions,[original]);

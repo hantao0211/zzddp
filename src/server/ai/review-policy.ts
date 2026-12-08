@@ -5,11 +5,13 @@ import { shanghaiDay } from "../../domain/homework";
 import { reviewReadings } from "../homework/grading-readings";
 import { GRADING_VERSION, GradingQuestionSchema, GradingResultSchema, GradingVerificationSchema } from "../../domain/grading";
 import { aiTransport } from "./transport";
-import { VisionAI, type AIConfiguration, type AIImage, type OpenAIAccounting } from "./provider";
+import type { AITask } from "../../domain/ai-contracts";
+import { AIServiceError, VisionAI, type StructuredAI, type AIConfiguration, type AICallScope, type AIImage, type OpenAIAccounting } from "./provider";
 import { HomeworkError, type HomeworkStore } from "../homework/store";
+import { record, failureCode } from "../diagnostics/events";
 
 type Review = z.infer<typeof GradingVerificationSchema>["checks"][number];
-type Call = { key: string; title: string; reason: string; probe?: boolean; identity?:string; current?:()=>boolean };
+type Call = { key: string; title: string; reason: string; probe?: boolean; identity?:string; retryTask?: AITask; dailyTask?: AITask; current?:()=>boolean };
 // Standard API, USD per million tokens. Count input before each chargeable request.
 const prices = {"gpt-6.1-terra":[1,5],"gpt-6-luna":[0.1,0.5],"gpt-6.1-sol":[2,10]} as const;
 // A billed call's key contains its exact grading run. Older failed calls lack a
@@ -34,21 +36,29 @@ export class ReviewPolicy {
   }
   get policy(): ModelPolicy {
     const row=this.store.db.prepare("SELECT config FROM model_policy WHERE id=1").get();
-    return row ? ModelPolicySchema.parse(JSON.parse(String(row.config))) : {dailyModel:this.initial.model,reviewModel:"gpt-6.1-terra",monthlyUsd:0,dailyQuestions:0};
+    const policy:ModelPolicy = row ? ModelPolicySchema.parse(JSON.parse(String(row.config))) : {dailyModel:this.initial.model,reviewModel:"gpt-6.1-terra" as const,monthlyUsd:0,dailyQuestions:0};
+    return {...policy,dailyProvider:policy.dailyProvider ?? this.initial.provider};
   }
-  daily(): AIConfiguration { return {...this.initial,model:this.policy.dailyModel}; }
+  private configuration(policy: ModelPolicy): AIConfiguration {
+    const provider=policy.dailyProvider ?? this.initial.provider;
+    const apiKey=this.env[provider === "openai" ? "OPENAI_API_KEY" : "DEEPSEEK_API_KEY"] || (provider===this.initial.provider ? this.initial.apiKey : "");
+    if(!apiKey) this.waiting(provider === "openai" ? "后台尚未配置 OpenAI 密钥。" : "后台尚未配置 DeepSeek 密钥。");
+    return {provider,model:policy.dailyModel,apiKey};
+  }
+  daily(): AIConfiguration { return this.configuration(this.policy); }
+  private openAIKey() { return this.env.OPENAI_API_KEY || (this.initial.provider === "openai" ? this.initial.apiKey : ""); }
   private totals() {
     const day=shanghaiDay(this.store.now());
-    const r=this.store.db.prepare("SELECT coalesce(sum(amount),0) amount,count(CASE WHEN day=? AND probe=0 THEN 1 END) today FROM model_reviews WHERE day LIKE ?").get(day,day.slice(0,7)+"%")!;
+    const r=this.store.db.prepare("SELECT coalesce(sum(amount),0) amount,count(CASE WHEN day=? AND probe=0 AND key NOT LIKE 'daily:%' THEN 1 END) today FROM model_reviews WHERE day LIKE ?").get(day,day.slice(0,7)+"%")!;
     return {usedUsd:Number(r.amount)/1e6,today:Number(r.today)};
   }
   overview(): ModelOverview {
     const recent=this.store.db.prepare(`WITH recent AS (SELECT rowid AS seq,* FROM model_reviews ORDER BY rowid DESC LIMIT 30)
       SELECT r.day,r.title,r.reason,r.model,r.status,r.amount/1000000.0 amount,r.estimate/1000000.0 estimate,r.outcome,
         CASE WHEN q.value IS NOT NULL THEN r.key END questionKey,
-        CASE WHEN r.probe=0 AND p.id IS NULL THEN '原题照片已不可用' END unavailableReason
+        CASE WHEN r.probe=0 AND r.key NOT LIKE 'retry:%' AND r.key NOT LIKE 'daily:%' AND p.id IS NULL THEN '原题照片已不可用' END unavailableReason
       FROM recent r ${questionJoin} ORDER BY r.seq DESC`).all() as unknown as ReviewEntry[];
-    return {policy:this.policy,...this.totals(),recent,configured:!!this.env.OPENAI_API_KEY && this.initial.provider==="deepseek"};
+    return {policy:this.policy,...this.totals(),recent,configured:!!this.openAIKey()};
   }
   question(key: string): ReviewedQuestion {
     const row=this.store.db.prepare(`SELECT g.id,g.date,g.active,g.primary_page_id,g.result,
@@ -72,18 +82,24 @@ export class ReviewPolicy {
     return {...base,question,readings};
   }
   private waiting(message: string): never { throw new HomeworkError(409,message); }
-  private accounting(policy: ModelPolicy, call: Call): OpenAIAccounting {
-    const [inputRate,outputRate]=prices[policy.reviewModel];
+  private accounting(policy: ModelPolicy, call: Call, request = this.request): OpenAIAccounting {
+    const model=call.dailyTask ? policy.dailyModel : policy.reviewModel;
+    const rates=prices[model as keyof typeof prices];
+    if(!rates) this.waiting("该 OpenAI 模型尚未配置费用核算。");
+    const [inputRate,outputRate]=rates;
     return {
+      fullTask: !!call.retryTask || (!!call.dailyTask && !call.probe),
       beforeRequest: async body=>{
         const {usedUsd,today}=this.totals();
-        if (usedUsd>=policy.monthlyUsd || (!call.probe && today>=policy.dailyQuestions)) this.waiting("OpenAI 复核额度已用完");
-        const response=await this.request("https://api.openai.com/v1/responses/input_tokens",{
-          ...aiTransport("openai"),method:"POST",signal:AbortSignal.timeout(20000),
-          headers:{Authorization:"Bearer "+this.env.OPENAI_API_KEY,"Content-Type":"application/json"},
+        if (usedUsd>=policy.monthlyUsd || (!call.probe && !call.dailyTask && today>=policy.dailyQuestions)) this.waiting("本月 OpenAI 预算或自动复核额度已用完");
+        let response: Response;
+        try { response=await request("https://api.openai.com/v1/responses/input_tokens",{
+          ...aiTransport("openai"),method:"POST",signal:AbortSignal.timeout(60000),
+          headers:{Authorization:"Bearer "+this.openAIKey(),"Content-Type":"application/json"},
           body:JSON.stringify({model:body.model,input:body.input,instructions:body.instructions,text:body.text}),
-        });
-        if (!response.ok) this.waiting("OpenAI 暂时无法核算输入用量");
+        }); }
+        catch { throw new AIServiceError("OPENAI_INPUT_UNAVAILABLE",true,"OpenAI 输入用量预检查未完成。"); }
+        if (!response.ok) throw new AIServiceError("OPENAI_INPUT_HTTP_"+response.status,true,"OpenAI 输入用量预检查未通过。");
         const {input_tokens:input}=await response.json();
         if (!Number.isSafeInteger(input)||input<=0||input>272000) this.waiting("输入用量超出可核算范围");
         // Include a margin for cache writes plus the maximum permitted output.
@@ -92,11 +108,11 @@ export class ReviewPolicy {
           if(call.current && !call.current()) this.waiting("作业要求已更新");
           const effective=call.probe ? policy : this.policy;
           const latest=this.totals();
-          if (effective.reviewModel!==policy.reviewModel || (latest.usedUsd*1e6+reserve)>Math.round(effective.monthlyUsd*1e6) || (!call.probe && latest.today>=effective.dailyQuestions))
-            this.waiting("本期 OpenAI 复核额度不足");
-          if (!call.probe) this.store.reserve();
+          if ((call.retryTask && !effective.retryFailedTasks) || (call.dailyTask ? effective.dailyProvider!=="openai" || effective.dailyModel!==model : effective.reviewModel!==model || effective.dailyProvider==="openai") || (latest.usedUsd*1e6+reserve)>Math.round(effective.monthlyUsd*1e6) || (!call.probe && !call.dailyTask && latest.today>=effective.dailyQuestions))
+            this.waiting("本期 OpenAI 预算不足或模型设置已更新");
+          if (!call.probe && !call.dailyTask && !(call.retryTask && ["reading_review","reading_dialogue","tutor_answer","homework_dialogue"].includes(call.retryTask))) this.store.reserve();
           this.store.db.prepare("INSERT INTO model_reviews(key,day,title,reason,model,status,amount,probe,identity) VALUES(?,?,?,?,?,'running',?,?,?)")
-            .run(call.key,shanghaiDay(this.store.now()),call.title,call.reason,policy.reviewModel,reserve,Number(!!call.probe),call.identity ?? call.key);
+            .run(call.key,shanghaiDay(this.store.now()),call.title,call.reason,model,reserve,Number(!!call.probe),call.identity ?? call.key);
         });
       },
       usage:(input,output)=>{
@@ -105,9 +121,75 @@ export class ReviewPolicy {
       }
     };
   }
-  private client(policy:ModelPolicy,call:Call) {
-    if (!this.env.OPENAI_API_KEY || this.initial.provider!=="deepseek") this.waiting("双模型需要 DeepSeek 日常服务和 OpenAI 密钥");
-    return new VisionAI({provider:"openai",model:policy.reviewModel,apiKey:this.env.OPENAI_API_KEY},this.request,this.accounting(policy,call));
+  private client(policy:ModelPolicy,call:Call,request = this.request) {
+    if (!this.openAIKey()) this.waiting("后台尚未配置 OpenAI 密钥。");
+    return new VisionAI({provider:"openai",model:call.dailyTask ? policy.dailyModel : policy.reviewModel,apiKey:this.openAIKey()},request,this.accounting(policy,call,request));
+  }
+  // Each entry represents one attempted paid generation. The reservation is
+  // committed before dispatch, so a crashed worker cannot charge for it again.
+  private pendingRetries = new Map<string, Promise<unknown>>();
+
+  dailyClient(signal?: AbortSignal): StructuredAI {
+    const request: typeof fetch = signal
+      ? (url, init) => this.request(url, {...init, signal: AbortSignal.any([signal, ...(init?.signal ? [init.signal] : [])])})
+      : this.request;
+    const requestId = signal ? randomUUID() : undefined;
+    const configuration=this.daily();
+    const daily = new VisionAI(configuration, request);
+    return {
+      run: async <T>(task: AITask, schema: z.ZodType<T>, metadata: unknown, images: AIImage[] = [], scope?: AICallScope): Promise<T> => {
+        try {
+          if(configuration.provider === "openai") {
+            const policy=this.policy;
+            if(policy.dailyProvider!=="openai" || policy.dailyModel!==configuration.model) this.waiting("日常模型已更新，请重试。");
+            const key="daily:"+randomUUID();
+            try {
+              const result=await this.client(policy,{key,title:retryTitles[task],reason:"日常任务",dailyTask:task},request).run(task,schema,metadata,images);
+              this.store.db.prepare("UPDATE model_reviews SET status='done',outcome='日常任务已完成' WHERE key=?").run(key);
+              return result;
+            } catch(error) { this.fail(key); throw error; }
+          }
+          return await daily.run(task, schema, metadata, images);
+        } catch (primaryError) {
+          if (!(primaryError instanceof AIServiceError) || !primaryError.retryable || signal?.aborted || task === "check_model_image") throw primaryError;
+          const policy = this.policy;
+          if (configuration.provider !== "deepseek" || policy.dailyProvider!=="deepseek" || !policy.retryFailedTasks || !this.openAIKey() || !policy.monthlyUsd || !policy.dailyQuestions) throw primaryError;
+          const evidence = images.map(image => [image.fileId, image.mimeType, createHash("sha256").update(image.base64).digest("hex")]);
+          const key = "retry:" + createHash("sha256").update(JSON.stringify([task, scope?.runId, scope?.round, requestId, z.toJSONSchema(schema), metadata, evidence])).digest("hex");
+          const saved = this.store.db.prepare("SELECT result FROM model_reviews WHERE key=?").get(key);
+          const pending = this.pendingRetries.get(key);
+          if (pending) return schema.parse(await pending);
+          if (saved) {
+            if (saved.result) return schema.parse(JSON.parse(String(saved.result)));
+            throw primaryError;
+          }
+          const retry = this.retryStep(policy, key, task, schema, metadata, images, primaryError, request, !requestId, scope);
+          this.pendingRetries.set(key, retry);
+          try { return await retry; }
+          finally { this.pendingRetries.delete(key); }
+        }
+      }
+    };
+  }
+
+  private async retryStep<T>(policy: ModelPolicy, key: string, task: AITask, schema: z.ZodType<T>, metadata: unknown,
+    images: AIImage[], primaryError: AIServiceError, request: typeof fetch, cacheResult: boolean, scope?: AICallScope): Promise<T> {
+    const call = {key, identity:scope?.runId ? "recovery:"+scope.runId : key, title: retryTitles[task], reason: "中断复测 · " + primaryError.code, retryTask: task};
+    try {
+      const result = await this.client(policy, call, request).run(task, schema, metadata, images);
+      this.store.db.prepare("UPDATE model_reviews SET status='done',outcome='已返回复测结果',result=? WHERE key=?")
+        .run(cacheResult ? JSON.stringify(result) : null, key);
+      return result;
+    } catch (error) {
+      record({event:"ai.retry",error:true,code:failureCode(error),ref:key.slice(6,14),stage:task});
+      this.fail(key);
+      // Keep the original provider diagnostic for the task's existing recovery path.
+      throw primaryError;
+    }
+  }
+  recoveredGradingRound(runId: string) {
+    return !!this.store.db.prepare("SELECT 1 FROM model_reviews WHERE identity=? AND status='done' AND title IN (?,?) LIMIT 1")
+      .get("recovery:"+runId, retryTitles.grade_homework, retryTitles.verify_homework_grading);
   }
   private fail(key:string) { this.store.db.prepare("UPDATE model_reviews SET status='failed' WHERE key=? AND status='running'").run(key); }
   private saving=false;
@@ -115,18 +197,25 @@ export class ReviewPolicy {
     if(this.saving) this.waiting("正在验证模型，请稍后再试");
     this.saving=true;
     try {
-      if(this.initial.provider!=="deepseek") this.waiting("日常服务须先配置为 DeepSeek。");
       const old=this.policy;
-      const enabled=policy.monthlyUsd>0 && policy.dailyQuestions>0;
+      policy=ModelPolicySchema.parse({...policy,dailyProvider:policy.dailyProvider ?? old.dailyProvider});
+      this.configuration(policy);
+      if (policy.retryFailedTasks === undefined && old.retryFailedTasks !== undefined) policy={...policy,retryFailedTasks:old.retryFailedTasks};
+      const enabled=policy.dailyProvider!=="openai" && policy.monthlyUsd>0 && policy.dailyQuestions>0;
       const probe=async (ai:VisionAI)=>{
         const result=await ai.run("check_model_image",z.object({color:z.enum(["红","橙","黄","绿","蓝","紫","黑","白"])}),{instruction:"这是一个合成图像测试。只返回 JSON 的 color 字段，从红、橙、黄、绿、蓝、紫、黑、白八个颜色中选择一个。"},[probeImage]);
         if(result.color!=="蓝") this.waiting("样图识读验证失败");
       };
-      if (policy.dailyModel!==old.dailyModel) {
-        try { await probe(new VisionAI({...this.initial,model:policy.dailyModel},this.request)); }
-        catch { this.waiting("日常模型样图验证未通过，原设置已保留。"); }
+      if (policy.dailyProvider!==old.dailyProvider || policy.dailyModel!==old.dailyModel || (policy.dailyProvider==="openai" && policy.monthlyUsd>0 && !old.monthlyUsd)) {
+        const key=randomUUID();
+        try {
+          await probe(policy.dailyProvider === "openai"
+            ? this.client(policy,{key,title:"日常模型设置",reason:"样图验证",probe:true,dailyTask:"check_model_image"})
+            : new VisionAI(this.configuration(policy),this.request));
+          this.store.db.prepare("UPDATE model_reviews SET status='done',outcome='样图通过' WHERE key=?").run(key);
+        } catch { this.fail(key); this.waiting("日常模型样图验证未通过，请检查密钥、代理或预算。原设置已保留。"); }
       }
-      if(enabled && (policy.reviewModel!==old.reviewModel || !old.monthlyUsd || !old.dailyQuestions)) {
+      if(enabled && (old.dailyProvider==="openai" || policy.reviewModel!==old.reviewModel || !old.monthlyUsd || !old.dailyQuestions)) {
         const key=randomUUID();
         try {
           await probe(this.client(policy,{key,title:"模型设置",reason:"样图验证",probe:true}));
@@ -139,6 +228,7 @@ export class ReviewPolicy {
   }
   async review(identity:unknown, title:string,reason:string,metadata:unknown,photo:AIImage[],questionId:string,runId:string):Promise<{check:Review;key:string}|null> {
     const policy=this.policy;
+    if(policy.dailyProvider === "openai") return null;
     const digest=createHash("sha256").update(JSON.stringify(["blind-v1",identity,policy.dailyModel,policy.reviewModel])).digest("hex");
     const key=digest+"."+runId;
     const cached=this.store.db.prepare("SELECT key,result FROM model_reviews WHERE identity=? AND result IS NOT NULL LIMIT 1").get(digest);
@@ -163,3 +253,15 @@ export class ReviewPolicy {
 }
 
 const probeImage:AIImage={fileId:"model-test",mimeType:"image/png",base64:"iVBORw0KGgoAAAANSUhEUgAAAEgAAABICAIAAADajyQQAAAAdUlEQVR4nO3PgQ3DMADDsPz/9PZEh8kpDR1gns+lO/8+8KuBrQ1sbWBrA1vbi2Hn5AIDiwQGFgkMLBIYWCQwsEhgYJHAwCKBgUUCA4sEBhYJDCwSGFgkMLBIYGCRwMAigYFFegY2OrC1ga0NbG1gawNb27WwL3ta1mozrQ5qAAAAAElFTkSuQmCC"};
+
+const retryTitles: Record<AITask,string> = {
+  transcribe_essay:"作文原文整理",
+  recognize_memo:"备忘录识别", extract_homework:"作业识别", organize_homework:"作业整理",
+  inspect_study_traces:"预习复习检查", assess_written_completion:"作业完成检查", recheck_written_parts:"作答位置核对",
+  grade_homework:"作业初批", verify_homework_grading:"作业核对", review_homework_question:"作业反馈",
+  read_marked_exam:"试卷识读", index_exam_page:"试卷目录识读", locate_exam_answers:"试卷答案定位",
+  transcribe_exam_answers:"试卷答案转录", recover_exam_handwriting:"试卷笔迹辨读", explain_exam_reading:"试卷反馈",
+  generate_practice:"生成练习", verify_practice:"练习核验", grade_practice:"练习批改", index_curriculum:"教材整理",
+  reading_review:"阅读评价", reading_dialogue:"阅读对话", tutor_answer:"小助手问答", homework_dialogue:"作业对话",
+  check_model_image:"模型验证"
+};

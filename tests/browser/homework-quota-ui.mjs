@@ -24,10 +24,10 @@ try{
  });
  async function openSettings(){await page.goto(base+'/admin/',{waitUntil:'networkidle'});await page.getByRole('button',{name:'家庭设置',exact:true}).click();await page.getByRole('region',{name:'作业每日AI额度',exact:true}).waitFor();}
  await openSettings();const panel=page.getByRole('region',{name:'作业每日AI额度',exact:true}),input=panel.getByLabel('每日AI调用上限',{exact:true});
- const summary=page.locator('summary').filter({hasText:'复核用量明细'});
+ const summary=page.locator('summary').filter({hasText:'OpenAI 用量明细'});
  await summary.click();
  const rows=page.locator('.review-usage-row strong');
- const pager=page.getByRole('group',{name:'复核用量分页'});
+ const pager=page.getByRole('group',{name:'OpenAI 用量分页'});
  const prev=pager.getByRole('button',{name:'上一页'}),next=pager.getByRole('button',{name:'下一页'});
  assert.ok(await prev.isDisabled());assert.equal(await rows.count(),5);
  await next.click();assert.equal(await rows.first().innerText(),'模拟复核 6');
@@ -43,7 +43,7 @@ try{
  assert.ok(await next.isDisabled());await prev.click();
  await summary.click();await summary.click();assert.equal(await rows.first().innerText(),'模拟复核 1');
  reviews.length=5;await openSettings();await summary.click();assert.equal(await pager.count(),0);assert.equal(await rows.count(),5);
- reviews.length=0;await openSettings();await summary.click();await page.getByText('还没有 OpenAI 复核记录。').waitFor();assert.equal(await pager.count(),0);
+ reviews.length=0;await openSettings();await summary.click();await page.getByText('还没有 OpenAI 用量记录。').waitFor();assert.equal(await pager.count(),0);
  for(const width of [320,390,1280]){
   await page.setViewportSize({width,height:844});
   const cards=page.locator('.admin-settings > section');

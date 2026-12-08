@@ -1,0 +1,38 @@
+// Isolated administrator flow with synthetic settings. No live AI requests.
+import assert from 'node:assert/strict';
+import {pathToFileURL} from 'node:url';
+const {chromium,webkit}=await import(pathToFileURL(process.env.SMOKE_PLAYWRIGHT_PACKAGE).href);
+const base=new URL(process.env.SMOKE_BASE_URL);assert.equal(base.hostname,'127.0.0.1');
+for(const engine of [chromium,webkit]){
+ const browser=await engine.launch();try{
+  for(const width of [320,390,1024]){
+   const page=await browser.newPage({viewport:{width,height:844},hasTouch:true,ignoreHTTPSErrors:true});
+   const viewer={id:'synthetic-parent',name:'模拟家长',role:'admin'},errors=[];page.on('pageerror',e=>errors.push(e.message));
+   let policy={dailyModel:'deepseek-flash',reviewModel:'gpt-6.1-terra',monthlyUsd:3,dailyQuestions:0,retryFailedTasks:true},fail=false,writes=[];
+   await page.route('**/assistant-api/**',async route=>{
+    const p=new URL(route.request().url()).pathname;
+    const overview=()=>({viewer,days:[],memories:[],knowledge:{rules:[],corrections:[],history:[]},limits:{chat:100,asr:30,tts:40},usage:{chat:0,asr:0,tts:0},features:{},modelRouting:{policy,usedUsd:0,today:0,configured:true,recent:[]}});
+    if(p.endsWith('/model-policy')){
+     const draft=route.request().postDataJSON();writes.push(draft);
+     if(fail)return route.fulfill({status:409,json:{error:'日常模型样图验证未通过，原设置已保留。'}});
+     policy=draft;return route.fulfill({json:overview().modelRouting});
+    }
+    return route.fulfill({json:p.endsWith('/status')?{authenticated:true,viewer}:p.endsWith('/overview')?overview():{items:[]}});
+   });
+   await page.goto(new URL('/admin/',base).href);await page.getByRole('button',{name:'家庭设置',exact:true}).click();
+   const provider=page.getByLabel('日常服务商'),save=page.getByRole('button',{name:'保存模型设置'});assert.equal(await provider.inputValue(),'deepseek');
+   await page.getByLabel('日常模型 · DeepSeek').fill('deepseek-custom');await provider.selectOption('openai');
+   const model=page.getByLabel('日常模型 · OpenAI');assert.equal(await model.inputValue(),'gpt-6.1-terra');await model.selectOption('gpt-6.1-sol');
+   assert.ok(await page.getByLabel('复核模型 · OpenAI').isDisabled());assert.ok(await page.getByRole('checkbox',{name:/DeepSeek 调用中断/}).isDisabled());
+   await page.getByRole('note').filter({hasText:'OpenAI 负责日常任务'}).waitFor();
+   await provider.selectOption('deepseek');assert.equal(await page.getByLabel('日常模型 · DeepSeek').inputValue(),'deepseek-custom');await provider.selectOption('openai');assert.equal(await model.inputValue(),'gpt-6.1-sol');
+   fail=true;await save.click();await page.getByRole('status').filter({hasText:'原设置已保留'}).waitFor();assert.equal(policy.dailyModel,'deepseek-flash');
+   fail=false;await save.click();await page.getByRole('status').filter({hasText:'模型设置已保存'}).waitFor();assert.equal(policy.dailyProvider,'openai');assert.equal(policy.dailyModel,'gpt-6.1-sol');assert.equal(policy.dailyQuestions,0);
+   assert.equal(writes.length,2);await page.reload();await page.getByRole('button',{name:'家庭设置',exact:true}).click();assert.equal(await provider.inputValue(),'openai');assert.equal(await model.inputValue(),'gpt-6.1-sol');
+   assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=window.innerWidth));assert.deepEqual(errors,[]);
+   if(process.env.SMOKE_OUTPUT_DIR&&width===390)await provider.locator('..').locator('..').screenshot({path:process.env.SMOKE_OUTPUT_DIR+'/'+engine.name()+'-daily-model.png'});
+   await page.close();
+  }
+  console.log(engine.name(),'provider/model switching, retained drafts, failed save, persistence, budget labels and widths passed');
+ }finally{await browser.close();}
+}
