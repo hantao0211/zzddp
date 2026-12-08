@@ -41,10 +41,11 @@ export class ReadingAchievements {
    if(row.backfilled)continue;
    daily.set(row.date,(daily.get(row.date)??0)+row.minutes);
   }
+  const minutes=[...daily.values()].reduce((sum,value)=>sum+value,0);
   const days=[...daily.values()].filter(minutes=>minutes>=rules.minutesPerDay).length;
   const tiers=period==="term"?rules.term:[period==="week"?rules.weekly:rules.monthly];
-  return{period,start:range.start,end:range.end,minutesPerDay:rules.minutesPerDay,days,pendingLogs,enabled:rules.enabled,
-   items:tiers.map(t=>{const key=`reading-achievement:${period}:${range.start}:${t.days}`,claim=this.receipt(key);return{key,title:`${recapPeriods[period]}阅读${t.days}天`,target:t.days,progress:Math.min(days,t.days),points:claim?.points??t.points,claimed:!!claim,claimedAt:claim?.claimed_at??null,eligible:rules.enabled&&!claim&&days>=t.days&&t.points>0};})};
+  return{period,start:range.start,end:range.end,minutesPerDay:rules.minutesPerDay,days,minutes,pendingLogs,enabled:rules.enabled,
+   items:tiers.map(t=>{const target=("claimTarget" in t&&typeof t.claimTarget==="number"?t.claimTarget:t.days);const key=`reading-achievement:${period}:${range.start}:${target}`,claim=this.receipt(key);return{key,title:`${recapPeriods[period]}阅读${t.days*rules.minutesPerDay}分钟`,target,targetMinutes:t.days*rules.minutesPerDay,progress:Math.min(days,t.days),points:claim?.points??t.points,claimed:!!claim,claimedAt:claim?.claimed_at??null,eligible:rules.enabled&&!claim&&minutes>=t.days*rules.minutesPerDay&&t.points>0};})};
  }
  private receipt(key:string){return this.store.db.prepare("SELECT points,claimed_at FROM reading_achievement_claims WHERE claim_key=?").get(key) as Receipt|undefined;}
  private payout(key:string,points:number,title:string,viewer:Viewer,evidence:unknown):ReadingRewardReceipt {
@@ -59,8 +60,9 @@ export class ReadingAchievements {
   const range=recapRange(v.period,v.day),key=`reading-achievement:${v.period}:${range.start}:${v.target}`;
   if(this.receipt(key))return this.payout(key,0,"",viewer,{});
   const state=this.period(v.period,v.day),item=state.items.find(i=>i.target===v.target);
+  if(v.period==="term"&&state.items.filter(i=>!i.claimed).sort((a,b)=>a.target-b.target)[0]?.target!==v.target)throw new HomeworkError(409,"请先领取当前阅读里程碑，再领取下一档奖励。");
   if(!item?.eligible)throw new HomeworkError(409,"这项阅读奖励尚未达标，请查看进度或先核对待纠正记录。");
-  return this.payout(item.key,item.points,item.title+" · 成就奖励",viewer,{start:state.start,end:state.end,days:state.days,rules:this.rules()});
+  return this.payout(item.key,item.points,item.title+" · 成就奖励",viewer,{start:state.start,end:state.end,days:state.days,minutes:state.minutes,metric:"minutes",rules:this.rules()});
  });}
  review(id:string):BookReview|null{const r=this.store.db.prepare("SELECT revision,rating,reflection,updated_at FROM reading_book_reviews WHERE book_id=?").get(id);return r?{revision:Number(r.revision),rating:Number(r.rating),reflection:String(r.reflection),updatedAt:String(r.updated_at)}:null;}
  saveReview(id:string,value:unknown,viewer:Viewer){const v=BookReviewInputSchema.parse(value);return this.store.transaction(()=>{
@@ -80,7 +82,7 @@ export class ReadingAchievements {
   const valid=rows.filter(r=>r.date<=this.store.today()&&!r.backfilled&&this.pace(r).status!=="pending");
   const points=claim?.points??(b.totalPages?Math.floor(b.totalPages/rules.pagesPerPoint+.5):0);
   const reason=claim?"已领取读完奖励":!rules.enabled?"阅读成就奖励暂未启用":imported?"这本书是录入书架时已读完的历史书，不发读完奖励":!rows.length?"需要真实阅读打卡，历史已读书不发奖励":!b.totalPages?"先补充书籍总页数":!b.finished?"读完这本书后再领取":pendingLogs?"请先核对这本书的待纠正记录":!valid.some(r=>r.end_page>=b.totalPages!)?"需要到末页的有效阅读记录；补记请家长核实实际时间":!review?"打星并写下读后感，即可领取":points===0?"按页数四舍五入，本书奖励为0个小脚步":"可以领取读完奖励";
-  return{bookId:id,review,points,pagesPerPoint:rules.pagesPerPoint,claimed:!!claim,claimedAt:claim?.claimed_at??null,pendingLogs,enabled:rules.enabled,eligible:!claim&&rules.enabled&&!imported&&!!b.totalPages&&b.finished&&!pendingLogs&&valid.some(r=>r.end_page>=b.totalPages!)&&!!review&&points>0,reason};
+  return{bookId:id,rewardExcluded:imported||!rows.length,review,points,pagesPerPoint:rules.pagesPerPoint,claimed:!!claim,claimedAt:claim?.claimed_at??null,pendingLogs,enabled:rules.enabled,eligible:!claim&&rules.enabled&&!imported&&!!b.totalPages&&b.finished&&!pendingLogs&&valid.some(r=>r.end_page>=b.totalPages!)&&!!review&&points>0,reason};
  }
  claimBook(id:string,viewer:Viewer){return this.store.transaction(()=>{
   const state=this.book(id),old=this.store.db.prepare("SELECT claim_key FROM reading_book_reward_claims WHERE book_id=? OR identity_key=?").get(id,this.identity(id));

@@ -1,3 +1,4 @@
+import {PracticeAchievements} from "./achievements";
 import {shanghaiDay} from "../../domain/homework";
 import { ExamMilestones } from "./milestones";
 import {createHash,randomUUID} from "node:crypto";
@@ -16,6 +17,7 @@ import {MistakeAnalysis} from "./mistake-analysis";
 import {Assessments} from "./assessments";
 import type {ExamMeta,Observation} from "../../domain/assessment";
 export class PracticeStore{
+ readonly achievements:PracticeAchievements;
  readonly exams:Assessments; readonly analysis:MistakeAnalysis;
  readonly rewards:PracticeRewards;readonly directory:string;
  readonly milestones:ExamMilestones;
@@ -29,7 +31,7 @@ export class PracticeStore{
  CREATE TABLE IF NOT EXISTS practice_manual_reviews(id TEXT PRIMARY KEY,practice_id TEXT NOT NULL,question_id TEXT NOT NULL,before_result TEXT,after_result TEXT,reason TEXT NOT NULL,actor TEXT NOT NULL,created_at TEXT NOT NULL);
  CREATE TABLE IF NOT EXISTS practice_history(practice_id TEXT NOT NULL,version INTEGER NOT NULL,result TEXT NOT NULL,created_at TEXT NOT NULL,PRIMARY KEY(practice_id,version));
  CREATE TABLE IF NOT EXISTS practice_mistakes(id TEXT PRIMARY KEY,practice_id TEXT NOT NULL,question_id TEXT NOT NULL,subject TEXT NOT NULL,scope TEXT NOT NULL,question TEXT NOT NULL,answer TEXT NOT NULL,knowledge TEXT NOT NULL,parents TEXT NOT NULL,date TEXT NOT NULL,active INTEGER NOT NULL DEFAULT 1);
- UPDATE practice_tasks SET status='failed',note='服务重启，原题和答卷已保留，请重试。' WHERE status IN ('generating','grading');`);this.exams=new Assessments(this);this.milestones=new ExamMilestones(this);this.analysis=new MistakeAnalysis(this);}
+ UPDATE practice_tasks SET status='failed',note='服务重启，原题和答卷已保留，请重试。' WHERE status IN ('generating','grading');`);this.exams=new Assessments(this);this.milestones=new ExamMilestones(this);this.analysis=new MistakeAnalysis(this);this.achievements=new PracticeAchievements(this);}
  get db(){return this.homework.db;}today(){return this.reading.today();}time(){return this.reading.time();}
  row(id:string){const row=this.db.prepare("SELECT * FROM practice_tasks WHERE id=?").get(id) as PracticeRow|undefined;if(!row)throw new HomeworkError(404,"没有找到这份小练习。");return row;}
  scope(id:string,text:string){const r=this.db.prepare("SELECT scope FROM learning_scopes WHERE mistake_id=?").get(id) as {scope:LearningScope}|undefined;return r?.scope||inferLearningScope(text);}

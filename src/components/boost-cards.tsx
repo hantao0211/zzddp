@@ -1,7 +1,7 @@
 "use client";
 import {useEffect,useRef,useState} from "react";
-import {Sparkles,X,Clock3,WalletCards,CalendarCheck,ChevronDown} from "lucide-react";
-import type {CardWalletState,ReadingRepairCard} from "@/domain/card-wallet";
+import {Sparkles,Rocket,X,Clock3,WalletCards,CalendarCheck,NotebookPen,ChevronDown} from "lucide-react";
+import type {CardWalletState,ReadingRepairCard,PracticeRepairCard} from "@/domain/card-wallet";
 import {previousDay} from "@/domain/reading";
 import type {BoostState,BoostCard} from "@/domain/boost-cards";
 import {BOOST_TRIAL_ENABLED} from "./use-boost-trial";
@@ -15,17 +15,18 @@ function ActivateCard({card,close,refresh}:{card:BoostCard;close:()=>void;refres
  useEffect(()=>{ref.current?.showModal();return()=>ref.current?.close();},[]);
  return <dialog ref={ref} className="reading-dialog boost-activate-dialog" aria-label="使用加速卡" onCancel={e=>{if(busy)e.preventDefault();else close();}}><header><h2><Sparkles aria-hidden="true"/>使用加速卡</h2><button className="icon-button" aria-label="关闭" disabled={busy} onClick={close}><X/></button></header><div className="reading-dialog-body"><p>从现在起连续{card.hours}小时，完成任务获得的小脚步翻倍；卡片及其他奖励不翻倍。</p><p className="reading-muted">开始后不能暂停；同一时间只能用一张。补记、退款不翻倍，原有任务次数限制保留。家长晚确认时，仍按原完成记录结算。</p>{error&&<p className="form-error" role="alert">{error}</p>}<button className="button primary" disabled={busy} onClick={async()=>{if(lock.current)return;lock.current=true;setBusy(true);try{await call(`boost-cards/${card.id}/activate`,{});await refresh();close();}catch(e){setError(e instanceof Error?e.message:"使用失败，请重试。");}finally{lock.current=false;setBusy(false);}}}>{busy?"正在使用…":"现在使用"}</button></div></dialog>;
 }
-function UseReadingRepair({card,today,close,refresh}:{card:ReadingRepairCard;today:string;close:()=>void;refresh:()=>Promise<void>}){
+function UseReadingRepair({card,practice=false,today,close,refresh}:{card:ReadingRepairCard|PracticeRepairCard;practice?:boolean;today:string;close:()=>void;refresh:()=>Promise<void>}){
+ const title=practice?"小练习补卡":"阅读补卡";
  const ref=useRef<HTMLDialogElement>(null),lock=useRef(false),[date,setDate]=useState(previousDay(today)),[busy,setBusy]=useState(false),[error,setError]=useState("");
  useEffect(()=>{ref.current?.showModal();return()=>ref.current?.close();},[]);
- return <dialog ref={ref} className="reading-dialog reading-repair-dialog" aria-label="使用阅读补卡" onCancel={e=>{if(busy)e.preventDefault();else close();}}><header><h2><CalendarCheck aria-hidden="true"/>使用阅读补卡</h2><button className="icon-button" disabled={busy} onClick={close} aria-label="关闭"><X/></button></header><form className="reading-dialog-body" onSubmit={async e=>{e.preventDefault();if(lock.current)return;lock.current=true;setBusy(true);setError("");try{await call(`reading-repair-cards/${card.id}/use`,{date});await refresh();close();}catch(e){setError(e instanceof Error?e.message:"使用失败，请重试。");}finally{lock.current=false;setBusy(false);}}}>
- <label>补哪一天的连读<input type="date" min="2000-01-01" max={today} value={date} required disabled={busy} onChange={e=>setDate(e.target.value)}/></label>
- <p>确认后消耗1张阅读补卡，将{date}计入连续阅读。</p><p className="reading-muted">{card.countRewards?"也参与连续阅读奖励和赠卡进度。":"仅修复连续天数。"}不生成实际阅读记录，不补发当天普通阅读小脚步，也不追领加速加奖。</p>
- <p className="reading-muted">本张有效至{deadline(new Date(Date.parse(card.expiresAt)-1).toISOString())}（北京时间）。只选择日期不会消耗或生效。</p>{error&&<p className="form-error" role="alert">{error}</p>}<button className="button primary" disabled={busy}>{busy?"正在使用…":"消耗1张并补上连读"}</button>
+ return <dialog ref={ref} className="reading-dialog reading-repair-dialog" aria-label={`使用${title}`} onCancel={e=>{if(busy)e.preventDefault();else close();}}><header><h2><CalendarCheck aria-hidden="true"/>使用{title}</h2><button className="icon-button" disabled={busy} onClick={close} aria-label="关闭"><X/></button></header><form className="reading-dialog-body" onSubmit={async e=>{e.preventDefault();if(lock.current)return;lock.current=true;setBusy(true);setError("");try{await call(`${practice?"practice":"reading"}-repair-cards/${card.id}/use`,{date});await refresh();close();}catch(e){setError(e instanceof Error?e.message:"使用失败，请重试。");}finally{lock.current=false;setBusy(false);}}}>
+ <label>{practice?"补哪一天的连续练习":"补哪一天的连读"}<input type="date" min="2000-01-01" max={today} value={date} required disabled={busy} onChange={e=>setDate(e.target.value)}/></label>
+ <p>确认后消耗1张{title}，将{date}计入{practice?"连续练习":"连续阅读"}。</p><p className="reading-muted">{practice?"计入每满5天赠加速卡，不增加答题数，不生成实际练习记录，不补发当天小脚步，也不追领加速加奖。":`${"countRewards" in card&&card.countRewards?"也参与连续阅读奖励和赠卡进度。":"仅修复连续天数。"}不生成实际阅读记录，不补发当天普通阅读小脚步，也不追领加速加奖。`}</p>
+ <p className="reading-muted">本张有效至{deadline(new Date(Date.parse(card.expiresAt)-1).toISOString())}（北京时间）。只选择日期不会消耗或生效。</p>{error&&<p className="form-error" role="alert">{error}</p>}<button className="button primary" disabled={busy}>{busy?"正在使用…":practice?"消耗1张并补上连续练习":"消耗1张并补上连读"}</button>
  </form></dialog>;
 }
 export function CardWalletPanel({state,wallet,today,refresh}:{state?:BoostState;wallet?:CardWalletState;today:string;refresh:()=>Promise<void>}){
- const [selected,setSelected]=useState<BoostCard|null>(null),[repair,setRepair]=useState<ReadingRepairCard|null>(null),[remaining,setRemaining]=useState(0);
+ const [selected,setSelected]=useState<BoostCard|null>(null),[repair,setRepair]=useState<ReadingRepairCard|null>(null),[practiceRepair,setPracticeRepair]=useState<PracticeRepairCard|null>(null),[remaining,setRemaining]=useState(0);
  useEffect(()=>{if(!state?.active?.expiresAt){setRemaining(0);return;}const start=performance.now(),server=Date.parse(state.serverNow),end=Date.parse(state.active.expiresAt);let requested=false;const update=()=>{const left=Math.max(0,end-server-(performance.now()-start));setRemaining(left);if(!left&&!requested){requested=true;void refresh().catch(()=>{});}};update();const interval=setInterval(update,1000);return()=>clearInterval(interval);},[state?.active?.id,state?.active?.expiresAt,state?.serverNow]);
  useEffect(()=>{if(!wallet)return;const next=wallet.types.filter(t=>t.expiresAt).map(t=>Date.parse(t.expiresAt!)-Date.parse(wallet.serverNow)).filter(n=>n>0).sort((a,b)=>a-b)[0];if(!next)return;const timer=setTimeout(()=>void refresh().catch(()=>{}),Math.min(next+50,2147483647));return()=>clearTimeout(timer);},[wallet?.serverNow]);
  const types=wallet?.types??[],active=state?.active&&remaining>0;
@@ -41,29 +42,32 @@ export function CardWalletPanel({state,wallet,today,refresh}:{state?:BoostState;
  {trial.active&&<div className="boost-active boost-trial" role="region" aria-label="加速卡试用状态"><strong>试用中 · 小脚步不会翻倍</strong><span aria-live="off"><Clock3 size={16} aria-hidden="true"/>试用剩余 {trialClock}</span><small>仅预览界面，不消耗卡片，不发放额外小脚步。可切换页面查看效果；到期、刷新或退出账号即结束。</small><button type="button" className="text-button" onClick={()=>trial.stop()}>结束试用</button></div>}
  {trial.notice&&<p className="reading-muted wallet-trial-notice" role="status">{trial.notice}</p>}
  <div className="wallet-card-grid">{types.map(type=>{
-  const boost=type.kind==="boost",Icon=boost?Sparkles:CalendarCheck;
+  const boost=type.kind==="boost",practice=type.kind==="practice_repair",Icon=boost?Rocket:practice?NotebookPen:CalendarCheck;
+  const currentPracticeRepair=wallet.practiceRepairCards?.find(c=>!c.usedOn&&c.month===today.slice(0,7));
   const currentRepair=wallet.repairCards.find(c=>!c.usedOn&&c.month===today.slice(0,7));
   return <article className="wallet-card-face" data-kind={type.kind} data-trial={boost&&trial.active&&type.hours===trialHours?"":undefined} data-empty={type.available===0?"":undefined} key={type.key}>
    <div className="wallet-card-heading"><span className="wallet-card-icon"><Icon size={20} aria-hidden="true"/></span><h3>{type.title}</h3><strong aria-label={`可用${type.available}张`}>{type.available}张</strong></div>
-   <p className="wallet-card-effect">{boost?(trial.active&&type.hours===trialHours?"试用中 · 不翻倍":"小脚步 ×2"):"补上1天连读"}</p><p className="wallet-card-source">{type.source}</p>
+   <p className="wallet-card-effect">{boost?(trial.active&&type.hours===trialHours?"试用中 · 不翻倍":"小脚步 ×2"):practice?"补上1天连续练习":"补上1天连读"}</p><p className="wallet-card-source">{type.source}</p>
    {!boost&&type.expiresAt&&<p className="wallet-card-expiry">{new Date(Date.parse(type.expiresAt)-1).toLocaleDateString("zh-CN",{timeZone:"Asia/Shanghai",month:"numeric",day:"numeric"})}到期</p>}
    <details className="wallet-card-rules"><summary>使用规则</summary><p className="wallet-card-description">{boost&&"仅将小脚步翻倍，卡片及其他奖励不翻倍。"}{type.description}</p></details>
    <button className="button wallet-card-action" disabled={type.available===0||boost&&(!!active||trial.active)} onClick={()=>{
     if(boost&&trial.active)return;
     if(boost&&type.cardId&&type.hours)setSelected({id:type.cardId,hours:type.hours,earnedOn:"",activatedAt:null,expiresAt:null});
-    if(!boost&&currentRepair)setRepair(currentRepair);
+    if(type.kind==="reading_repair"&&currentRepair)setRepair(currentRepair);
+    if(practice&&currentPracticeRepair)setPracticeRepair(currentPracticeRepair);
    }}>{boost&&active&&state.active?.hours===type.hours&&!type.available?"正在生效":!type.available?"暂无库存":boost&&trial.active?"结束试用后可用":boost&&active?"当前加速结束后可用":"使用这张卡"}</button>
   </article>;
  })}</div>
- {(state?.cards.some(c=>c.activatedAt)||wallet.repairCards.some(c=>c.usedOn))&&<details className="wallet-history"><summary>卡片使用记录</summary>{state?.cards.filter(c=>c.activatedAt).slice(0,10).map(c=><p className="reading-muted" key={c.id}>{c.hours}小时加速卡 · {c.id===state.active?.id&&active?"生效中":"已结束"}{c.expiresAt&&` · ${deadline(c.expiresAt)}结束`}</p>)}{wallet.repairCards.filter(c=>c.usedOn).slice(0,10).map(c=><p className="reading-muted" key={c.id}>{c.month}阅读补卡 · 已消耗1张 · 补上{c.usedOn}的连读</p>)}</details>}
+ {(state?.cards.some(c=>c.activatedAt)||wallet.repairCards.some(c=>c.usedOn)||wallet.practiceRepairCards?.some(c=>c.usedOn))&&<details className="wallet-history"><summary>卡片使用记录</summary>{state?.cards.filter(c=>c.activatedAt).slice(0,10).map(c=><p className="reading-muted" key={c.id}>{c.hours}小时加速卡 · {c.id===state.active?.id&&active?"生效中":"已结束"}{c.expiresAt&&` · ${deadline(c.expiresAt)}结束`}</p>)}{wallet.repairCards.filter(c=>c.usedOn).slice(0,10).map(c=><p className="reading-muted" key={c.id}>{c.month}阅读补卡 · 已消耗1张 · 补上{c.usedOn}的连读</p>)}{wallet.practiceRepairCards?.filter(c=>c.usedOn).slice(0,10).map(c=><p className="reading-muted" key={c.id}>{c.month}小练习补卡 · 已消耗1张 · 补上{c.usedOn}的连续练习</p>)}</details>}
  {selected&&<ActivateCard card={selected} close={()=>setSelected(null)} refresh={refresh}/>}
+ {practiceRepair&&<UseReadingRepair practice card={practiceRepair} today={today} close={()=>setPracticeRepair(null)} refresh={refresh}/>}
  {repair&&<UseReadingRepair card={repair} today={today} close={()=>setRepair(null)} refresh={refresh}/>}
  </details>;
 }
 
 export function BoostRuleSettings({state,refresh}:{state?:BoostState;refresh:()=>Promise<void>}){
  const [days,setDays]=useState(state?.rules?.readingDays.toString()??""),[hours,setHours]=useState(state?.rules?.hours.toString()??""),[enabled,setEnabled]=useState(state?.rules?.enabled??false),[busy,setBusy]=useState(false),[message,setMessage]=useState("");
- return <section className="card"><h2><Sparkles aria-hidden="true"/>阅读赠送加速卡</h2><p className="reading-muted">加速期间，完成任务获得的小脚步翻倍；卡片及其他奖励不翻倍，退款和扣款不参与。已获得的卡按获赠时的时长使用；开启时不会补发历史已达标的卡。</p><form onSubmit={async e=>{e.preventDefault();if(busy)return;setBusy(true);setMessage("");try{await call("boost-rules",{enabled,readingDays:Number(days),hours:Number(hours)},"PATCH");await refresh();setMessage("加速卡规则已保存。");}catch(e){setMessage(e instanceof Error?e.message:"保存失败。");}finally{setBusy(false);}}}>
+ return <section className="card"><h2><Sparkles aria-hidden="true"/>阅读赠送加速卡</h2><p className="reading-muted">加速期间，完成任务获得的小脚步翻倍；卡片及其他奖励不翻倍，退款和扣款不参与。已获得的卡按获赠时的时长使用；开启时不会补发历史已达标的卡。</p><p className="reading-muted">小练习另按每连续完成5天赠一张5小时加速卡，与阅读分别累计，不受下方阅读赠卡开关影响。</p><form onSubmit={async e=>{e.preventDefault();if(busy)return;setBusy(true);setMessage("");try{await call("boost-rules",{enabled,readingDays:Number(days),hours:Number(hours)},"PATCH");await refresh();setMessage("加速卡规则已保存。");}catch(e){setMessage(e instanceof Error?e.message:"保存失败。");}finally{setBusy(false);}}}>
  <div className="reading-fields"><label>每连续阅读几天送一张<input type="number" min={2} max={365} value={days} required disabled={busy} onChange={e=>setDays(e.target.value)}/></label><label>每张生效小时数<input type="number" min={1} max={24} value={hours} required disabled={busy} onChange={e=>setHours(e.target.value)}/></label></div><label className="reading-checkbox"><input type="checkbox" checked={enabled} disabled={busy} onChange={e=>setEnabled(e.target.checked)}/>启用连续阅读赠卡</label><button className="button primary" disabled={busy}>{busy?"正在保存…":"保存加速卡规则"}</button>{message&&<p role="status">{message}</p>}</form></section>;
 }
 

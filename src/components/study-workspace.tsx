@@ -1,6 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useMemo, useState, type MouseEvent } from "react";
+import {RewardInboxProvider} from "./reward-inbox-context";
 import { BoostPresentationProvider } from "./boost-presentation";
 import { LearningApp } from "./learning-app";
 import { ReadingApp } from "./reading-app";
@@ -65,10 +66,10 @@ export function StudyWorkspace({ initialPage }: { initialPage: "home" | "reading
   }
 
   return <StudyNavigationContext.Provider value={navigation}>
-    <BoostPresentationProvider key={session} homeActive={page==="home"} disabled={demoMode}><div onClick={followStudyLink}>
+    <RewardInboxProvider key={session} disabled={demoMode}><BoostPresentationProvider key={session} homeActive={page==="home"} disabled={demoMode}><div onClick={followStudyLink}>
       {(initialPage === "home" || preloaded || page === "home") && <div data-study-pane="" hidden={page !== "home"}><LearningApp active={page === "home"} onDemoModeChange={setDemoMode} /></div>}
       {(initialPage === "reading" || preloaded || page !== "home") && <div data-study-pane="" hidden={page === "home"}><ReadingApp active={page !== "home"} /></div>}
       {ready && <StudyAssistant studyDate={date || undefined} navigationManaged={!demoMode} readingMode={page !== "home"} readingLogId={readingLogId} />}
-    </div></BoostPresentationProvider>
+    </div></BoostPresentationProvider></RewardInboxProvider>
   </StudyNavigationContext.Provider>;
 }

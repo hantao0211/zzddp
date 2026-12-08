@@ -767,3 +767,7 @@ button.earning-boost-badge:focus-visible{outline:2px solid var(--ink);outline-of
 
 .study-shell .growth-activities .activity-reward:has(.earning-amount){flex-shrink:0}
 .study-shell .growth-activities .economy-grid>.journal-tile:has(.earning-amount){aspect-ratio:auto;height:auto}
+
+/* Practice repair cards are a separate monthly entitlement from reading repair. */
+.wallet-card-face[data-kind=practice_repair] { background:linear-gradient(135deg,#f1ecfa,#e5dcef); border-color:#bba6cc; color:#514063; box-shadow:0 3px 0 #bba6cc; }
+@media (prefers-color-scheme:dark) { .wallet-card-face[data-kind=practice_repair] { background:linear-gradient(135deg,#46354c,#33283b); border-color:#80658e; color:#eee1f7; box-shadow:0 3px 0 #291f30; } }

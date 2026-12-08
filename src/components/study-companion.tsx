@@ -41,7 +41,7 @@ export function HomeStudyTools({ grading, homeworkReward, onNavigate, date }: {
         </button>)}
     </div>
     <div className="home-study-rewards" aria-label="小脚步奖励">
-      <p><span>小练习每科每天最多攒</span> <EarningAmount value={2} date={date}/></p>
+      <p><span>小练习三科合计每天最多攒</span> <EarningAmount value={2} date={date}/></p>
       {homeworkReward?.eligible && <p className="study-homework-reward" role="status">
         <span>{homeworkReward.earned ? "作业完成奖励已到账" : "当天作业全部做完，攒"}</span>
         {homeworkReward.earned ? <StepAmount value={homeworkReward.points} signed/> : <EarningAmount value={homeworkReward.points} date={date}/>}

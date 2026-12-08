@@ -59,8 +59,8 @@ test("ledger failure rolls back receipt and permits safe retry",()=>{const f=fix
  }finally{f.close();}});
 test("month and semester have separate milestones capped at 100 days and do not double with active boost",()=>{const f=fixture();try{
  for(let d=0;d<105;d++){const date=new Date(Date.parse("2026-09-01T00:00:00Z")+d*86400000).toISOString().slice(0,10);f.date(date);f.save();}
- const term=f.store.achievements.period("term",f.store.today());assert.equal(term.days,105);assert.deepEqual(term.items.map(i=>i.target),[15,30,60,80,100]);assert.equal(term.items.reduce((s,i)=>s+i.points,0),100);
- const before=f.store.balance();for(const item of term.items)f.store.achievements.claim({period:"term",day:f.store.today(),target:item.target},child);assert.equal(f.store.balance(),before+100);
+ const term=f.store.achievements.period("term",f.store.today());assert.equal(term.days,105);assert.deepEqual(term.items.map(i=>i.target),[15,30,60,80,100]);assert.equal(term.items.reduce((s,i)=>s+i.points,0),95);
+ const before=f.store.balance();for(const item of term.items)f.store.achievements.claim({period:"term",day:f.store.today(),target:item.target},child);assert.equal(f.store.balance(),before+95);
  const monthly=f.store.achievements.period("month","2026-09-30");assert.equal(monthly.days,30);assert.equal(monthly.items[0].points,20);
  f.store.boosts.setRules({enabled:true,readingDays:5,hours:5},parent);
  // Force a match if the implementation incorrectly calls the boost entry point.
@@ -131,4 +131,36 @@ test("legacy import migration preserves tables and distinguishes marking finishe
 test("marking an unread shelf book finished without any check-in remains a historical import",()=>{const f=fixture();try{
  f.store.finishBook(f.b.id,true,parent.id);f.save({startPage:331,endPage:350});f.store.achievements.saveReview(f.b.id,{revision:0,rating:3.5,reflection:"以前已经读过，补充评价"},child);
  assert.match(f.store.achievements.book(f.b.id).reason,/历史书/);assert.throws(()=>f.store.achievements.claimBook(f.b.id,child),/历史书/);
+ }finally{f.close();}});
+
+test("term milestones require claiming the current tier before advancing and keep old receipts",()=>{const f=fixture();try{
+ for(let d=1;d<=30;d++){f.date("2026-11-"+String(d).padStart(2,"0"));f.save();}
+ const query={period:"term",day:f.store.today()};
+ assert.throws(()=>f.store.achievements.claim({...query,target:30},child),/先领取/);
+ const before=f.store.balance();assert.equal(f.store.achievements.claim({...query,target:15},child).pointsAdded,5);
+ assert.equal(f.store.achievements.period("term",f.store.today()).items.filter(i=>!i.claimed).sort((a,b)=>a.target-b.target)[0].target,30);
+ assert.equal(f.store.achievements.claim({...query,target:15},child).pointsAdded,0);
+ assert.equal(f.store.achievements.claim({...query,target:30},child).pointsAdded,15);
+ assert.equal(f.store.balance(),before+20);
+ assert.equal(f.store.achievements.period("term",f.store.today()).items.filter(i=>!i.claimed).sort((a,b)=>a.target-b.target)[0].target,60);
+ }finally{f.close();}});
+
+test("minute achievements count short sessions and longer days without a daily cap",()=>{const f=fixture();try{
+ f.save({startPage:1,endPage:10,minutes:10});let s=f.store.achievements.period("week",f.store.today());assert.equal(s.minutes,10);assert.equal(s.days,0);assert.equal(s.items[0].targetMinutes,140);assert.equal(s.items[0].eligible,false);
+ f.save({startPage:11,endPage:140,minutes:130});s=f.store.achievements.period("week",f.store.today());assert.equal(s.minutes,140);assert.equal(s.days,1);assert.equal(s.items[0].eligible,true);assert.match(s.items[0].title,/140分钟/);assert.equal(f.store.achievements.claim({period:"week",day:f.store.today(),target:7},child).pointsAdded,3);
+ f.save({minutes:10});assert.equal(f.store.achievements.period("week",f.store.today()).minutes,140);
+ }finally{f.close();}});
+test("monthly and term minute thresholds retain old tier keys and sequential claims",()=>{const f=fixture();try{
+ f.save({endPage:210,minutes:210});f.date("2026-12-10");f.save({endPage:210,minutes:210});
+ const month=f.store.achievements.period("month",f.store.today()),term=f.store.achievements.period("term",f.store.today());
+ assert.equal(month.days,2);assert.equal(month.minutes,420);assert.equal(month.items[0].targetMinutes,420);assert.equal(month.items[0].eligible,true);assert.deepEqual(term.items.map(i=>i.targetMinutes),[300,600,1000,1500,2000]);
+ assert.equal(f.store.achievements.claim({period:"term",day:f.store.today(),target:15},child).pointsAdded,5);assert.equal(f.store.achievements.claim({period:"term",day:f.store.today(),target:15},child).pointsAdded,0);
+ assert.throws(()=>f.store.achievements.claim({period:"term",day:f.store.today(),target:30},child),/未达标/);
+ assert.equal(f.store.achievements.claim({period:"month",day:f.store.today(),target:21},child).pointsAdded,20);
+ }finally{f.close();}});
+
+test("revised minute tiers increase rewards and preserve old claimed tiers",()=>{const f=fixture();try{
+ let s=f.store.achievements.period("term",f.store.today());assert.deepEqual(s.items.map(i=>i.points),[5,15,20,25,30]);assert.equal(s.items.reduce((n,i)=>n+i.points,0),95);
+ const key=s.items[2].key;assert.ok(key.endsWith(":60"));f.store.db.prepare("INSERT INTO reading_achievement_claims VALUES(?,?,?,?,?)").run(key,30,child.id,f.store.time(),"{}");
+ s=f.store.achievements.period("term",f.store.today());assert.equal(s.items[2].claimed,true);assert.equal(s.items[2].points,30);const balance=f.store.balance();assert.equal(f.store.achievements.claim({period:"term",day:f.store.today(),target:60},child).pointsAdded,0);assert.equal(f.store.balance(),balance);
  }finally{f.close();}});

@@ -1,3 +1,4 @@
+import {readingLedgerPage} from "./ledger";
 import { noteFailure } from "../diagnostics/events";
 import {saveStudentProfile} from "./student-profile";
 import { installFamilyPlan } from "./family-plan";
@@ -21,10 +22,12 @@ export class ReadingHTTP{
  constructor(readonly store:ReadingStore,private lookup=lookupBooks){}
  async handle(req:IncomingMessage,res:ServerResponse,viewer:Viewer,body:()=>Promise<unknown>){const url=new URL(req.url!,"http://internal"),path=url.pathname.replace("/assistant-api/reading","");
  try{
+ if(path==="/ledger"&&req.method==="GET"){send(res,readingLedgerPage(this.store,{page:Number(url.searchParams.get("page")??1),...(url.searchParams.has("anchor")?{anchor:Number(url.searchParams.get("anchor"))}:{})}));return;}
  if(path==="/state"&&req.method==="GET"){const logLimit=Number(url.searchParams.get("logLimit")??100);if(!Number.isSafeInteger(logLimit)||logLimit<1||logLimit>100)throw new HomeworkError(400,"阅读记录数量无效。");send(res,this.store.snapshot(viewer,logLimit));return;}
  if(path==="/logs"&&req.method==="GET"){const bookId=url.searchParams.get("bookId"),date=url.searchParams.get("date"),offset=Number(url.searchParams.get("offset")||0),limit=Number(url.searchParams.get("limit")??100);if((bookId&&!z.string().uuid().safeParse(bookId).success)||(date&&!DaySchema.safeParse(date).success)||!Number.isSafeInteger(offset)||offset<0||offset>20000||!Number.isSafeInteger(limit)||limit<1||limit>100)throw new HomeworkError(400,"阅读筛选条件无效。");const where="WHERE (? IS NULL OR book_id=?) AND (? IS NULL OR date=?)",args=[bookId,bookId,date,date];const rows=this.store.db.prepare(`SELECT id FROM active_reading_logs ${where} ORDER BY date DESC,rowid DESC LIMIT ? OFFSET ?`).all(...args,limit,offset) as {id:string}[];const total=(this.store.db.prepare(`SELECT COUNT(*) AS n FROM active_reading_logs ${where}`).get(...args) as {n:number}).n;send(res,{items:this.store.logs(rows.map(r=>r.id),viewer),total});return;}
  if(path==="/timer/start"&&req.method==="POST"){const {logId,bookId}=z.object({logId:z.string().uuid(),bookId:z.string().uuid()}).strict().parse(await body());send(res,this.store.startTimer(logId,bookId,viewer));return;}
  if(path==="/timer/stop"&&req.method==="POST"){const {logId,bookId}=z.object({logId:z.string().uuid(),bookId:z.string().uuid()}).strict().parse(await body());send(res,this.store.stopTimer(logId,bookId,viewer));return;}
+ const practiceRepair=path.match(/^\/practice-repair-cards\/([a-f0-9-]{36})\/use$/);if(practiceRepair&&req.method==="POST"){send(res,this.store.wallet.usePracticeRepair(practiceRepair[1],await body(),viewer));return;}
  const repair=path.match(/^\/reading-repair-cards\/([a-f0-9-]{36})\/use$/);if(repair&&req.method==="POST"){send(res,this.store.wallet.useRepair(repair[1],await body(),viewer));return;}
  const activate=path.match(/^\/boost-cards\/([a-f0-9-]{36})\/activate$/);if(activate&&req.method==="POST"){z.object({}).strict().parse(await body());send(res,this.store.boosts.activate(activate[1],viewer));return;}
  const verify=path.match(/^\/logs\/([a-f0-9-]{36})\/actual-time$/);if(verify&&req.method==="POST"){send(res,this.store.verifyReading(verify[1],await body(),viewer));return;}

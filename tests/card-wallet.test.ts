@@ -13,7 +13,7 @@ function fixture(){const directory=mkdtempSync(join(tmpdir(),"card-wallet-test-"
 test("monthly entitlement is free and idempotent; empty boost variants and their individual durations remain visible",()=>{const f=fixture();try{
  const state=f.s.wallet.state();assert.equal(state.types.find(t=>t.kind==="boost")?.available,0);assert.equal(state.types.find(t=>t.kind==="boost")?.hours,2);assert.equal(state.types.find(t=>t.kind==="reading_repair")?.available,1);assert.equal(f.s.balance(),0);assert.equal(f.card().id,f.card().id);
  f.s.save(f.input(),child);f.time("2028-01-02");f.s.save(f.input(),child);f.time("2028-01-03");f.s.save(f.input(),child);f.s.boosts.setRules({enabled:true,readingDays:3,hours:4},parent);
- const types=f.s.wallet.state().types.filter(t=>t.kind==="boost");assert.deepEqual(types.map(t=>[t.hours,t.available]),[[2,1],[4,0]]);assert.ok(types[0].cardId);assert.equal(f.s.boosts.state().cards[0].hours,2);
+ const types=f.s.wallet.state().types.filter(t=>t.kind==="boost");assert.deepEqual(types.map(t=>[t.hours,t.available]),[[2,1],[4,0],[5,0]]);assert.ok(types[0].cardId);assert.equal(f.s.boosts.state().cards[0].hours,2);
 }finally{f.close();}});
 
 test("viewing, selecting a date or adding an ordinary backfill cannot repair a streak; consuming one card can",()=>{const f=fixture();try{

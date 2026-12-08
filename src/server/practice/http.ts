@@ -1,3 +1,4 @@
+import {rewardInbox} from "./reward-inbox";
 import { recapRange } from "../../domain/growth-recap";
 import { DaySchema } from "../../domain/calendar";
 import { growthRecap } from "./growth-recap";
@@ -98,6 +99,9 @@ export class PracticeHTTP{
  }
 
  async handle(req:IncomingMessage,res:ServerResponse,viewer:Viewer){const url=new URL(req.url!,"http://internal"),path=url.pathname.replace("/assistant-api/learning/practice","");try{
+ if(path==="/claimable-rewards"&&req.method==="GET"){send(res,rewardInbox(this.store));return;}
+ if(path==="/achievements"&&req.method==="GET"){send(res,this.store.achievements.state(DaySchema.parse(url.searchParams.get("day"))));return;}
+ if(path==="/achievements/claim"&&req.method==="POST"){send(res,this.store.achievements.claim(await body(req),viewer));return;}
  if(path==="/growth-recap" && req.method==="GET"){
    const period=z.enum(["week","month","term"]).parse(url.searchParams.get("period"));
    const day=DaySchema.parse(url.searchParams.get("day")),today=this.store.today();

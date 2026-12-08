@@ -97,7 +97,7 @@ export class ReadingStore{
   return{...data,id,revision:hash(data),finishedOn:data.finishedOn??completion?.date??null,
    shelfStatus:finished?"finished":row.status??(logs.length?"reading":"unread"),finished,
    finishedAutomatically:!row.finished&&!!completion,createdAt:row.created_at,uniquePages:uniquePages(logs),
-   minutes:logs.reduce((s,log)=>s+log.minutes,0),logCount:logs.length,
+   minutes:logs.reduce((s,log)=>s+log.minutes,0),logCount:logs.length,rewardHistoryOnly:!logs.length||!!this.db.prepare("SELECT 1 FROM reading_book_reward_origins WHERE book_id=? AND imported_finished=1").get(id),
    furthestReadPage:logs.length?Math.max(...logs.map(log=>log.endPage)):null,lastReadPage:logs.at(-1)?.endPage??null};
  }
  private writeShelfStatus(id:string,status:ShelfStatus){
@@ -208,7 +208,7 @@ export class ReadingStore{
  withdrawWish(id:string,viewer:Viewer){return this.transaction(()=>{const wish=this.wish(id,viewer);if(wish.actorId!==viewer.id)throw new HomeworkError(403,"只能撤回自己提交的心愿。");if(wish.status==="withdrawn")return wish;if(wish.status!=="pending")throw new HomeworkError(409,"家长已处理这个心愿，请刷新查看。");this.db.prepare("UPDATE wishes SET status='withdrawn',updated_at=? WHERE id=?").run(this.time(),id);this.audit(viewer.id,"withdraw-wish",id);return this.wish(id,viewer);});}
  decideWish(id:string,value:unknown,viewer:Viewer){if(!isParent(viewer))throw new HomeworkError(403,"心愿需要家长审批。");const v=WishDecisionSchema.parse(value),decisionHash=hash(v.status==="approved"&&!v.expiresOn?(({expiresOn,...legacy})=>legacy)(v):v);return this.transaction(()=>{const wish=this.wish(id,viewer);if(wish.status!=="pending"){const old=this.db.prepare("SELECT decision_hash FROM wishes WHERE id=?").get(id) as {decision_hash:string|null};if(old.decision_hash===decisionHash||old.decision_hash===hash(v.status==="approved"?{status:v.status,title:v.title,description:v.description,cost:v.cost,...(v.expiresOn?{expiresOn:v.expiresOn}:{}),note:v.note}:v))return wish;throw new HomeworkError(409,"心愿已处理或撤回，请刷新查看。");}let rewardId:string|null=null;if(v.status==="approved"){if(this.rewards().length>=100)throw new HomeworkError(409,"商城已达100项奖励上限，请先整理后再审批。");rewardId=randomUUID();this.shop.write(RewardInputSchema.parse({title:v.title,description:v.description,cost:v.cost,active:true,expiresOn:v.expiresOn,offerDays:v.offerDays,useDays:v.useDays,kind:v.kind,valueCents:v.valueCents,rateCents:v.rateCents,monthlyBudgetCents:v.monthlyBudgetCents,monthLimit:v.monthLimit,yearLimit:v.yearLimit,requestId:rewardId}),viewer.id);this.audit(viewer.id,"wish-created-reward",rewardId);}this.db.prepare("UPDATE wishes SET status=?,reward_id=?,note=?,updated_at=?,decision_hash=? WHERE id=?").run(v.status,rewardId,v.note,this.time(),decisionHash,id);this.audit(viewer.id,"wish:"+v.status,id);return this.wish(id,viewer);});}
  earnedSteps(date?:string,end=date) {
-  const query = "SELECT COALESCE(SUM(points),0) AS n FROM ledger WHERE kind IN ('daily','streak','homework','activity','practice','exam_goal','reading_achievement')";
+  const query = "SELECT COALESCE(SUM(points),0) AS n FROM ledger WHERE kind IN ('daily','streak','homework','activity','practice','exam_goal','reading_achievement','practice_achievement')";
   const result = date ? this.db.prepare(query + " AND date BETWEEN ? AND ?").get(date,end!) : this.db.prepare(query).get();
   return Number(result!.n);
  }
