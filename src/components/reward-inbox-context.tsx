@@ -31,6 +31,10 @@ export function RewardInboxProvider({children,disabled=false}:{children:ReactNod
 }
 export function RewardNavBadge({scope,inline=false}:{scope:"reading"|"practice"|"book"|"growth";inline?:boolean}){
  const {data}=useRewardInbox(),items=data?.items.filter(i=>scope==="reading"?i.kind==="book":scope==="growth"?i.kind!=="book":i.kind===scope)??[];
- const count=items.filter(i=>i.status==="claimable").length,review=scope==="book"?items.filter(i=>i.status==="needsReview").length:0;
- return count||review?<span className={inline?styles.periodBadge:styles.navBadge}>{count?`待领取 ${count}`:`待评价 ${review}`}</span>:null;
+ const count=items.filter(i=>i.status==="claimable").length;
+ const reviews=(scope==="book"||scope==="reading")?items.filter(i=>i.status==="needsReview"):[];
+ const points=reviews.reduce((sum,item)=>sum+item.points,0),reviewOnly=!count&&reviews.length>0;
+ const label=count?`待领取 ${count}`:inline?`评价后可领 ${points} 个小脚步`:"评价有奖";
+ const hint=count?`${count}项奖励可以领取`: `${reviews.length}本书完成评分与读后感后，可领取${points}个小脚步`;
+ return count||reviews.length?<span className={`${inline?styles.periodBadge:styles.navBadge} ${reviewOnly?styles.reviewBadge:""}`} title={hint} aria-label={hint}>{label}</span>:null;
 }

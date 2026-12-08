@@ -10,3 +10,7 @@
 .bookSection{grid-column:1 / -1;position:relative;z-index:2;min-width:0}.bookSection>button{position:relative;text-align:left;line-height:1.5}
 
 .embedded{border:0;border-radius:0;padding:0;margin:18px 0 0}.rewardHeading{display:flex;align-items:center;gap:8px;font-size:16px;margin:0 0 10px}.ready{background:color-mix(in srgb,#d29d40 14%,transparent);border:1px solid #c08b46;border-radius:12px;padding:12px}.claimBadge{display:inline-block;background:#b44365;color:white;border-radius:999px;margin-left:8px;padding:2px 8px;font-size:12px}.embedded progress{height:12px}
+.bookSection>button{flex-wrap:wrap;gap:6px 10px}.bookSection .claimBadge{display:inline-flex;align-items:center;gap:5px;margin-left:0;white-space:normal}
+.reviewReward{background:#f2d28d;color:#513508}
+.reviewIncentive{display:flex;align-items:flex-start;gap:12px;margin:14px 0;padding:14px;border-radius:12px;border:1px solid #bf944b;background:color-mix(in srgb,#e9ba60 15%,transparent)}
+.reviewIncentive>svg{flex-shrink:0;margin-top:3px;color:var(--theme-ink,#513508)}.reviewIncentive>div{min-width:0}.reviewIncentive strong,.reviewIncentive span,.reviewIncentive small{display:block}.reviewIncentive span{font-size:24px;line-height:1.5;font-weight:750}.reviewIncentive small{margin-top:4px;line-height:1.6}
