@@ -11,6 +11,7 @@ export function offerDate(day:string|null){
 export function rewardFrequency(r:Terms){
   return [
     r.monthLimit && `每月限${r.monthLimit}次`,
+    r.monthlyFreeCount>0 && `含赠送${r.monthlyFreeCount}次`,
     r.yearLimit && `每年限${r.yearLimit}次`,
   ].filter(Boolean).join(" · ") || "不限次数";
 }
@@ -28,6 +29,7 @@ export function RewardTerms({reward:r,history=false}:{reward:Terms;history?:bool
   return <>
     <dl className="reward-facts">
       <TermRow label="兑换频率">{rewardFrequency(r)}{used&&<small>{used}</small>}</TermRow>
+      {r.monthlyFreeCount>0&&<TermRow label="每月赠送">每月 {r.monthlyFreeCount} 次免费，月底未兑换不累计。{"monthlyFreeRemaining" in r&&<small>本月还可免费 {r.monthlyFreeRemaining??0} 次{r.monthlyFreeUntil?`，名额有效至 ${offerDate(r.monthlyFreeUntil)}`:""}；之后每次 {r.cost} 个小脚步。</small>}</TermRow>}
       {history&&r.startsOn&&<TermRow label="开始申请">{offerDate(r.startsOn)}</TermRow>}
       <TermRow label="申请截止">{offerDate(r.expiresOn)}</TermRow>
       {!!r.version && !("legacy" in r && r.legacy) && <TermRow label="使用期限">家长同意后 {r.useDays} 天内使用</TermRow>}

@@ -2,7 +2,7 @@ import {defaultRewardIcon,RewardIconInputSchema} from "../../domain/reward-icons
 import { createHash,randomUUID } from "node:crypto";
 import type { ReadingStore } from "./store";
 import { RewardInputSchema,type Reward,type Redemption } from "../../domain/reading";
-import { OfferPolicySchema,DEFAULT_OFFER_DAYS,addDays,shoppingCost,type RewardContract,type RedemptionInput,type RewardUsage } from "../../domain/growth-economy";
+import { OfferPolicySchema,DEFAULT_OFFER_DAYS,addDays,monthEnd,shoppingCost,type RewardContract,type RedemptionInput,type RewardUsage } from "../../domain/growth-economy";
 import {isParent,type Viewer} from "../../domain/accounts";
 import {z} from "zod";
 import { HomeworkError } from "../homework/store";
@@ -40,17 +40,19 @@ export class FamilyShop {
  private usage(id:string,version:number,budget:number|null):RewardUsage{
   const month=this.store.today().slice(0,7),year=month.slice(0,4);
   // Contract periods use Shanghai dates; legacy request dates use their stored UTC instant.
-  const rows=this.store.db.prepare(`SELECT r.created_at,c.period,c.amount_cents FROM redemptions r LEFT JOIN redemption_contracts c ON c.redemption_id=r.id WHERE r.reward_id=? AND r.status IN ${activeStatuses}`).all(id) as {created_at:string;period:string|null;amount_cents:number|null}[];
-  let monthCount=0,yearCount=0,monthCents=0;
-  for(const row of rows){const day=row.period||new Date(Date.parse(row.created_at)+8*3600000).toISOString().slice(0,7);if(day.slice(0,4)===year)yearCount++;if(day===month){monthCount++;monthCents+=row.amount_cents||0;}}
-  return{monthCount,yearCount,monthCents,groupCents:this.groupCents(id,month,version),remainingCents:budget===null?null:Math.max(0,budget-monthCents)};
+  const rows=this.store.db.prepare(`SELECT r.created_at,c.period,c.amount_cents,c.data FROM redemptions r LEFT JOIN redemption_contracts c ON c.redemption_id=r.id WHERE r.reward_id=? AND r.status IN ${activeStatuses}`).all(id) as {created_at:string;period:string|null;amount_cents:number|null;data:string|null}[];
+  let monthCount=0,yearCount=0,monthCents=0,monthFreeCount=0;
+  for(const row of rows){const day=row.period||new Date(Date.parse(row.created_at)+8*3600000).toISOString().slice(0,7);if(day.slice(0,4)===year)yearCount++;if(day===month){monthCount++;monthCents+=row.amount_cents||0;if(row.data&&JSON.parse(row.data).giftMonth===month)monthFreeCount++;}}
+  return{monthCount,yearCount,monthCents,monthFreeCount,groupCents:this.groupCents(id,month,version),remainingCents:budget===null?null:Math.max(0,budget-monthCents)};
  }
  reward(id:string):Reward {
   const base=this.base(id);if(!base)throw new HomeworkError(404,"奖励不存在。");
   const stored=this.version(id),defaults=OfferPolicySchema.parse({});
-  const contract:RewardContract=stored?JSON.parse(stored.data):{...defaults,title:base.title,description:base.description,cost:base.cost,active:!!base.active,startsOn:"",expiresOn:base.expires_on,version:0};
+  const contract:RewardContract=stored?{...defaults,...JSON.parse(stored.data)}:{...defaults,title:base.title,description:base.description,cost:base.cost,active:!!base.active,startsOn:"",expiresOn:base.expires_on,version:0};
   const appearance=this.store.db.prepare("SELECT icon FROM reward_appearance WHERE reward_id=?").get(id) as {icon:Reward["icon"]}|undefined;
-  return{id,...contract,icon:appearance?.icon||defaultRewardIcon(contract.title),revision:stored?.revision||hash(contract),legacy:!stored,usage:this.usage(id,contract.version,contract.monthlyBudgetCents)};
+  const usage=this.usage(id,contract.version,contract.monthlyBudgetCents),revision=stored?.revision||hash(contract),month=this.store.today().slice(0,7);
+  const free=Math.max(0,Math.min(contract.kind==="fixed"?contract.monthlyFreeCount-(usage.monthFreeCount||0):0,contract.monthLimit===null?100:contract.monthLimit-usage.monthCount,contract.yearLimit===null?1000:contract.yearLimit-usage.yearCount));
+  return{id,...contract,icon:appearance?.icon||defaultRewardIcon(contract.title),revision,legacy:!stored,usage,nextCost:free>0?0:contract.cost,monthlyFreeRemaining:free,monthlyFreeUntil:contract.expiresOn&&contract.expiresOn<monthEnd(this.store.today())?contract.expiresOn:monthEnd(this.store.today()),redemptionQuote:hash([revision,month,usage.monthFreeCount||0,free>0?0:contract.cost])};
  }
  list():Reward[]{return(this.store.db.prepare("SELECT r.id FROM rewards r WHERE NOT EXISTS (SELECT 1 FROM deleted_rewards d WHERE d.reward_id=r.id) ORDER BY r.rowid DESC").all() as {id:string}[]).map(r=>this.reward(r.id));}
  history(id:string){this.reward(id);return(this.store.db.prepare("SELECT data FROM reward_policy_versions WHERE reward_id=? ORDER BY version DESC").all(id) as {data:string}[]).map(r=>JSON.parse(r.data) as RewardContract);}
@@ -66,14 +68,16 @@ export class FamilyShop {
    if(v.revision!==old.revision)throw new HomeworkError(409,"商品已更新，请读取最新约定后再保存。你的填写保留。");
    if((!old.expiresOn||old.expiresOn>=s.today())&&!v.changeReason?.trim())throw new HomeworkError(409,"本期约定仍有效；家长可以更正价格或期限，请填写更正原因。已兑换记录保持原约定。");
   }else if((s.db.prepare("SELECT COUNT(*) AS n FROM rewards r WHERE NOT EXISTS (SELECT 1 FROM deleted_rewards d WHERE d.reward_id=r.id)").get() as {n:number}).n>=100)throw new HomeworkError(409,"最多设置100项奖励。");
-  const expiresOn=v.expiresOn||addDays(s.today(),v.offerDays-1);
-  if(expiresOn<s.today())throw new HomeworkError(400,"新一期的截止日期不能早于今天。");
+  const expiresOn=v.ongoing?null:v.expiresOn||addDays(s.today(),v.offerDays-1);
+  if(expiresOn&&expiresOn<s.today())throw new HomeworkError(400,"新一期的截止日期不能早于今天。");
+  if(v.monthlyFreeCount&&(v.kind!=="fixed"||v.monthLimit!==null&&v.monthlyFreeCount>v.monthLimit))throw new HomeworkError(400,"每月赠送仅适用于固定奖励，赠送次数不能超过每月总次数。");
   if(v.kind==="shopping"&&!v.monthlyBudgetCents)throw new HomeworkError(400,"请设置购物卡的每月金额上限。");
   const {revision:_revision,requestId:_requestId,changeReason,icon,...input}=v;
   const contract:RewardContract={...input,expiresOn,startsOn:s.today(),version:(old?.version||0)+1,...(old&&changeReason?{changeReason,changedAt:s.time()}:{})};
-  if(old?.legacy){const{id:_id,revision:_r,legacy:_l,usage:_u,icon:_icon,...original}=old;s.db.prepare("INSERT OR IGNORE INTO reward_policy_versions VALUES(?,?,?,?,?)").run(key,0,JSON.stringify(original),hash(original),"legacy-snapshot");}
+  if(old?.legacy){const{id:_id,revision:_r,legacy:_l,usage:_u,icon:_icon,nextCost:_n,monthlyFreeRemaining:_f,monthlyFreeUntil:_d,redemptionQuote:_q,...original}=old;s.db.prepare("INSERT OR IGNORE INTO reward_policy_versions VALUES(?,?,?,?,?)").run(key,0,JSON.stringify(original),hash(original),"legacy-snapshot");}
   s.db.prepare("INSERT INTO rewards(id,title,description,cost,active) VALUES(?,?,?,?,?) ON CONFLICT(id) DO UPDATE SET title=excluded.title,description=excluded.description,cost=excluded.cost,active=excluded.active").run(key,v.title,v.description,v.cost,Number(v.active));
-  s.db.prepare("INSERT INTO reward_deadlines VALUES(?,?) ON CONFLICT(reward_id) DO UPDATE SET expires_on=excluded.expires_on").run(key,expiresOn);
+  if(expiresOn)s.db.prepare("INSERT INTO reward_deadlines VALUES(?,?) ON CONFLICT(reward_id) DO UPDATE SET expires_on=excluded.expires_on").run(key,expiresOn);
+  else s.db.prepare("DELETE FROM reward_deadlines WHERE reward_id=?").run(key);
   s.db.prepare("INSERT INTO reward_policy_versions VALUES(?,?,?,?,?)").run(key,contract.version,JSON.stringify(contract),hash(contract),fingerprint);
   s.db.prepare("INSERT INTO reward_policies VALUES(?,?) ON CONFLICT(reward_id) DO UPDATE SET version=excluded.version").run(key,contract.version);
   if(icon)s.db.prepare("INSERT INTO reward_appearance VALUES(?,?) ON CONFLICT(reward_id) DO UPDATE SET icon=excluded.icon").run(key,icon);
@@ -86,17 +90,19 @@ export class FamilyShop {
   const r=this.reward(input.rewardId);
   if(!r.active||r.expiresOn&&r.expiresOn<s.today())throw new HomeworkError(409,"本期商品已到期或暂不可兑换，小脚步没有扣除。");
   if(!r.legacy&&input.revision!==r.revision)throw new HomeworkError(409,"商品已有新一期，请先查看本期价格再申请。小脚步没有扣除。");
+  if(r.monthlyFreeCount>0&&input.quote!==r.redemptionQuote)throw new HomeworkError(409,"本月赠送名额或价格有更新，请关闭后刷新商城，重新确认。小脚步没有扣除。");
   if(r.monthLimit!==null&&r.usage.monthCount>=r.monthLimit)throw new HomeworkError(409,"本月这项奖励的名额已用完，下个月还可以再期待。");
   if(r.yearLimit!==null&&r.usage.yearCount>=r.yearLimit)throw new HomeworkError(409,"今年这项奖励的名额已用完，小脚步可以留给其他心愿。");
   const amount=r.kind==="shopping"?input.amountCents:0;
   if(r.kind==="shopping"&&(!amount||amount<1))throw new HomeworkError(400,"请填写本次实际购物金额。");
   if(r.kind!=="shopping"&&input.amountCents!==undefined)throw new HomeworkError(400,"这是一项固定小脚步奖励，不需要填写购物金额。");
   if(r.kind==="shopping"&&r.monthlyBudgetCents!==null&&r.usage.monthCents+amount!>r.monthlyBudgetCents)throw new HomeworkError(409,"这次购物超过本月额度，请调整金额或和家长商量。");
-  const cost=r.kind==="shopping"?shoppingCost(amount!,r.usage.groupCents,r.rateCents):r.cost;
+  const free=r.kind==="fixed"&&(r.monthlyFreeRemaining||0)>0;
+  const cost=r.kind==="shopping"?shoppingCost(amount!,r.usage.groupCents,r.rateCents):free?0:r.cost;
   if(s.balance()<cost)throw new HomeworkError(409,"小脚步还不够，继续积累就好。");
   const time=s.time();s.db.prepare("INSERT INTO redemptions VALUES(?,?,?,?,?,?,?,?)").run(input.id,r.id,r.title,cost,"pending",viewer.id,time,time);
-  const {id:_id,revision:_revision,legacy:_legacy,usage:_usage,...contract}=r;
-  if(!r.legacy)s.db.prepare("INSERT INTO redemption_contracts VALUES(?,?,?,?,?,?,NULL,NULL,NULL)").run(input.id,r.id,r.version,JSON.stringify(contract),amount||0,s.today().slice(0,7));
+  const {id:_id,revision:_revision,legacy:_legacy,usage:_usage,nextCost:_nextCost,monthlyFreeRemaining:_free,monthlyFreeUntil:_until,redemptionQuote:_quote,...contract}=r;
+  if(!r.legacy)s.db.prepare("INSERT INTO redemption_contracts VALUES(?,?,?,?,?,?,NULL,NULL,NULL)").run(input.id,r.id,r.version,JSON.stringify({...contract,...(free?{giftMonth:s.today().slice(0,7)}:{})}),amount||0,s.today().slice(0,7));
   s.award("redeem:"+input.id,s.today(),-cost,"申请兑换："+r.title,"redeem",viewer.id);s.audit(viewer.id,"request-reward",input.id);return{saved:true,cost};
  });}
  private closeWithin(row:RedemptionRow,status:"rejected"|"expired",actor:string){
@@ -117,5 +123,5 @@ export class FamilyShop {
    s.audit(actor,"reward:"+status,id);
   }return{saved:true};
  });}
- redemptions():Redemption[]{this.expire();const s=this.store;return(s.db.prepare("SELECT * FROM redemptions ORDER BY rowid DESC LIMIT 100").all() as RedemptionRow[]).map(r=>{const c=s.db.prepare("SELECT * FROM redemption_contracts WHERE redemption_id=?").get(r.id) as ContractRow|undefined;const snapshot=c?JSON.parse(c.data) as RewardContract:null;return{id:r.id,rewardTitle:r.reward_title,cost:r.cost,status:r.status,createdAt:r.created_at,updatedAt:r.updated_at,...(c&&snapshot?{description:snapshot.description,version:c.version,kind:snapshot.kind,amountCents:c.amount_cents,valueCents:snapshot.valueCents,useDays:snapshot.useDays,useUntil:c.use_until,refundedPoints:c.refunded_points??undefined}:{})};});}
+ redemptions():Redemption[]{this.expire();const s=this.store;return(s.db.prepare("SELECT * FROM redemptions ORDER BY rowid DESC LIMIT 100").all() as RedemptionRow[]).map(r=>{const c=s.db.prepare("SELECT * FROM redemption_contracts WHERE redemption_id=?").get(r.id) as ContractRow|undefined;const snapshot=c?JSON.parse(c.data) as RewardContract:null;return{id:r.id,rewardTitle:r.reward_title,cost:r.cost,status:r.status,createdAt:r.created_at,updatedAt:r.updated_at,...(c&&snapshot?{description:snapshot.description,version:c.version,kind:snapshot.kind,amountCents:c.amount_cents,valueCents:snapshot.valueCents,useDays:snapshot.useDays,useUntil:c.use_until,...(snapshot.giftMonth?{giftMonth:snapshot.giftMonth}:{}),refundedPoints:c.refunded_points??undefined}:{})};});}
 }

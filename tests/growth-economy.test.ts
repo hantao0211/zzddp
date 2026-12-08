@@ -267,3 +267,48 @@ test("deadline validation accepts offsets, rejects invalid and past times, and p
   assert.equal(activityDeadlineLabel(next),"2026-11-23 11:00 截止（北京时间）");
  }finally{f.close();}
 });
+
+test('monthly gift reserves zero points once, shares the total monthly cap, and keeps the paid price',()=>{
+ const f=fixture();try{
+  const r=f.store.saveReward({title:'模拟时段',cost:7,ongoing:true,monthlyFreeCount:1,monthLimit:4},parent.id);assert.equal(r.expiresOn,null);assert.equal(r.nextCost,0);assert.equal(r.monthlyFreeRemaining,1);
+  f.store.award('empty',f.store.today(),-100,'模拟余额归零','test',parent.id);const ledger=f.store.db.prepare('SELECT * FROM ledger').all();const id=randomUUID();f.store.redeem(id,r.id,child);f.store.redeem(id,r.id,child);
+  assert.equal(f.store.balance(),0);assert.deepEqual(f.store.db.prepare('SELECT * FROM ledger').all(),ledger);assert.equal(f.store.redemptions()[0].giftMonth,'2026-11');assert.equal(f.store.redemptions()[0].cost,0);assert.equal(f.store.shop.reward(r.id).nextCost,7);
+  f.store.award('fund',f.store.today(),50,'模拟增加余额','test',parent.id);for(let i=0;i<3;i++)f.store.redeem(randomUUID(),r.id,child);assert.equal(f.store.balance(),29);assert.equal(f.store.shop.reward(r.id).usage.monthCount,4);assert.throws(()=>f.store.redeem(randomUUID(),r.id,child),/本月/);
+ }finally{f.close();}
+});
+
+test('gift prices require a fresh month and quota quote, never silently convert a free request to a charge',()=>{
+ const f=fixture();try{
+  f.time('2026-12-31T23:59:59+08:00');const r=f.store.saveReward({title:'模拟月度奖励',cost:7,ongoing:true,monthlyFreeCount:1},parent.id),id=randomUUID();const input={id,rewardId:r.id,revision:r.revision,quote:r.redemptionQuote};
+  f.store.shop.redeem(input,child);assert.throws(()=>f.store.shop.redeem({...input,id:randomUUID()},child),/名额或价格/);assert.throws(()=>f.store.shop.redeem({id:randomUUID(),rewardId:r.id,revision:r.revision},child),/名额或价格/);assert.equal(f.store.balance(),100);
+  const paid=f.store.shop.reward(r.id);f.time('2027-01-01T00:00:00+08:00');const next=f.store.shop.reward(r.id);assert.equal(next.monthlyFreeRemaining,1);assert.equal(next.monthlyFreeUntil,'2027-01-31');assert.notEqual(next.redemptionQuote,paid.redemptionQuote);
+  assert.throws(()=>f.store.shop.redeem({id:randomUUID(),rewardId:r.id,revision:r.revision,quote:paid.redemptionQuote},child),/名额或价格/);f.store.shop.redeem(input,child);assert.equal(f.store.redemptions().length,1);
+  f.store.redeem(randomUUID(),r.id,child);assert.equal(f.store.redemptions().length,2);assert.equal(f.store.balance(),100);assert.deepEqual(f.store.redemptions().map(r=>r.giftMonth).sort(),['2026-12','2027-01']);
+ }finally{f.close();}
+});
+
+test('cancelled gifts restore only the same month slot, never refund currency or reset paid monthly usage',()=>{
+ const f=fixture();try{
+  const r=f.store.saveReward({title:'模拟赠送',cost:7,ongoing:true,monthlyFreeCount:1,monthLimit:4},parent.id),free=randomUUID(),paid=randomUUID();f.store.redeem(free,r.id,child);f.store.redeem(paid,r.id,child);assert.equal(f.store.balance(),93);
+  f.store.decide(free,'rejected',parent.id);f.store.decide(free,'rejected',parent.id);assert.equal(f.store.balance(),93);assert.equal(f.store.shop.reward(r.id).monthlyFreeRemaining,1);assert.equal(f.store.shop.reward(r.id).usage.monthCount,1);
+  const replacement=randomUUID();f.store.redeem(replacement,r.id,child);f.store.decide(replacement,'approved',parent.id);f.store.decide(replacement,'fulfilled',parent.id);assert.equal(f.store.balance(),93);assert.equal(f.store.shop.reward(r.id).monthlyFreeRemaining,0);
+  f.time('2026-12-01');f.store.decide(paid,'rejected',parent.id);assert.equal(f.store.balance(),100);assert.equal(f.store.shop.reward(r.id).monthlyFreeRemaining,1);
+ }finally{f.close();}
+});
+
+test('unused gifts do not accumulate; submitted gifts retain the agreed use period and old paid redemptions retain their price',()=>{
+ const f=fixture();try{
+  const first=f.store.saveReward({title:'模拟旧时段',cost:5,monthLimit:4,useDays:45},parent.id),old=randomUUID();f.store.redeem(old,first.id,child);
+  const r=f.store.saveReward({title:first.title,cost:7,ongoing:true,monthlyFreeCount:1,monthLimit:4,useDays:45,revision:first.revision,changeReason:'家长调整新申请'},parent.id,first.id);assert.equal(r.usage.monthCount,1);assert.equal(r.usage.monthFreeCount,0);
+  const free=randomUUID();f.store.redeem(free,r.id,child);f.time('2026-12-10');f.store.decide(free,'approved',parent.id);assert.equal(f.store.redemptions().find(v=>v.id===free)?.useUntil,addDays('2026-12-10',44));assert.equal(f.store.redemptions().find(v=>v.id===old)?.cost,5);
+  f.time('2027-02-01');const next=f.store.shop.reward(r.id);assert.equal(next.monthlyFreeRemaining,1);assert.equal(next.nextCost,0);assert.equal(next.expiresOn,null);assert.equal(next.monthlyFreeUntil,'2027-02-28');
+  f.store.redemptions();assert.equal(f.store.balance(),95,'Expiry of a free redemption must not mint points');
+ }finally{f.close();}
+});
+
+test('monthly gift policy rejects shopping gifts and free counts above the total cap',()=>{
+ const f=fixture();try{
+  assert.throws(()=>f.store.saveReward({title:'模拟购物',cost:1,kind:'shopping',monthlyBudgetCents:1000,monthlyFreeCount:1},parent.id),/固定奖励/);
+  assert.throws(()=>f.store.saveReward({title:'模拟礼物',cost:7,monthlyFreeCount:3,monthLimit:2},parent.id),/总次数/);
+ }finally{f.close();}
+});
