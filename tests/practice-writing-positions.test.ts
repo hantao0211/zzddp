@@ -40,12 +40,12 @@ test("mixed response types remove only the duplicate row with a corresponding in
 test("calculations, explanations and drawing keep their requested working space",()=>{
  const calculation="用竖式计算，写出过程。\n（1） 12×3=____\n作答区：\n（1） ____";
  assert.equal(formatPracticeQuestionText(calculation),calculation);
- assert.ok(handwritingLayout(calculation,"数学").some(g=>g.space>=44));
+ assert.ok(handwritingLayout(calculation,"数学").some(g=>g.space>=28));
  const explained="Fill in the word: ____. Explain your choice.\n作答区：____";
  assert.equal(formatPracticeQuestionText(explained),explained);
- assert.ok(handwritingLayout(explained,"英语")[0].space>=55);
+ assert.ok(handwritingLayout(explained,"英语")[0].space>=42);
  assert.ok(handwritingLayout("画一个圆。","数学")[0].space>=55);
- assert.ok(handwritingLayout("写出计算过程：18×4。","数学")[0].space>=55);
+ assert.ok(handwritingLayout("写出计算过程：18×4。","数学")[0].space>=42);
 });
 test("answer-area content, extra blanks, unknown labels and duplicated labels are not discarded",()=>{
  for(const tail of ["（1） 请说明理由：____", "（3） ____", "（1） ____ ____", "（1） ____\n（1） ____", "（1） ____厘米"]){

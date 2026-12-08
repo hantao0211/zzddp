@@ -1,5 +1,6 @@
 "use client";
 import { HandwritingQuestion } from "./practice-handwriting";
+import { practiceSheetCSS } from "@/domain/practice-sheet-layout";
 import { handwritingCSS } from "@/domain/practice-handwriting";
 import { BackLabel } from "./back-label";
 import { useEffect, useRef, useState } from "react";
@@ -163,7 +164,7 @@ export function PracticePrintPreview({ close, itemId, answerItemId, ...sheet }: 
   }
 
   return createPortal(<div className="practice-print-host">
-    <style>{handwritingCSS}</style>
+    <style>{practiceSheetCSS + handwritingCSS}</style>
     <dialog ref={dialog} className="reading-dialog practice-print-dialog" aria-label={answerItemId ? "参考答案预览" : "题单预览"} onCancel={event => {
       event.preventDefault();
       event.stopPropagation();

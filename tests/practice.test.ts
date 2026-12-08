@@ -601,8 +601,8 @@ test("handwriting space accounts for subject, authored blank length and response
   assert.equal(group.segments.find(s => s.width)?.width, 38);
  }
  assert.equal(handwritingLayout("____________________", "英语")[0].segments[1].width, 60);
- assert.equal(handwritingLayout("写一段话介绍你的朋友。", "语文")[0].space, 70);
- assert.equal(handwritingLayout("判断下列说法。", "数学")[0].space, 20);
+ assert.equal(handwritingLayout("写一段话介绍你的朋友。", "语文")[0].space, 42);
+ assert.equal(handwritingLayout("判断下列说法。", "数学")[0].space, 8);
  assert.ok(handwritingLayout("计算 (35+48)×12。", "数学")[0].segments.every(s => !s.width));
 });
 

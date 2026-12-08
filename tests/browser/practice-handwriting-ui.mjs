@@ -58,9 +58,9 @@ for (const engine of [chromium, webkit]) {
     assert.ok(await blanks.evaluateAll(els=>els.every(el=>el.getBoundingClientRect().width>=90 && getComputedStyle(el).borderBottomStyle==="solid")));
     const spaces=await sheet.locator("article").nth(2).locator(".xb-writing-group").evaluateAll(els=>els.map(el=>parseFloat(getComputedStyle(el).paddingBottom)));
     assert.equal(spaces.length,3);
-    assert.ok(spaces.every((px,i)=>Math.abs(px-(i?44:0)*mm)<1));
+    assert.ok(spaces.every((px,i)=>Math.abs(px-(i?28:0)*mm)<1));
     const wordProblem=sheet.locator("article").nth(1).locator(".xb-writing-group");
-    assert.ok(Math.abs(await wordProblem.evaluate(el=>parseFloat(getComputedStyle(el).paddingBottom))-70*mm)<1);
+    assert.ok(Math.abs(await wordProblem.evaluate(el=>parseFloat(getComputedStyle(el).paddingBottom))-42*mm)<1);
   }
   for(const width of [320,390,1024]){
     await page.setViewportSize({width,height:844});
@@ -76,7 +76,7 @@ for (const engine of [chromium, webkit]) {
     const text = execFileSync("pdftotext", ["-f","1","-l","1","-","-"], {input:pdf,encoding:"utf8"}).replace(/\s/g,"");
     assert.ok(text.includes("56×"), "first printed page contains the first exercise");
     assert.match(pdf.toString("latin1"),/\/MediaBox\s*\[0 0 59[456][.\d]* 84[12][.\d]*\]/);
-    assert.ok((pdf.toString("latin1").match(/\/Type \/Page\b/g)||[]).length>=2);
+    assert.ok((pdf.toString("latin1").match(/\/Type \/Page\b/g)||[]).length<=2);
   }
   await page.emulateMedia({media:"screen"});
   await page.getByRole("button",{name:"返回练习"}).click();

@@ -49,7 +49,8 @@ test("authenticated worksheet PDF and parent key use A4, Chinese text, and revie
       const info=execFileSync("pdfinfo",["-"],{input,encoding:"utf8"});
       assert.match(info,/Page size:.*A4/);
       if (!answers) {
-        assert.ok(Number(info.match(/Pages:\s+(\d+)/)?.[1]) >= 2);
+        const pages=Number(info.match(/Pages:\s+(\d+)/)?.[1]);
+        assert.ok(pages>=1&&pages<=2,"typical practice fits one double-sided A4 sheet");
         const firstPage = execFileSync("pdftotext", ["-f","1","-l","1","-","-"], {input,encoding:"utf8"}).replace(/\s/g,"");
         assert.ok(firstPage.includes("在横线上填数"), "first question shares the title page");
       }
