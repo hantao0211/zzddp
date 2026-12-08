@@ -28,6 +28,13 @@ export class ReadingHTTP{
  const repair=path.match(/^\/reading-repair-cards\/([a-f0-9-]{36})\/use$/);if(repair&&req.method==="POST"){send(res,this.store.wallet.useRepair(repair[1],await body(),viewer));return;}
  const activate=path.match(/^\/boost-cards\/([a-f0-9-]{36})\/activate$/);if(activate&&req.method==="POST"){z.object({}).strict().parse(await body());send(res,this.store.boosts.activate(activate[1],viewer));return;}
  const verify=path.match(/^\/logs\/([a-f0-9-]{36})\/actual-time$/);if(verify&&req.method==="POST"){send(res,this.store.verifyReading(verify[1],await body(),viewer));return;}
+ if(path==="/achievements"&&req.method==="GET"){const q=z.object({period:z.enum(["week","month","term"]),day:DaySchema}).parse({period:url.searchParams.get("period"),day:url.searchParams.get("day")});send(res,this.store.achievements.period(q.period,q.day));return;}
+ if(path==="/achievements/claim"&&req.method==="POST"){send(res,this.store.achievements.claim(await body(),viewer));return;}
+ const pace=path.match(/^\/logs\/([a-f0-9-]{36})\/pace-verification$/);if(pace&&req.method==="POST"){send(res,this.store.achievements.verify(pace[1],await body(),viewer));return;}
+ const bookReward=path.match(/^\/books\/([a-f0-9-]{36})\/(reward|review|claim-reward)$/);
+ if(bookReward){if(bookReward[2]==="reward"&&req.method==="GET"){send(res,this.store.achievements.book(bookReward[1]));return;}
+ if(bookReward[2]==="review"&&req.method==="POST"){send(res,this.store.achievements.saveReview(bookReward[1],await body(),viewer));return;}
+ if(bookReward[2]==="claim-reward"&&req.method==="POST"){z.object({}).strict().parse(await body());send(res,this.store.achievements.claimBook(bookReward[1],viewer));return;}}
  if(path==="/lookup"&&req.method==="POST"){
   const v=z.object({query:z.string().trim().min(2).max(100)}).strict().parse(await body());
   try{parseBookQuery(v.query);}catch(e){if(e instanceof BookQueryError){send(res,{items:[],status:"invalid_query",note:e.message});return;}throw e;}
