@@ -1,3 +1,4 @@
+import {rewardSettings,saveRewardSettings,practiceRewardRules} from "./reward-settings";
 import {readingLedgerPage} from "./ledger";
 import { noteFailure } from "../diagnostics/events";
 import {saveStudentProfile} from "./student-profile";
@@ -67,7 +68,10 @@ export class ReadingHTTP{
  if(path==="/wishes"&&req.method==="POST"){send(res,this.store.submitWish(await body(),viewer));return;}
  const wish=path.match(/^\/wishes\/([a-f0-9-]{36})(?:\/(withdraw))?$/);if(wish){if(req.method==="POST"&&wish[2]){z.object({}).strict().parse(await body());send(res,this.store.withdrawWish(wish[1],viewer));return;}if(req.method==="PATCH"&&!wish[2]){send(res,this.store.decideWish(wish[1],await body(),viewer));return;}}
  const offerHistory=path.match(/^\/rewards\/([a-f0-9-]{36})\/history$/);if(offerHistory&&req.method==="GET"){send(res,{items:this.store.shop.history(offerHistory[1])});return;}
+ if(path==="/practice-reward-rules"&&req.method==="GET"){send(res,practiceRewardRules(this.store));return;}
  if(!isParent(viewer))throw new HomeworkError(403,"奖励规则和兑换审批需要家长处理。");
+ if(path==="/reward-settings"&&req.method==="GET"){send(res,rewardSettings(this.store));return;}
+ if(path==="/reward-settings"&&req.method==="PATCH"){send(res,saveRewardSettings(this.store,await body(),viewer));return;}
  if(path==="/student-profile"&&req.method==="PATCH"){send(res,saveStudentProfile(this.store,await body(),viewer.id));return;}
  if(path==="/economy/setup"&&req.method==="POST"){z.object({}).strict().parse(await body());send(res,installFamilyPlan(this.store,viewer.id));return;}
  if(path==="/activity-rule"&&req.method==="PATCH"){send(res,this.store.activities.changeRule(await body(),viewer));return;}

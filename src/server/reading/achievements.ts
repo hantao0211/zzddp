@@ -45,7 +45,7 @@ export class ReadingAchievements {
   const days=[...daily.values()].filter(minutes=>minutes>=rules.minutesPerDay).length;
   const tiers=period==="term"?rules.term:[period==="week"?rules.weekly:rules.monthly];
   return{period,start:range.start,end:range.end,minutesPerDay:rules.minutesPerDay,days,minutes,pendingLogs,enabled:rules.enabled,
-   items:tiers.map(t=>{const target=("claimTarget" in t&&typeof t.claimTarget==="number"?t.claimTarget:t.days);const key=`reading-achievement:${period}:${range.start}:${target}`,claim=this.receipt(key);return{key,title:`${recapPeriods[period]}阅读${t.days*rules.minutesPerDay}分钟`,target,targetMinutes:t.days*rules.minutesPerDay,progress:Math.min(days,t.days),points:claim?.points??t.points,claimed:!!claim,claimedAt:claim?.claimed_at??null,eligible:rules.enabled&&!claim&&minutes>=t.days*rules.minutesPerDay&&t.points>0};})};
+   items:tiers.map(t=>{const target=("claimTarget" in t&&typeof t.claimTarget==="number"?t.claimTarget:t.days);const key=`reading-achievement:${period}:${range.start}:${target}`,claim=this.receipt(key);return{key,title:`${recapPeriods[period]}阅读${(t.minutes??t.days*rules.minutesPerDay)}分钟`,target,targetMinutes:(t.minutes??t.days*rules.minutesPerDay),progress:Math.min(days,t.days),points:claim?.points??t.points,claimed:!!claim,claimedAt:claim?.claimed_at??null,eligible:rules.enabled&&!claim&&minutes>=(t.minutes??t.days*rules.minutesPerDay)&&t.points>0};})};
  }
  private receipt(key:string){return this.store.db.prepare("SELECT points,claimed_at FROM reading_achievement_claims WHERE claim_key=?").get(key) as Receipt|undefined;}
  private payout(key:string,points:number,title:string,viewer:Viewer,evidence:unknown):ReadingRewardReceipt {

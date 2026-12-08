@@ -1,0 +1,9 @@
+.settings { min-width:0; }
+.fields { border:0; padding:0; margin:0 0 16px; min-width:0; display:grid; gap:16px; }
+.fields h3 { border-top:1px solid var(--theme-border); padding-top:18px; }
+.fields h3:first-child { border:0; padding:0; }
+.pair { display:grid; grid-template-columns:repeat(auto-fit,minmax(min(100%,220px),1fr)); gap:16px; align-items:end; }
+.group { padding:14px; border:1px solid var(--theme-border); border-radius:12px; min-width:0; }
+.fields label { margin:0; min-width:0; }
+.fields p { margin:0; }
+.fields h4,.group>strong { display:block; margin-bottom:12px; }

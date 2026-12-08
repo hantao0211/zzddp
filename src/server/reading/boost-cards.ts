@@ -1,3 +1,4 @@
+import {practiceRewardRules} from "./reward-settings";
 import {randomUUID} from "node:crypto";
 import {BoostRulesSchema,type BoostRules,type BoostCard,type BoostState,type AwardTiming} from "../../domain/boost-cards";
 import {shanghaiDay} from "../../domain/homework";
@@ -46,16 +47,18 @@ export class BoostCards {
   if(!timing||timing.backfilled||!Number.isSafeInteger(timing.completedAt)||timing.completedAt>s.now()||shanghaiDay(timing.completedAt)!==day)return;
   const start=String(s.db.prepare("SELECT value FROM settings WHERE key='practice_boost_started'").get()!.value);if(day<start)return;
   s.db.prepare("INSERT OR IGNORE INTO boost_practice_days(date,practice_id) VALUES(?,?)").run(day,id);
+  const configured=s.db.prepare("SELECT value FROM settings WHERE key='practice_boost_configured_at'").get();
+  if(!practiceRewardRules(s).boost.enabled||configured&&timing.completedAt<Number(configured.value)){s.db.prepare("INSERT OR IGNORE INTO boost_practice_used_days VALUES(?,?)").run(day,"rule-change");return;}
   this.practiceChanged();
  }
  /** Caller holds the transaction: only explicitly consumed repair cards supply virtual dates. */
- practiceChanged(){const s=this.store;
+ practiceChanged(){const s=this.store,rules=practiceRewardRules(s).boost;if(!rules.enabled)return;
   const rows=s.db.prepare("SELECT date FROM boost_practice_days UNION SELECT date FROM practice_repair_days ORDER BY date").all() as {date:string}[];
   const spent=new Set(s.db.prepare("SELECT date FROM boost_practice_used_days").all().map(r=>String(r.date)));
   const runs:typeof rows[]=[];for(const row of rows){const last=runs.at(-1);if(last?.at(-1)?.date===previousDay(row.date))last.push(row);else runs.push([row]);}
   // Keep full runs when delayed grading or a repair joins already rewarded blocks.
-  for(const run of runs){const unused=run.filter(r=>!spent.has(r.date));while(unused.length>=5){const block=unused.splice(0,5),card=randomUUID();
-   s.db.prepare("INSERT INTO boost_cards(id,earned_on,hours,created_at) VALUES(?,?,5,?)").run(card,run.at(-1)!.date,s.time());
+  for(const run of runs){const unused=run.filter(r=>!spent.has(r.date));while(unused.length>=rules.days){const block=unused.splice(0,rules.days),card=randomUUID();
+   s.db.prepare("INSERT INTO boost_cards(id,earned_on,hours,created_at) VALUES(?,?,?,?)").run(card,run.at(-1)!.date,rules.hours,s.time());
    for(const row of block){s.db.prepare("INSERT INTO boost_practice_used_days VALUES(?,?)").run(row.date,card);s.db.prepare("UPDATE boost_practice_days SET card_id=? WHERE date=? AND card_id IS NULL").run(card,row.date);}
    s.audit("system","practice-boost-earned",card);
   }}

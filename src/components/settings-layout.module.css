@@ -1,0 +1,14 @@
+/* Settings controls must fit their column, including native iOS date/time inputs. */
+.layout { min-width:0; }
+.layout fieldset { min-inline-size:0; }
+.layout label { min-width:0; overflow-wrap:anywhere; }
+.layout input:not([type=checkbox]),.layout select,.layout textarea { box-sizing:border-box; width:100%; min-width:0; max-width:100%; }
+.layout input:is([type=date],[type=time],[type=datetime-local]) { display:block; appearance:none; -webkit-appearance:none; min-inline-size:0; max-inline-size:100%; min-height:46px; }
+.layout input::-webkit-date-and-time-value { text-align:start; min-width:0; }
+.layout input::-webkit-datetime-edit { min-width:0; padding:0; }
+.layout :global(.reading-fields),.layout :global(.reading-rule-list)>div { align-items:end; }
+@media(max-width:600px) {
+ .layout :global(.reading-fields),.layout :global(.reading-rule-list)>div { grid-template-columns:minmax(0,1fr); gap:10px; }
+ .layout :global(.reading-rule-list)>div { border-bottom:1px solid var(--theme-border); padding:12px 0; }
+ .layout :global(.reading-rule-list)>div>button { justify-self:start; }
+}

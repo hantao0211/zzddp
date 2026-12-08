@@ -1,4 +1,7 @@
 "use client";
+import {useEffect,useState} from "react";
+import {accountRequest} from "./account-login";
+import {RewardNavBadge} from "./reward-inbox-context";
 import { Archive, ArrowRight, BookOpen, CircleAlert, ClipboardList, Pencil } from "lucide-react";
 import type { HomeworkSnapshot } from "@/domain/homework";
 import {EarningAmount} from "./earning-amount";
@@ -11,6 +14,8 @@ export function HomeStudyTools({ grading, homeworkReward, onNavigate, date }: {
   homeworkReward: HomeworkSnapshot["homeworkReward"];
   onNavigate: (view: HomeStudyView, focusFailures?: boolean) => void;
 }) {
+  const [practicePoints,setPracticePoints]=useState<number|null>(null);
+  useEffect(()=>{let live=true;const load=()=>{accountRequest("reading/practice-reward-rules",undefined,"GET").then(r=>{if(live)setPracticePoints(r.dailyPoints);}).catch(()=>{if(live)setPracticePoints(null);});};load();window.addEventListener("xiaobu:reward-settings-updated",load);return()=>{live=false;window.removeEventListener("xiaobu:reward-settings-updated",load);};},[]);
   const checked = grading && grading.correct + (grading.passedWithNote ?? 0) + grading.wrong + grading.blank + grading.uncertain + grading.feedback;
   const gradingNote = grading?.failed
     ? `${grading.failed}页批改未完成${grading.pending ? ` · ${grading.pending}页待批改` : ""}`
@@ -37,11 +42,11 @@ export function HomeStudyTools({ grading, homeworkReward, onNavigate, date }: {
             <strong id={`home-study-${view}-title`}>{title}</strong>
             <ArrowRight size={14} aria-hidden="true" />
           </span>
-          <small id={`home-study-${view}-note`}>{note}</small>
+          <small id={`home-study-${view}-note`}>{note}</small>{view==="practice"&&<RewardNavBadge scope="practice" inline/>}
         </button>)}
     </div>
     <div className="home-study-rewards" aria-label="小脚步奖励">
-      <p><span>小练习三科合计每天最多攒</span> <EarningAmount value={2} date={date}/></p>
+      {practicePoints!==null&&<p><span>小练习三科合计每天最多攒</span> <EarningAmount value={practicePoints} date={date}/></p>}
       {homeworkReward?.eligible && <p className="study-homework-reward" role="status">
         <span>{homeworkReward.earned ? "作业完成奖励已到账" : "当天作业全部做完，攒"}</span>
         {homeworkReward.earned ? <StepAmount value={homeworkReward.points} signed/> : <EarningAmount value={homeworkReward.points} date={date}/>}

@@ -1,3 +1,4 @@
+import {practiceRewardRules} from "../reading/reward-settings";
 import {rewardInbox} from "./reward-inbox";
 import { recapRange } from "../../domain/growth-recap";
 import { DaySchema } from "../../domain/calendar";
@@ -107,7 +108,7 @@ export class PracticeHTTP{
    const day=DaySchema.parse(url.searchParams.get("day")),today=this.store.today();
    if(day>today)throw new HomeworkError(400,"请选择今天或之前的日期。");
    const range=recapRange(period,day);
-   send(res,growthRecap(this.store,range.start,range.end>today?today:range.end));return;
+   send(res,growthRecap(this.store,range.start,range.end>today?today:range.end,period));return;
  }
  if(path==="/milestones" && req.method==="GET"){send(res,this.store.milestones.snapshot());return;}
  if(path==="/exams" && req.method==="GET"){
@@ -126,7 +127,7 @@ export class PracticeHTTP{
  }
  if(path==="/exams"&&req.method==="POST"){send(res,this.store.exams.reserve(await body(req)));return;}
  if(examPage&&examPage[2]==="photo"&&req.method==="PUT"){send(res,await this.store.exams.receive(examPage[1],req));return;}
- if(examPage&&req.method==="POST"&&examPage[2]==="explain"){send(res,this.store.exams.explain(examPage[1],await body(req),viewer.id));return;}
+ if(examPage&&req.method==="POST"&&examPage[2]==="explain"){send(res,this.store.exams.explain(examPage[1],await body(req),viewer.id,isParent(viewer)));return;}
  if(examPage&&req.method==="POST"&&examPage[2]==="learn"&&isParent(viewer)){send(res,this.store.exams.learn(examPage[1],await body(req)));return;}
  if(examPage&&req.method==="POST"&&isParent(viewer)){
    send(res,examPage[2]==="review"?this.store.exams.review(examPage[1],await body(req),viewer.id):examPage[2]==="retry"?this.store.exams.retry(examPage[1]):(()=>{throw new HomeworkError(404,"未知操作");})());return;
@@ -143,7 +144,7 @@ export class PracticeHTTP{
       extracurricular: mistakes.filter(item => item.scope === "extracurricular").length, unknown: pending.length,
       ...(pendingSources.length ? { pendingSources } : {}), rewardEligible: this.store.rewards.eligible(subject, today) };
   });
-  send(res, { today, viewer: { id: viewer.id, role: viewer.role }, profile: studentProfile(this.store.reading), subjects, items: this.store.list() });
+  send(res, { today, rewardRules:practiceRewardRules(this.store.reading), viewer: { id: viewer.id, role: viewer.role }, profile: studentProfile(this.store.reading), subjects, items: this.store.list() });
   return;
  }
  if(path==="/generate"&&req.method==="POST"){const v=z.object({subject:PracticeSubjectSchema}).strict().parse(await body(req));send(res,this.store.create(v.subject,viewer));return;}

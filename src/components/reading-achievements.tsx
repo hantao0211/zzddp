@@ -37,7 +37,7 @@ export function ReadingAchievementPanel({period,day,onClaim,embedded=false}:{per
     <div><small>{data.minutes} / {item.targetMinutes}分钟{item.eligible?" · 已达标，可领取":""}</small><button className="button primary compact" disabled={!!busy||!item.eligible} onClick={()=>void claim(item.target,item.key)}>{busy===item.key?"正在领取…":item.claimed?"已领取":item.eligible?"领取奖励":"继续积累"}</button></div>
    </div>)}</div>
    {period==="term"&&visibleItems.length===0&&<p role="status">本学期阅读里程碑已全部领取，继续享受阅读吧！</p>}
-   <small>成就奖励需手动领取，不参与加速翻倍。补卡不增加实际阅读时长；往期达标奖励仍可在对应小结领取。</small>
+   <small>成就奖励需手动领取，不参与加速翻倍。补卡不增加实际阅读时长；切换日期可领取往期达标奖励。</small>
   </>:!error&&<p role="status">正在读取奖励进度…</p>}
   {error&&<p role="alert" className="form-error">{error} <button className="text-button" onClick={()=>setRevision(n=>n+1)}>刷新进度</button></p>}
   {reward>0&&<RewardCelebration points={reward} close={()=>setReward(0)}/>}
@@ -71,7 +71,7 @@ export function BookReviewReward({book,active,refresh}:{book:ReadingBook;active:
  const inbox=useRewardInbox();
  const [data,setData]=useState<BookRewardState|null>(null),[rating,setRating]=useState(0),[reflection,setReflection]=useState(""),[editing,setEditing]=useState(false),[busy,setBusy]=useState(false),[voiceBusy,setVoiceBusy]=useState(false),[error,setError]=useState(""),[reward,setReward]=useState(0),[retry,setRetry]=useState(0);
  useEffect(()=>{let alive=true;call(`books/${book.id}/reward`,undefined,"GET").then(r=>{if(alive){setData(r);setRating(r.review?.rating??0);setReflection(r.review?.reflection??"");setEditing(!r.review);setError("");}}).catch(e=>{if(alive)setError(message(e));});return()=>{alive=false;};},[book.id,retry]);
- async function save(){setBusy(true);setError("");try{setData(await call(`books/${book.id}/review`,{revision:data?.review?.revision??0,rating,reflection}));setEditing(false);void inbox.refresh();}catch(e){setError(message(e));}finally{setBusy(false);}}
+ async function save(){setBusy(true);setError("");try{const result=await call(`books/${book.id}/review`,{revision:data?.review?.revision??0,rating,reflection}) as BookRewardState;setData(result);setEditing(false);inbox.bookReviewed(book.id,book.title,result);}catch(e){setError(message(e));}finally{setBusy(false);}}
  async function claim(){if(busy)return;setBusy(true);setError("");try{const receipt:ReadingRewardReceipt=await call(`books/${book.id}/claim-reward`,{});setData(current=>current?{...current,claimed:true,claimedAt:receipt.claimedAt,eligible:false,reason:"已领取读完奖励"}:current);if(receipt.pointsAdded>0)setReward(receipt.pointsAdded);inbox.claimed("book:"+book.id);void refresh();}catch(e){setError(message(e));}finally{setBusy(false);}}
  return <section className={styles.bookReview} aria-label="读完评价与奖励"><h3>这本书读完啦</h3>
   {data?<>{!data.rewardExcluded&&<p>{book.totalPages?`全书${book.totalPages}页 · `:""}每{data.pagesPerPoint}页奖励1个小脚步，四舍五入{data.points?` · 本书 +${data.points}`:""}。</p>}
@@ -94,6 +94,6 @@ export function BookReviewReward({book,active,refresh}:{book:ReadingBook;active:
 
 export function BookRewardSection({book,active,refresh}:{book:ReadingBook;active:boolean;refresh:()=>Promise<void>}){
  const [open,setOpen]=useState(false);
- const inbox=useRewardInbox(),pending=inbox.data?.items.find(i=>i.bookId===book.id&&i.status==="claimable");
- return <div className={styles.bookSection}><button className="text-button" onClick={()=>setOpen(true)}>{book.rewardHistoryOnly||!book.logCount?"评分与读后感":"评分、读后感与读完奖励"}{pending&&!book.rewardHistoryOnly&&!!book.logCount&&<strong className={styles.claimBadge}>可领取 +{pending.points}</strong>}</button>{open&&<ReadingCheckinDialog title={book.title} backText="返回书架" onBack={()=>setOpen(false)}><BookReviewReward book={book} active={active&&open} refresh={refresh}/></ReadingCheckinDialog>}</div>;
+ const inbox=useRewardInbox(),pending=inbox.data?.items.find(i=>i.bookId===book.id);
+ return <div className={styles.bookSection}><button className="text-button" onClick={()=>setOpen(true)}>{book.rewardHistoryOnly||!book.logCount?"评分与读后感":"评分、读后感与读完奖励"}{pending&&!book.rewardHistoryOnly&&!!book.logCount&&<strong className={styles.claimBadge}>{pending.status==="claimable"?`待领取 +${pending.points}`:"待评价"}</strong>}</button>{open&&<ReadingCheckinDialog title={book.title} backText="返回书架" onBack={()=>setOpen(false)}><BookReviewReward book={book} active={active&&open} refresh={refresh}/></ReadingCheckinDialog>}</div>;
 }

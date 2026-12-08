@@ -44,10 +44,10 @@ test("pending pace excludes new progress; parent verification is revision bound 
 test("weekly reward is manual, atomic, persistent, idempotent and remains claimed after evidence removal",()=>{const f=fixture();try{
  const logs=[];for(let d=7;d<=13;d++){f.date(`2026-12-${String(d).padStart(2,"0")}`);logs.push(f.save().log);}
  const state=f.store.achievements.period("week","2026-12-13");assert.equal(state.days,7);assert.equal(state.items[0].eligible,true);const before=f.store.balance();
- const receipt=f.store.achievements.claim({period:"week",day:"2026-12-13",target:7},child);assert.equal(receipt.pointsAdded,3);assert.equal(f.store.balance(),before+3);
+ const receipt=f.store.achievements.claim({period:"week",day:"2026-12-13",target:7},child);assert.equal(receipt.pointsAdded,2);assert.equal(f.store.balance(),before+2);
  assert.equal(f.store.achievements.claim({period:"week",day:"2026-12-07",target:7},parent).alreadyClaimed,true);
  const reopened=new ReadingStore(f.dir,f.now);try{assert.equal(reopened.achievements.claim({period:"week",day:"2026-12-13",target:7},child).pointsAdded,0);}finally{reopened.close();}
- f.store.removeLog(logs[0].id,{version:1},child);assert.equal(f.store.achievements.period("week","2026-12-13").items[0].claimed,true);assert.equal(f.store.balance(),before+3);
+ f.store.removeLog(logs[0].id,{version:1},child);assert.equal(f.store.achievements.period("week","2026-12-13").items[0].claimed,true);assert.equal(f.store.balance(),before+2);
  f.date("2026-12-14");assert.equal(f.store.achievements.period("week",f.store.today()).items[0].claimed,false);assert.throws(()=>f.store.achievements.claim({period:"week",day:f.store.today(),target:7},child),/未达标/);
  assert.equal(f.store.achievements.period("week","2026-12-13").items[0].claimed,true);
  }finally{f.close();}});
@@ -55,7 +55,7 @@ test("ledger failure rolls back receipt and permits safe retry",()=>{const f=fix
  for(let d=7;d<=13;d++){f.date(`2026-12-${String(d).padStart(2,"0")}`);f.save();}
  f.store.db.exec("CREATE TRIGGER fail_achievement BEFORE INSERT ON ledger WHEN NEW.kind='reading_achievement' BEGIN SELECT RAISE(ABORT,'synthetic failure'); END;");
  const before=f.store.balance();assert.throws(()=>f.store.achievements.claim({period:"week",day:"2026-12-13",target:7},child),/synthetic/);assert.equal(f.store.db.prepare("SELECT count(*) n FROM reading_achievement_claims").get()?.n,0);assert.equal(f.store.balance(),before);
- f.store.db.exec("DROP TRIGGER fail_achievement");assert.equal(f.store.achievements.claim({period:"week",day:"2026-12-13",target:7},child).pointsAdded,3);
+ f.store.db.exec("DROP TRIGGER fail_achievement");assert.equal(f.store.achievements.claim({period:"week",day:"2026-12-13",target:7},child).pointsAdded,2);
  }finally{f.close();}});
 test("month and semester have separate milestones capped at 100 days and do not double with active boost",()=>{const f=fixture();try{
  for(let d=0;d<105;d++){const date=new Date(Date.parse("2026-09-01T00:00:00Z")+d*86400000).toISOString().slice(0,10);f.date(date);f.save();}
@@ -147,7 +147,7 @@ test("term milestones require claiming the current tier before advancing and kee
 
 test("minute achievements count short sessions and longer days without a daily cap",()=>{const f=fixture();try{
  f.save({startPage:1,endPage:10,minutes:10});let s=f.store.achievements.period("week",f.store.today());assert.equal(s.minutes,10);assert.equal(s.days,0);assert.equal(s.items[0].targetMinutes,140);assert.equal(s.items[0].eligible,false);
- f.save({startPage:11,endPage:140,minutes:130});s=f.store.achievements.period("week",f.store.today());assert.equal(s.minutes,140);assert.equal(s.days,1);assert.equal(s.items[0].eligible,true);assert.match(s.items[0].title,/140分钟/);assert.equal(f.store.achievements.claim({period:"week",day:f.store.today(),target:7},child).pointsAdded,3);
+ f.save({startPage:11,endPage:140,minutes:130});s=f.store.achievements.period("week",f.store.today());assert.equal(s.minutes,140);assert.equal(s.days,1);assert.equal(s.items[0].eligible,true);assert.match(s.items[0].title,/140分钟/);assert.equal(f.store.achievements.claim({period:"week",day:f.store.today(),target:7},child).pointsAdded,2);
  f.save({minutes:10});assert.equal(f.store.achievements.period("week",f.store.today()).minutes,140);
  }finally{f.close();}});
 test("monthly and term minute thresholds retain old tier keys and sequential claims",()=>{const f=fixture();try{

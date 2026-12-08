@@ -1,9 +1,10 @@
 "use client";
 import {useEffect,useRef,useState} from "react";
+import styles from "./reading-reply-voice.module.css";
 import {Mic,Square,LoaderCircle} from "lucide-react";
 import {createVoiceRecording,type VoiceRecording} from "@/services/voice-recording";
 
-export function ReadingReplyVoice({active,disabled,onText,onBusy}:{active:boolean;disabled:boolean;onText:(text:string)=>void;onBusy:(busy:boolean)=>void}){
+export function ReadingReplyVoice({active,disabled,onText,onBusy,inputId}:{inputId?:string;active:boolean;disabled:boolean;onText:(text:string)=>void;onBusy:(busy:boolean)=>void}){
  const [phase,setPhase]=useState<"idle"|"requesting"|"recording"|"transcribing">("idle"),[error,setError]=useState("");
  const controller=useRef<AbortController|null>(null),recording=useRef<VoiceRecording|null>(null);
  const callbacks=useRef({onText,onBusy});callbacks.current={onText,onBusy};
@@ -28,15 +29,16 @@ export function ReadingReplyVoice({active,disabled,onText,onBusy}:{active:boolea
   try{const voice=await createVoiceRecording(request.signal,()=>void finish());if(request.signal.aborted){voice.cancel();return;}recording.current=voice;setPhase("recording");}
   catch(e){if(!request.signal.aborted){setError(e instanceof DOMException&&e.name==="NotAllowedError"?"未获得麦克风权限，请允许录音后重试，也可以打字回答。":e instanceof Error?e.message:"无法开始录音，可以打字回答。");controller.current=null;setPhase("idle");callbacks.current.onBusy(false);}}
  }
- return <div>
-  <div className="reading-record-actions">
-   <button type="button" className="button secondary compact" disabled={disabled||!active||phase==="requesting"||phase==="transcribing"} onClick={()=>void(phase==="recording"?finish():start())}>
+ return <div className={inputId?styles.toolbar:undefined}>
+  {inputId&&<label htmlFor={inputId} className={styles.label}>我的回答</label>}
+  <div className={inputId?styles.actions:"reading-record-actions"}>
+   <button type="button" className={inputId?`text-button ${styles.action}`:"button secondary compact"} title="每次最多说30秒，转成文字后可修改，再发送。" disabled={disabled||!active||phase==="requesting"||phase==="transcribing"} onClick={()=>void(phase==="recording"?finish():start())}>
     {phase==="recording"?<Square size={16} aria-hidden="true"/>:phase==="idle"?<Mic size={16} aria-hidden="true"/>:<LoaderCircle size={16} aria-hidden="true"/>}
     {phase==="recording"?"结束录音":phase==="requesting"?"正在打开麦克风…":phase==="transcribing"?"正在转成文字…":"语音回答"}
    </button>
    {phase!=="idle"&&<button type="button" className="text-button" onClick={cancel}>取消语音</button>}
   </div>
-  <p className="reading-muted" role="status">{phase==="recording"?"正在录音，最多30秒；结束后可修改文字。":"每次最多说30秒，转成文字后可修改，再发送。"}</p>
-  {error&&<p className="form-error" role="alert">{error}</p>}
+  {(!inputId||phase!=="idle")&&<p className={`reading-muted ${inputId?styles.status:""}`} role="status">{phase==="recording"?"正在录音，最多30秒；结束后可修改文字。":"每次最多说30秒，转成文字后可修改，再发送。"}</p>}
+  {error&&<p className={`form-error ${inputId?styles.status:""}`} role="alert">{error}</p>}
  </div>;
 }

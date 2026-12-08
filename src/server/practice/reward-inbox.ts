@@ -12,7 +12,7 @@ export function rewardInbox(store:PracticeStore):RewardInbox{
   }
  }
  for(const state of store.achievements.available()){
-  const item=state.items.find(i=>!i.claimed);if(item?.eligible)items.push({id:`practice:${state.start}:${item.target}`,kind:"practice",title:item.title,points:item.points,period:"week",day:state.end<today?state.end:today,status:"claimable"});
+  const item=state.items.find(i=>!i.claimed&&i.points>0);if(item?.eligible)items.push({id:`practice:${state.start}:${item.target}`,kind:"practice",title:item.title,points:item.points,period:"week",day:state.end<today?state.end:today,status:"claimable"});
  }
  for(const row of reading.db.prepare("SELECT id FROM books").all()){
   const book=reading.book(String(row.id));if(book.rewardHistoryOnly||!book.finished)continue;
