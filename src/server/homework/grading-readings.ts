@@ -30,11 +30,16 @@ export function reviewReadings(db: DatabaseSync, runId: string, result: GradingR
       }
     }
     const cross = lookup.get(`grade-cross:${result.version}:${runId}`);
-    const checks = cross ? GradingVerificationSchema.shape.checks.parse(JSON.parse(String(cross.result))) : [];
+    const checks: (ReturnType<typeof GradingVerificationSchema.shape.checks.element.parse> & {provider?:"deepseek"|"openai";model?:string})[] = cross ? GradingVerificationSchema.shape.checks.parse(JSON.parse(String(cross.result))) : [];
     if (db.prepare("SELECT 1 FROM sqlite_master WHERE type='table' AND name='model_reviews'").get()) {
-      for (const row of db.prepare("SELECT result FROM model_reviews WHERE substr(key,66)=? AND probe=0 AND result IS NOT NULL").all(runId)) {
+      const providerColumn=db.prepare("PRAGMA table_info(model_reviews)").all().some(c=>c.name==="provider");
+      for (const row of db.prepare(`SELECT result,${providerColumn ? "provider" : "NULL AS provider"},model FROM model_reviews WHERE substr(key,66)=? AND probe=0 AND result IS NOT NULL`).all(runId)) {
         const check = GradingVerificationSchema.shape.checks.element.safeParse(JSON.parse(String(row.result)));
-        if (check.success && !checks.some(c => c.questionId === check.data.questionId)) checks.push(check.data);
+        if (check.success) {
+          const saved=checks.find(c=>c.questionId===check.data.questionId);
+          const metadata: Pick<GradingReading,"provider"|"model">=row.provider==="deepseek" || row.provider==="openai" ? {provider:row.provider,model:String(row.model)} : {};
+          if(saved) Object.assign(saved,metadata);else checks.push({...check.data,...metadata});
+        }
       }
     }
     for (const check of checks) {
@@ -44,6 +49,6 @@ export function reviewReadings(db: DatabaseSync, runId: string, result: GradingR
   return readings;
 }
 
-function observation(stage: GradingReading["stage"], {studentAnswer, expectedAnswer, verdict, confidence, explanation}: Omit<GradingReading,"stage">): GradingReading {
-  return {stage, studentAnswer, expectedAnswer, verdict, confidence, explanation};
+function observation(stage: GradingReading["stage"], {studentAnswer, expectedAnswer, verdict, confidence, explanation, provider, model}: Omit<GradingReading,"stage">): GradingReading {
+  return {stage, studentAnswer, expectedAnswer, verdict, confidence, explanation, ...(provider ? {provider,model} : {})};
 }

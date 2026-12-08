@@ -1,7 +1,7 @@
 "use client";
 import { useEffect, useRef, useState } from "react";
 import { X } from "lucide-react";
-import { canAdoptGradingReading, readingStageLabels, type GradingReading } from "@/domain/grading";
+import { canAdoptGradingReading, gradingReadingTitle, type GradingReading } from "@/domain/grading";
 import type { GradePreview } from "@/domain/grade-review";
 import { homeworkPost } from "@/services/homework-gateway";
 import { GradeReviewPreview } from "./grade-review-preview";
@@ -29,7 +29,7 @@ export function GradingRoundAdoption({runId,questionId,version,reading,adoptedSt
   return <>
     <button type="button" className="button secondary compact" aria-haspopup="dialog" onClick={()=>void load()}>采用本次结果</button>
     {open&&<dialog ref={dialog} className={`dialog ${styles.adoptionDialog}`} aria-label="采用批改结果" onCancel={event=>{event.preventDefault();if(!busy)setOpen(false);}}>
-      <header className={styles.adoptionHeading}><h3>采用{readingStageLabels[reading.stage]}的结果</h3><button type="button" className="icon-button" aria-label="取消采用" disabled={busy} onClick={()=>setOpen(false)}><X size={22}/></button></header>
+      <header className={styles.adoptionHeading}><h3>采用{gradingReadingTitle(reading)}的结果</h3><button type="button" className="icon-button" aria-label="取消采用" disabled={busy} onClick={()=>setOpen(false)}><X size={22}/></button></header>
       <div className={styles.adoptionBody}>
         <p className={styles.help}>核对下方内容后，将这一轮设为本题正式结果。其他轮次仍会保留。</p>
         {busy&&<p role="status">正在读取本轮结果…</p>}

@@ -1,7 +1,7 @@
 "use client";
 import { useEffect, useState } from "react";
 import { CircleAlert, ClipboardCheck } from "lucide-react";
-import { readingStageLabels, type GradedQuestion, type GradingBatchView, type GradingReading, type GradingSummary } from "@/domain/grading";
+import { readingStageLabels, gradingReadingTitle, type GradedQuestion, type GradingBatchView, type GradingReading, type GradingSummary } from "@/domain/grading";
 import { GRADING_STAGE_LABELS } from "@/domain/grading-failure";
 import type { TaskEvidencePhoto } from "@/domain/homework-task-detail";
 import { homeworkPost, homeworkRequest } from "@/services/homework-gateway";
@@ -45,7 +45,7 @@ function ReviewItem({batch, question:q, canManage, expanded}: {batch:GradingBatc
     {needsReview && !canManage && <p className="hw-secondary">家长登录后可以为这题判定对错。</p>}
     {(needsReview || q.familyReview?.adoptedStage) && readings.length > 0 && <details open={!noted}><summary>各轮批改依据</summary>
     <ul className={styles.rounds}>{readings.map(r => <li key={r.stage}>
-      <strong>{readingStageLabels[r.stage]} · {verdictText[r.verdict]}</strong>
+      <strong>{gradingReadingTitle(r)} · {verdictText[r.verdict]}</strong>
       <div>读到的作答 · {r.studentAnswer || "未辨清"}</div>
       {r.expectedAnswer && <div>参考答案 · {r.expectedAnswer}</div>}
       {r.explanation && <details><summary>本轮依据</summary><p>{r.explanation}</p></details>}

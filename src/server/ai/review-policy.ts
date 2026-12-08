@@ -1,12 +1,12 @@
 import { createHash, randomUUID } from "node:crypto";
 import { z } from "zod";
-import { ModelPolicySchema, type ModelPolicy, type ModelOverview, type ReviewEntry, type ReviewedQuestion } from "../../domain/model-policy";
+import { ModelPolicySchema, retryModelFor, type ModelPolicy, type ModelOverview, type ReviewEntry, type ReviewedQuestion } from "../../domain/model-policy";
 import { shanghaiDay } from "../../domain/homework";
 import { reviewReadings } from "../homework/grading-readings";
 import { GRADING_VERSION, GradingQuestionSchema, GradingResultSchema, GradingVerificationSchema } from "../../domain/grading";
 import { aiTransport } from "./transport";
 import type { AITask } from "../../domain/ai-contracts";
-import { AIServiceError, VisionAI, type StructuredAI, type AIConfiguration, type AICallScope, type AIImage, type OpenAIAccounting } from "./provider";
+import { AIServiceError, VisionAI, validateAIImages, type StructuredAI, type AIConfiguration, type AICallScope, type AIImage, type OpenAIAccounting } from "./provider";
 import { HomeworkError, type HomeworkStore } from "../homework/store";
 import { record, failureCode } from "../diagnostics/events";
 
@@ -32,37 +32,40 @@ export class ReviewPolicy {
       CREATE INDEX IF NOT EXISTS model_review_identity ON model_reviews(identity);`);
     if (!store.db.prepare("PRAGMA table_info(model_reviews)").all().some(column=>column.name==="estimate"))
       store.db.exec("ALTER TABLE model_reviews ADD COLUMN estimate INTEGER");
+    if (!store.db.prepare("PRAGMA table_info(model_reviews)").all().some(column=>column.name==="provider"))
+      store.db.exec("ALTER TABLE model_reviews ADD COLUMN provider TEXT");
     store.db.exec("UPDATE model_reviews SET status='interrupted' WHERE status='running'");
   }
   get policy(): ModelPolicy {
     const row=this.store.db.prepare("SELECT config FROM model_policy WHERE id=1").get();
     const policy:ModelPolicy = row ? ModelPolicySchema.parse(JSON.parse(String(row.config))) : {dailyModel:this.initial.model,reviewModel:"gpt-6.1-terra" as const,monthlyUsd:0,dailyQuestions:0};
-    return {...policy,dailyProvider:policy.dailyProvider ?? this.initial.provider};
+    return {...policy,dailyProvider:policy.dailyProvider ?? this.initial.provider,reviewProvider:policy.reviewProvider ?? "openai"};
   }
   private configuration(policy: ModelPolicy): AIConfiguration {
     const provider=policy.dailyProvider ?? this.initial.provider;
-    const apiKey=this.env[provider === "openai" ? "OPENAI_API_KEY" : "DEEPSEEK_API_KEY"] || (provider===this.initial.provider ? this.initial.apiKey : "");
+    const apiKey=this.key(provider);
     if(!apiKey) this.waiting(provider === "openai" ? "后台尚未配置 OpenAI 密钥。" : "后台尚未配置 DeepSeek 密钥。");
     return {provider,model:policy.dailyModel,apiKey};
   }
   daily(): AIConfiguration { return this.configuration(this.policy); }
-  private openAIKey() { return this.env.OPENAI_API_KEY || (this.initial.provider === "openai" ? this.initial.apiKey : ""); }
+  private key(provider:"deepseek"|"openai") { return this.env[provider === "openai" ? "OPENAI_API_KEY" : "DEEPSEEK_API_KEY"] || (this.initial.provider === provider ? this.initial.apiKey : ""); }
+  private openAIKey() { return this.key("openai"); }
   private totals() {
     const day=shanghaiDay(this.store.now());
-    const r=this.store.db.prepare("SELECT coalesce(sum(amount),0) amount,count(CASE WHEN day=? AND probe=0 AND key NOT LIKE 'daily:%' THEN 1 END) today FROM model_reviews WHERE day LIKE ?").get(day,day.slice(0,7)+"%")!;
+    const r=this.store.db.prepare("SELECT coalesce(sum(CASE WHEN coalesce(provider,'openai')='openai' THEN amount ELSE 0 END),0) amount,count(CASE WHEN day=? AND probe=0 AND key NOT LIKE 'daily:%' THEN 1 END) today FROM model_reviews WHERE day LIKE ?").get(day,day.slice(0,7)+"%")!;
     return {usedUsd:Number(r.amount)/1e6,today:Number(r.today)};
   }
   overview(): ModelOverview {
     const recent=this.store.db.prepare(`WITH recent AS (SELECT rowid AS seq,* FROM model_reviews ORDER BY rowid DESC LIMIT 30)
-      SELECT r.day,r.title,r.reason,r.model,r.status,r.amount/1000000.0 amount,r.estimate/1000000.0 estimate,r.outcome,
+      SELECT r.provider,r.day,r.title,r.reason,r.model,r.status,r.amount/1000000.0 amount,r.estimate/1000000.0 estimate,r.outcome,
         CASE WHEN q.value IS NOT NULL THEN r.key END questionKey,
         CASE WHEN r.probe=0 AND r.key NOT LIKE 'retry:%' AND r.key NOT LIKE 'daily:%' AND p.id IS NULL THEN '原题照片已不可用' END unavailableReason
       FROM recent r ${questionJoin} ORDER BY r.seq DESC`).all() as unknown as ReviewEntry[];
-    return {policy:this.policy,...this.totals(),recent,configured:!!this.openAIKey()};
+    return {policy:this.policy,...this.totals(),recent,configured:!!this.key(this.policy.reviewProvider ?? "openai")};
   }
   question(key: string): ReviewedQuestion {
     const row=this.store.db.prepare(`SELECT g.id,g.date,g.active,g.primary_page_id,g.result,
-      json_extract(g.source,'$.subject') subject,json_extract(g.source,'$.title') title,q.value AS item, r.result AS review
+      json_extract(g.source,'$.subject') subject,json_extract(g.source,'$.title') title,q.value AS item, r.result AS review,r.provider AS review_provider,r.model AS review_model
       FROM model_reviews r ${questionJoin} WHERE r.key=? AND q.value IS NOT NULL`).get(key);
     if (!row) throw new HomeworkError(404,"这条复核记录的原题已不可用。");
     const base={date:String(row.date),subject:String(row.subject),title:String(row.title),pageId:String(row.primary_page_id),archived:!row.active};
@@ -73,7 +76,7 @@ export class ReviewPolicy {
       if (check && check.questionId!==id) throw new HomeworkError(404,"这条复核记录无法定位到原题。");
       return {...base,unfinished:true,question:{...item,id,verdict:"uncertain",verification:"uncertain",confidence:"low",
         explanation:"该批次没有保存最终判定。",causeExplanation:"",nextStep:""},
-        readings:check ? [{...check,stage:"crossModel"}] : []};
+        readings:check ? [{...check,stage:"crossModel",...(row.review_provider==="deepseek" || row.review_provider==="openai" ? {provider:row.review_provider,model:String(row.review_model)} : {})}] : []};
     }
     const result=GradingResultSchema.parse(JSON.parse(String(row.result)));
     const id=JSON.parse(String(row.item)).id;
@@ -83,12 +86,12 @@ export class ReviewPolicy {
   }
   private waiting(message: string): never { throw new HomeworkError(409,message); }
   private accounting(policy: ModelPolicy, call: Call, request = this.request): OpenAIAccounting {
-    const model=call.dailyTask ? policy.dailyModel : policy.reviewModel;
+    const model=call.dailyTask ? policy.dailyModel : call.retryTask ? retryModelFor(policy) : policy.reviewModel;
     const rates=prices[model as keyof typeof prices];
     if(!rates) this.waiting("该 OpenAI 模型尚未配置费用核算。");
     const [inputRate,outputRate]=rates;
     return {
-      fullTask: !!call.retryTask || (!!call.dailyTask && !call.probe),
+      fullTask: (!!call.retryTask || !!call.dailyTask) && !call.probe,
       beforeRequest: async body=>{
         const {usedUsd,today}=this.totals();
         if (usedUsd>=policy.monthlyUsd || (!call.probe && !call.dailyTask && today>=policy.dailyQuestions)) this.waiting("本月 OpenAI 预算或自动复核额度已用完");
@@ -108,10 +111,10 @@ export class ReviewPolicy {
           if(call.current && !call.current()) this.waiting("作业要求已更新");
           const effective=call.probe ? policy : this.policy;
           const latest=this.totals();
-          if ((call.retryTask && !effective.retryFailedTasks) || (call.dailyTask ? effective.dailyProvider!=="openai" || effective.dailyModel!==model : effective.reviewModel!==model) || (latest.usedUsd*1e6+reserve)>Math.round(effective.monthlyUsd*1e6) || (!call.probe && !call.dailyTask && latest.today>=effective.dailyQuestions))
+          if ((call.retryTask && !effective.retryFailedTasks) || (call.dailyTask ? effective.dailyProvider!=="openai" || effective.dailyModel!==model : call.retryTask ? retryModelFor(effective)!==model : (effective.reviewProvider ?? "openai")!=="openai" || effective.reviewModel!==model) || (latest.usedUsd*1e6+reserve)>Math.round(effective.monthlyUsd*1e6) || (!call.probe && !call.dailyTask && latest.today>=effective.dailyQuestions))
             this.waiting("本期 OpenAI 预算不足或模型设置已更新");
           if (!call.probe && !call.dailyTask && !(call.retryTask && ["reading_review","reading_dialogue","tutor_answer","homework_dialogue"].includes(call.retryTask))) this.store.reserve();
-          this.store.db.prepare("INSERT INTO model_reviews(key,day,title,reason,model,status,amount,probe,identity) VALUES(?,?,?,?,?,'running',?,?,?)")
+          this.store.db.prepare("INSERT INTO model_reviews(key,day,title,reason,model,provider,status,amount,probe,identity) VALUES(?,?,?,?,?,'openai','running',?,?,?)")
             .run(call.key,shanghaiDay(this.store.now()),call.title,call.reason,model,reserve,Number(!!call.probe),call.identity ?? call.key);
         });
       },
@@ -123,7 +126,26 @@ export class ReviewPolicy {
   }
   private client(policy:ModelPolicy,call:Call,request = this.request) {
     if (!this.openAIKey()) this.waiting("后台尚未配置 OpenAI 密钥。");
-    return new VisionAI({provider:"openai",model:call.dailyTask ? policy.dailyModel : policy.reviewModel,apiKey:this.openAIKey()},request,this.accounting(policy,call,request));
+    return new VisionAI({provider:"openai",model:call.dailyTask ? policy.dailyModel : call.retryTask ? retryModelFor(policy) : policy.reviewModel,apiKey:this.openAIKey()},request,this.accounting(policy,call,request));
+  }
+  private reviewClient(policy:ModelPolicy,call:Call): StructuredAI {
+    if((policy.reviewProvider ?? "openai") === "openai") return this.client(policy,call);
+    const apiKey=this.key("deepseek");
+    if(!apiKey) this.waiting("后台尚未配置 DeepSeek 密钥。");
+    const ai=new VisionAI({provider:"deepseek",model:policy.reviewModel,apiKey},this.request);
+    return {run: async (task,schema,metadata,images=[])=>{
+      validateAIImages(images);
+      this.store.transaction(()=>{
+        if(call.current && !call.current()) this.waiting("作业要求已更新");
+        const effective=call.probe ? policy : this.policy;
+        if((effective.reviewProvider ?? "openai")!=="deepseek" || effective.reviewModel!==policy.reviewModel || (!call.probe && this.totals().today>=effective.dailyQuestions))
+          this.waiting("复核额度已用完或模型设置已更新");
+        if(!call.probe) this.store.reserve();
+        this.store.db.prepare("INSERT INTO model_reviews(key,day,title,reason,model,provider,status,amount,probe,identity) VALUES(?,?,?,?,?,'deepseek','running',0,?,?)")
+          .run(call.key,shanghaiDay(this.store.now()),call.title,call.reason,policy.reviewModel,Number(!!call.probe),call.identity ?? call.key);
+      });
+      return ai.run(task,schema,metadata,images);
+    }};
   }
   // Each entry represents one attempted paid generation. The reservation is
   // committed before dispatch, so a crashed worker cannot charge for it again.
@@ -198,11 +220,12 @@ export class ReviewPolicy {
     this.saving=true;
     try {
       const old=this.policy;
-      policy=ModelPolicySchema.parse({...policy,dailyProvider:policy.dailyProvider ?? old.dailyProvider});
+      policy=ModelPolicySchema.parse({...policy,dailyProvider:policy.dailyProvider ?? old.dailyProvider,reviewProvider:policy.reviewProvider ?? old.reviewProvider,retryModel:policy.retryModel ?? retryModelFor(old)});
       this.configuration(policy);
       if (policy.retryFailedTasks === undefined && old.retryFailedTasks !== undefined) policy={...policy,retryFailedTasks:old.retryFailedTasks};
-      const enabled=policy.monthlyUsd>0 && policy.dailyQuestions>0;
-      const probe=async (ai:VisionAI)=>{
+      const enabled=policy.dailyQuestions>0 && (policy.reviewProvider==="deepseek" || policy.monthlyUsd>0);
+      let probedOpenAIModel:string|undefined;
+      const probe=async (ai:StructuredAI)=>{
         const result=await ai.run("check_model_image",z.object({color:z.enum(["红","橙","黄","绿","蓝","紫","黑","白"])}),{instruction:"这是一个合成图像测试。只返回 JSON 的 color 字段，从红、橙、黄、绿、蓝、紫、黑、白八个颜色中选择一个。"},[probeImage]);
         if(result.color!=="蓝") this.waiting("样图识读验证失败");
       };
@@ -215,20 +238,31 @@ export class ReviewPolicy {
           this.store.db.prepare("UPDATE model_reviews SET status='done',outcome='样图通过' WHERE key=?").run(key);
         } catch { this.fail(key); this.waiting("日常模型样图验证未通过，请检查密钥、代理或预算。原设置已保留。"); }
       }
-      if(enabled && (policy.reviewModel!==old.reviewModel || !old.monthlyUsd || !old.dailyQuestions)) {
+      if(enabled && (policy.reviewProvider!==old.reviewProvider || policy.reviewModel!==old.reviewModel || (policy.reviewProvider!=="deepseek" && !old.monthlyUsd) || !old.dailyQuestions)) {
         const key=randomUUID();
         try {
-          await probe(this.client(policy,{key,title:"模型设置",reason:"样图验证",probe:true}));
+          await probe(this.reviewClient(policy,{key,title:"复核模型设置",reason:"样图验证",probe:true}));
+          if(policy.reviewProvider!=="deepseek") probedOpenAIModel=policy.reviewModel;
           this.store.db.prepare("UPDATE model_reviews SET status='done',outcome='样图通过' WHERE key=?").run(key);
-        } catch { this.fail(key); this.waiting("OpenAI 样图验证未通过，请检查模型、代理或预算。原设置已保留。"); }
+        } catch { this.fail(key); this.waiting("复核模型样图验证未通过，请检查密钥、模型、网络或预算。原设置已保留。"); }
+      }
+      const retryEnabled=policy.dailyProvider==="deepseek" && policy.retryFailedTasks && policy.monthlyUsd>0 && policy.dailyQuestions>0;
+      const wasRetryEnabled=old.dailyProvider==="deepseek" && old.retryFailedTasks && old.monthlyUsd>0 && old.dailyQuestions>0;
+      if(retryEnabled && (!wasRetryEnabled || retryModelFor(policy)!==retryModelFor(old)) && probedOpenAIModel!==retryModelFor(policy)) {
+        const key=randomUUID();
+        try {
+          await probe(this.client(policy,{key,title:"中断复测模型设置",reason:"样图验证",probe:true,retryTask:"check_model_image"}));
+          this.store.db.prepare("UPDATE model_reviews SET status='done',outcome='样图通过' WHERE key=?").run(key);
+        } catch {this.fail(key);this.waiting("中断复测模型验证未通过，原设置已保留。");}
       }
       this.store.db.prepare("INSERT OR REPLACE INTO model_policy(id,config) VALUES(1,?)").run(JSON.stringify(policy));
+      if(policy.reviewProvider!==old.reviewProvider || policy.reviewModel!==old.reviewModel) this.unavailableUntil=0;
       return this.overview();
     } finally {this.saving=false}
   }
   async review(identity:unknown, title:string,reason:string,metadata:unknown,photo:AIImage[],questionId:string,runId:string):Promise<{check:Review;key:string}|null> {
     const policy=this.policy;
-    const digest=createHash("sha256").update(JSON.stringify(["blind-v1",identity,policy.dailyModel,policy.reviewModel])).digest("hex");
+    const digest=createHash("sha256").update(JSON.stringify(policy.reviewProvider==="deepseek" ? ["blind-provider-v1",identity,policy.dailyProvider,policy.dailyModel,policy.reviewProvider,policy.reviewModel] : ["blind-v1",identity,policy.dailyModel,policy.reviewModel])).digest("hex");
     const key=digest+"."+runId;
     const cached=this.store.db.prepare("SELECT key,result FROM model_reviews WHERE identity=? AND result IS NOT NULL LIMIT 1").get(digest);
     if(!cached && this.store.db.prepare("SELECT 1 FROM model_reviews WHERE key=?").get(key)) return null;
@@ -236,7 +270,7 @@ export class ReviewPolicy {
     if (this.inFlight.has(digest) || this.unavailableUntil>this.store.now()) return null;
     this.inFlight.add(digest);
     try {
-      const data=await this.client(policy,{key,title,reason,identity:digest,current:()=>!!this.store.db.prepare("SELECT 1 FROM grading_runs WHERE id=? AND active=1").get(runId)}).run("verify_homework_grading",GradingVerificationSchema,metadata,photo);
+      const data=await this.reviewClient(policy,{key,title,reason,identity:digest,current:()=>!!this.store.db.prepare("SELECT 1 FROM grading_runs WHERE id=? AND active=1").get(runId)}).run("verify_homework_grading",GradingVerificationSchema,metadata,photo);
       if(data.checks.length!==1 || data.checks[0].questionId!==questionId) throw Error("invalid review");
       this.store.db.prepare("UPDATE model_reviews SET status='done',result=? WHERE key=?").run(JSON.stringify(data.checks[0]),key);
       return {key,check:data.checks[0]};

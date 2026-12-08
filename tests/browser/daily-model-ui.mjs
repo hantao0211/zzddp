@@ -29,6 +29,12 @@ for(const engine of [chromium,webkit]){
    fail=true;await save.click();await page.getByRole('status').filter({hasText:'原设置已保留'}).waitFor();assert.equal(policy.dailyModel,'deepseek-flash');
    fail=false;await save.click();await page.getByRole('status').filter({hasText:'模型设置已保存'}).waitFor();assert.equal(policy.dailyProvider,'openai');assert.equal(policy.dailyModel,'gpt-6.1-sol');assert.equal(policy.reviewModel,'gpt-6-luna');assert.equal(policy.dailyQuestions,0);
    assert.equal(writes.length,2);await page.reload();await page.getByRole('button',{name:'家庭设置',exact:true}).click();assert.equal(await provider.inputValue(),'openai');assert.equal(await model.inputValue(),'gpt-6.1-sol');assert.equal(await page.getByLabel('复核模型 · OpenAI').inputValue(),'gpt-6-luna');
+   const reviewer=page.getByLabel('复核服务商');assert.equal(await reviewer.inputValue(),'openai');await reviewer.selectOption('deepseek');
+   await page.getByLabel('复核模型 · DeepSeek').fill('deepseek-review-test');await page.getByLabel('每日自动复核上限（次）').fill('1');await save.click();await page.getByRole('status').filter({hasText:'模型设置已保存'}).waitFor();
+   assert.equal(policy.dailyProvider,'openai');assert.equal(policy.reviewProvider,'deepseek');assert.equal(policy.reviewModel,'deepseek-review-test');
+   await page.reload();await page.getByRole('button',{name:'家庭设置',exact:true}).click();assert.equal(await reviewer.inputValue(),'deepseek');assert.equal(await page.getByLabel('复核模型 · DeepSeek').inputValue(),'deepseek-review-test');
+   await reviewer.selectOption('openai');assert.equal(await page.getByLabel('复核模型 · OpenAI').inputValue(),'gpt-6-luna');await reviewer.selectOption('deepseek');assert.equal(await page.getByLabel('复核模型 · DeepSeek').inputValue(),'deepseek-review-test');
+   await provider.selectOption('deepseek');const fallback=page.getByLabel('中断复测模型 · OpenAI');assert.equal(await fallback.inputValue(),'gpt-6-luna');await fallback.selectOption('gpt-6.1-terra');await save.click();await page.getByRole('status').filter({hasText:'模型设置已保存'}).waitFor();assert.equal(policy.retryModel,'gpt-6.1-terra');
    assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=window.innerWidth));assert.deepEqual(errors,[]);
    if(process.env.SMOKE_OUTPUT_DIR&&width===390)await provider.locator('..').locator('..').screenshot({path:process.env.SMOKE_OUTPUT_DIR+'/'+engine.name()+'-daily-model.png'});
    await page.close();

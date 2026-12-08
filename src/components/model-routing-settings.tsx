@@ -3,7 +3,7 @@ import { NumberInput } from "./number-input";
 import { ChevronRight, Workflow } from "lucide-react";
 import { useEffect, useState } from "react";
 import { accountRequest } from "./account-login";
-import { reviewModels, type ModelOverview, type ReviewedQuestion } from "../domain/model-policy";
+import { reviewModels, retryModelFor, type ModelOverview, type ReviewedQuestion } from "../domain/model-policy";
 
 import { ReadingCheckinDialog } from "./reading-checkin-dialog";
 import { QuestionCard } from "./grading-panel";
@@ -35,7 +35,9 @@ const usd = (value:number) => "$" + value.toLocaleString("en-US",{maximumFractio
 export function ModelRoutingSettings({data,refresh}:{data:ModelOverview;refresh:()=>Promise<void>}) {
   const [draft,setDraft]=useState(data.policy);
   const dailyProvider=draft.dailyProvider ?? "deepseek";
-  const [dailyModels,setDailyModels]=useState({deepseek:data.policy.dailyProvider!=="openai" ? data.policy.dailyModel : "deepseek-flash",openai:data.policy.dailyProvider==="openai" ? data.policy.dailyModel : data.policy.reviewModel});
+  const reviewProvider=draft.reviewProvider ?? "openai";
+  const [reviewChoices,setReviewChoices]=useState({deepseek:data.policy.reviewProvider==="deepseek" ? data.policy.reviewModel : "deepseek-flash",openai:data.policy.reviewProvider!=="deepseek" ? data.policy.reviewModel : data.policy.retryModel ?? reviewModels[0]});
+  const [dailyModels,setDailyModels]=useState({deepseek:data.policy.dailyProvider!=="openai" ? data.policy.dailyModel : "deepseek-flash",openai:data.policy.dailyProvider==="openai" ? data.policy.dailyModel : data.policy.reviewProvider!=="deepseek" ? data.policy.reviewModel : reviewModels[0]});
   const [busy,setBusy]=useState(false),[message,setMessage]=useState("");
   const [questionKey,setQuestionKey]=useState<string | null>(null);
   const [page,setPage]=useState(0);
@@ -60,31 +62,39 @@ export function ModelRoutingSettings({data,refresh}:{data:ModelOverview;refresh:
         ? <label>日常模型 · OpenAI<select value={draft.dailyModel} onChange={e=>setDraft({...draft,dailyModel:e.target.value})}>{reviewModels.map(m=><option key={m}>{m}</option>)}</select></label>
         : <label>日常模型 · DeepSeek<input required pattern="[A-Za-z0-9][A-Za-z0-9._:\-]{0,99}" value={draft.dailyModel} onChange={e=>setDraft({...draft,dailyModel:e.target.value})}/></label>}
       {dailyProvider === "openai" && <p role="note">OpenAI 负责日常任务，费用计入下方月预算；原有两轮核对保留，疑题可按下方所选模型再独立复核。语音识别和朗读服务不随此设置切换。</p>}
-      <label>复核模型 · OpenAI<select value={draft.reviewModel} onChange={e=>setDraft({...draft,reviewModel:e.target.value as typeof draft.reviewModel})}>{reviewModels.map(m=><option key={m}>{m}</option>)}</select></label>
-      {dailyProvider === "openai" && <small>{draft.dailyModel === draft.reviewModel ? "与日常使用同一模型时，会另起一次独立复核；这不属于跨模型验证。" : "复核使用所选模型，与日常模型分别调用。"} 中断复测目前仅用于 DeepSeek 日常任务。</small>}
+      <label>复核服务商<select value={reviewProvider} onChange={e=>{
+        const provider=e.target.value as "deepseek"|"openai";
+        setReviewChoices({...reviewChoices,[reviewProvider]:draft.reviewModel});
+        setDraft({...draft,reviewProvider:provider,reviewModel:reviewChoices[provider],retryModel:reviewProvider==="openai" ? draft.reviewModel as typeof reviewModels[number] : draft.retryModel});
+      }}><option value="deepseek">DeepSeek</option><option value="openai">OpenAI</option></select></label>
+      {reviewProvider==="openai"
+        ? <label>复核模型 · OpenAI<select value={draft.reviewModel} onChange={e=>setDraft({...draft,reviewModel:e.target.value})}>{reviewModels.map(m=><option key={m}>{m}</option>)}</select></label>
+        : <label>复核模型 · DeepSeek<input required pattern="[A-Za-z0-9][A-Za-z0-9._:\-]{0,99}" value={draft.reviewModel} onChange={e=>setDraft({...draft,reviewModel:e.target.value})}/></label>}
+      <small>{dailyProvider===reviewProvider && draft.dailyModel===draft.reviewModel ? "与日常使用同一模型时，会另起一次独立复核；这不属于跨模型验证。" : "日常与复核分别调用各自选定的模型。"}</small>
       <label>每月 OpenAI 预算（美元）<NumberInput min="0" max="1000" step="0.01" required value={draft.monthlyUsd} onValueChange={value=>setDraft({...draft,monthlyUsd:value})}/></label>
       <label>每日自动复核上限（次）<NumberInput min="0" max="100" required value={draft.dailyQuestions} onValueChange={value=>setDraft({...draft,dailyQuestions:value})}/></label>
       <label className="reading-checkbox"><input type="checkbox" disabled={dailyProvider==="openai"} checked={!!draft.retryFailedTasks} onChange={e=>setDraft({...draft,retryFailedTasks:e.target.checked})}/> DeepSeek 调用中断时，允许将本步骤的文字和图片交给 OpenAI 复测一次</label>
-      <small>OpenAI 日常任务、疑题复核、中断复测及模型验证共用月预算。月预算为 0 时停止 OpenAI 调用；每日自动复核上限仅限制额外复核与中断复测，不限制日常调用。首次启用或更换模型时用模拟图验证，通过后才保存。</small>
+      {dailyProvider==="deepseek" && reviewProvider==="deepseek" && draft.retryFailedTasks && <label>中断复测模型 · OpenAI<select value={retryModelFor(draft)} onChange={e=>setDraft({...draft,retryModel:e.target.value as typeof reviewModels[number]})}>{reviewModels.map(m=><option key={m}>{m}</option>)}</select></label>}
+      <small>OpenAI 调用共用月预算；月预算为 0 时停止 OpenAI 调用。DeepSeek 复核按其服务计费，不计入 OpenAI 预算。两家服务的额外复核与中断复测共用每日上限，日常调用不占此上限。更换启用的模型先用模拟图验证，通过后才保存。</small>
       <button className="button primary" disabled={busy}>{busy?"正在保存…":"保存模型设置"}</button>
       {message && <p role="status">{message}</p>}
     </form>
     <p>本月预算占用 {usd(data.usedUsd)} / {usd(data.policy.monthlyUsd)} · 今日额外复核 {data.today} 次</p>
     <details onToggle={event=>{if(!event.currentTarget.open)setPage(0);}}>
-      <summary>OpenAI 用量明细{data.recent.length>0 && ` · 最近 ${data.recent.length} 条`}</summary>
-      <small>按北京时间统计。预估按返回的 token 计算，预算占用还包括缓存写入余量；用量未返回时保留本次预留。</small>
-      {pages>1 && <div className="review-usage-pages" role="group" aria-label="OpenAI 用量分页">
+      <summary>复核与OpenAI用量{data.recent.length>0 && ` · 最近 ${data.recent.length} 条`}</summary>
+      <small>按北京时间统计。OpenAI 预算包含用量预估与预留；DeepSeek 记录仅统计复核次数，不计入 OpenAI 预算。</small>
+      {pages>1 && <div className="review-usage-pages" role="group" aria-label="调用用量分页">
         <button type="button" className="text-button" disabled={current===0} onClick={()=>setPage(current-1)}>上一页</button>
         <span aria-live="polite">第 {current+1} / {pages} 页</span>
         <button type="button" className="text-button" disabled={current+1>=pages} onClick={()=>setPage(current+1)}>下一页</button>
       </div>}
-      {visible.length===0?<p>还没有 OpenAI 用量记录。</p>:visible.map((r,i)=><article key={current*pageSize+i} className="review-usage-row">
+      {visible.length===0?<p>还没有调用记录。</p>:visible.map((r,i)=><article key={current*pageSize+i} className="review-usage-row">
         {r.questionKey ? <button type="button" className="review-question-link" aria-label={`查看题目：${r.title}`} onClick={()=>setQuestionKey(r.questionKey!)}>
           <strong>{r.title}</strong><ChevronRight size={18} aria-hidden="true" />
         </button> : <strong>{r.title}</strong>}
         {r.unavailableReason && <small>{r.unavailableReason}</small>}
-        <small>{r.day} · {r.reason} · {r.model}</small>
-        <small>{r.outcome || ({failed:"调用失败",interrupted:"调用中断",running:"调用中"}[r.status] ?? "已完成")} · {r.estimate===null?"预留":"预估"} {usd(r.estimate ?? r.amount)}</small>
+        <small>{r.day} · {r.reason} · {r.provider==="deepseek"?"DeepSeek":"OpenAI"} · {r.model}</small>
+        <small>{r.outcome || ({failed:"调用失败",interrupted:"调用中断",running:"调用中"}[r.status] ?? "已完成")} · {r.provider==="deepseek"?"DeepSeek 计费，不计入 OpenAI 预算":`${r.estimate===null?"预留":"预估"} ${usd(r.estimate ?? r.amount)}`}</small>
       </article>)}
     </details>
     {questionKey && <ReviewQuestionDialog key={questionKey} reviewKey={questionKey} close={()=>setQuestionKey(null)} />}

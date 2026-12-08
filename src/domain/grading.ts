@@ -20,9 +20,13 @@ export const GradingResultSchema = z.object({ pageLocated: z.literal(true).optio
 export type GradingResult = z.infer<typeof GradingResultSchema>;
 export type GradingCounts = { passedWithNote?: number; correct: number; wrong: number; blank: number; uncertain: number; feedback: number };
 export type GradingSummary = GradingCounts & { enabled: boolean; pending: number; failed: number; pages: number; finished: number; incomplete: number; tasks: Record<string, GradingCounts & { running?: number; pending: number; failed: number; incomplete: number }> };
-export type GradingReading = Pick<GradedQuestion, "studentAnswer" | "expectedAnswer" | "confidence" | "verdict" | "explanation"> & { stage: "inspection" | "crossModel" | "verification" | "focusOne" | "focusTwo" };
+export type GradingReading = Pick<GradedQuestion, "studentAnswer" | "expectedAnswer" | "confidence" | "verdict" | "explanation"> & { stage: "inspection" | "crossModel" | "verification" | "focusOne" | "focusTwo"; provider?:"deepseek"|"openai"; model?:string };
 export function canAdoptGradingReading(reading:GradingReading){return ["correct","wrong","blank","feedback"].includes(reading.verdict);}
-export const readingStageLabels = {inspection:"初次批改",verification:"独立核对",focusOne:"复查一",focusTwo:"复查二",crossModel:"OpenAI 独立复核"} as const;
+export const readingStageLabels = {inspection:"初次批改",verification:"独立核对",focusOne:"复查一",focusTwo:"复查二",crossModel:"独立复核"} as const;
+export function gradingReadingTitle(reading: GradingReading) {
+  if(reading.stage!=="crossModel") return readingStageLabels[reading.stage];
+  return `${reading.provider==="deepseek"?"DeepSeek":"OpenAI"} 独立复核${reading.model ? " · "+reading.model : ""}`;
+}
 export type GradingBatchView = { taskIds?: string[]; rulesChanged?: boolean; reviewVersions?: Record<string,string>; previews?: Record<string, import("./grade-review").GradePreview>; readings?: Record<string, GradingReading[]>; failure?: GradingFailure | null; attempts?: number; retryAllowed?: boolean; id: string; title: string; subject: string; status: string; note: string; primaryPageId: string; result: GradingResult | null };
 export type MistakeProvenance =
   | { kind: "assignment" | "practice" | "exam"; title: string }
