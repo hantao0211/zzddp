@@ -14,9 +14,12 @@ const message=(e:unknown)=>e instanceof Error?e.message:"暂时未能保存，�
 
 export function RewardCelebration({points,close,preview=false}:{points:number;close:()=>void;preview?:boolean}){
  const callback=useRef(close);callback.current=close;
- useEffect(()=>{const timer=setTimeout(()=>callback.current(),3200);return()=>clearTimeout(timer);},[]);
+ useEffect(()=>{const timer=setTimeout(()=>callback.current(),5600);return()=>clearTimeout(timer);},[]);
  return <div className={styles.celebration}>
-  <div className={styles.confetti} aria-hidden="true">{Array.from({length:36},(_,i)=><i key={i} style={{"--left":`${(i*37)%100}%`,"--delay":`${i%6*.12}s`,"--color":["#e9b95c","#c7668b","#74a689","#a38fc9"][i%4],"--turn":`${(i%2?1:-1)*540}deg`} as CSSProperties}/>)}</div>
+  <div className={styles.confetti} aria-hidden="true">{Array.from({length:40},(_,i)=>{
+    const side=i%2?1:-1;
+    return <i className={styles.ribbonFlight} key={i} style={{"--dx":`${side*(18+(i*17)%37)}vw`,"--rise":`${-(19+(i*13)%31)}vh`,"--drift":`${side*(4+i%9)}vw`,"--delay":`${i%5*.045}s`,"--duration":`${4.2+i%5*.18}s`,"--length":`${60+(i*11)%51}px`,"--width":`${18+i%7}px`,"--color":["#edbd59","#dc789e","#78b9a0","#b09be3","#ec9663"][i%5],"--angle":`${side*(25+(i*23)%130)}deg`,"--spin":`${side*(220+(i*29)%260)}deg`} as CSSProperties}><span><b><svg viewBox="0 0 24 100" preserveAspectRatio="none"><path d="M12 -4 C-6 12 30 26 12 43 S0 66 13 80 S25 98 12 104"/></svg></b></span></i>;
+  })}</div>
   <div className={styles.celebrationMessage} role="status"><Gift size={30}/>{preview&&<small>仅预览，不增加小脚步</small>}<strong>又向前走了一小步！</strong><span>{preview?"模拟领取":"已领取"} {points} 个小脚步</span><button className="button primary compact" onClick={close}>收好啦</button></div>
  </div>;
 }
