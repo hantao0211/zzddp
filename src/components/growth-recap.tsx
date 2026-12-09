@@ -112,10 +112,9 @@ export function GrowthRecapCard({today,refresh,scope="all"}:{today:string;refres
   const pending=(p:RecapPeriod)=>inbox.data?.items.filter(i=>matchesScope(i.kind,scope)&&i.period===p&&i.status==="claimable")??[];
   const periods:RecapPeriod[]=scope==="practice"?["week"]:["week","month","term"];
   const title=scope==="reading"?"我的阅读时光":scope==="practice"?"我的答题足迹":"我的成长小结";
-  const count=periods.reduce((n,p)=>n+pending(p).length,0);
   const choose=(p:RecapPeriod)=>{setDay(pending(p)[0]?.day??today);setPeriod(p);};
   return <section className="card growth-recap" aria-label={title}>
-    <h2>{scope==="reading"?<BookOpen size={20}/>:scope==="practice"?<NotebookPen size={20}/>:<Sprout size={20}/ >}{title}{count>0&&<span className={rewardStyles.periodBadge}>待领取 {count}</span>}</h2>
+    <h2>{scope==="reading"?<BookOpen size={20}/>:scope==="practice"?<NotebookPen size={20}/>:<Sprout size={20}/ >}{title}</h2>
     <div className="recap-entries">{periods.map(p=><button key={p} aria-label={recapPeriods[p]+"小结"} className="recap-choice" onClick={()=>choose(p)}><PeriodLabel period={p}/>{pending(p).length>0&&<span className={rewardStyles.periodBadge}>待领取 {pending(p).length}</span>}</button>)}</div>
     {scope!=="all"&&inbox.error&&<p role="alert">{inbox.error}<button className="text-button" onClick={()=>void inbox.refresh()}>刷新</button></p>}
     {period&&<ReadingCheckinDialog title={title} backText={scope==="reading"?"返回阅读":scope==="practice"?"返回小练习":"返回成长"} onBack={()=>{setPeriod(null);inbox.dismiss();}}>
