@@ -1,6 +1,6 @@
 import type { DailyReport, ExtractedHomework } from "./homework";
 import { taskSubmission } from "./task-submission";
-import { SELECTED_SUBMISSION_POLICY, isCorrectionSignTask } from "./submission-policy";
+import { SELECTED_SUBMISSION_POLICY, isCorrectionSignTask, usesCorrectionInspection } from "./submission-policy";
 import { inferTaskMeaning } from "./inferred-meaning";
 
 type Task = DailyReport["tasks"][number];
@@ -36,6 +36,7 @@ function dictationCorrection(task:Task) {
 }
 
 export function inferTaskScope(task: Task, pages: ExtractedHomework["pages"]): Task {
+  if (usesCorrectionInspection(task)) return task;
   if (task.selectedSubmission && isCorrectionSignTask(task)) return task;
   if (!task.evidence.length || !task.writtenCompletion?.parts.length) return task;
   const ids = [...new Set(task.evidence.map(e => e.fileId))];

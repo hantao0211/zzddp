@@ -1,6 +1,6 @@
 import { isMemoTrackingPart } from "../../domain/memo-assignment";
 import { existingWrittenInspection, type WrittenPageInput } from "./written-cache";
-import { evaluateWrittenInspection, isWrittenTask } from "../../domain/written-completion";
+import { evaluateWrittenInspection, evaluateTaskInspection, needsWrittenCompletionUpdate, isWrittenTask } from "../../domain/written-completion";
 import { isCorrectionSignTask } from "../../domain/submission-policy";
 import type { HomeworkStore } from "./store";
 import { ExtractedHomeworkSchema, type DailyReport } from "../../domain/homework";
@@ -35,16 +35,29 @@ export function selectedSubmissionReport(store: HomeworkStore, report: DailyRepo
         report.tasks.some(t => t.id !== target.taskId && t.evidence.some(e => e.fileId === page.fileId))) continue;
     pages.push({...page,target,previouslyMatched:true});
   }
+  // Restore the scope flag omitted by old reports only from the exact saved
+  // inspection. Do this before the printed-page fallback can recreate old doubts.
+  if (store.writtenCompletionEnabled) report = {...report,tasks:report.tasks.map(task => {
+    if (!task.reviewedFeedbackId || !task.writtenCompletion) return task;
+    const feedback = store.feedback.latest(store.feedback.token(report.date,task));
+    if (feedback?.id !== task.reviewedFeedbackId || feedback.confirmed) return {...task,writtenCompletion:{...task.writtenCompletion,scopeComplete:false}};
+    if (task.writtenCompletion.scopeComplete !== undefined) return task;
+    const ids = new Set(task.evidence.map(e=>e.fileId));
+    const batch = [...known.values()].filter(page=>ids.has(page.fileId));
+    const cached = batch.length === ids.size ? existingWrittenInspection(store,task,batch,report.date) : null;
+    return cached && JSON.stringify(cached.parts) === JSON.stringify(task.writtenCompletion.parts)
+      ? {...task,writtenCompletion:{...task.writtenCompletion,scopeComplete:cached.scopeComplete}} : task;
+  })};
   const projected = selectedReportConclusion(report, pages, store.writtenCompletionEnabled);
   if (!store.writtenCompletionEnabled) return projected;
   return {...projected,tasks:projected.tasks.map(task => {
     if ((task.reviewedFeedbackId || task.referencedChecks?.length) && task.writtenCompletion) return task;
     const prior = task.writtenCompletion;
     const hasMemoParts = prior?.parts.some(p => isMemoTrackingPart(p.label, task.requirement));
-    if (!hasMemoParts && (!task.selectedSubmission || !isWrittenTask(task) || isCorrectionSignTask(task) || task.writtenCompletion && task.writtenCompletion.status !== "unclear")) return task;
+    if (!hasMemoParts && (!task.selectedSubmission || !isWrittenTask(task) || isCorrectionSignTask(task) || task.writtenCompletion && task.writtenCompletion.status !== "unclear" && !needsWrittenCompletionUpdate(task,true))) return task;
     const ids = new Set(task.evidence.map(e => e.fileId));
     const batch = [...known.values()].filter(page => ids.has(page.fileId));
-    const cached = batch.length === ids.size ? existingWrittenInspection(store,task,batch) : null;
+    const cached = batch.length === ids.size ? existingWrittenInspection(store,task,batch,report.date) : null;
     if (hasMemoParts && prior) {
       // Historical reports lack the scope flag. Recover it only from the same
       // inspection and never promote a partial, stale or unmatched set of pages.
@@ -52,6 +65,6 @@ export function selectedSubmissionReport(store: HomeworkStore, report: DailyRepo
         && batch.every(page => prior.parts.some(p => p.evidence.fileId === page.fileId));
       return { ...task, writtenCompletion: evaluateWrittenInspection({ ...prior, scopeComplete }, task.coverage, task.requirement) };
     }
-    return cached ? {...task,writtenCompletion:evaluateWrittenInspection(cached, task.coverage, task.requirement)} : task;
+    return cached ? {...task,writtenCompletion:evaluateTaskInspection(cached, task)} : task;
   })};
 }

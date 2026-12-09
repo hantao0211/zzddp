@@ -1,10 +1,9 @@
 import type { ReviewPolicy } from "../ai/review-policy";
 import { record, failureCode } from "../diagnostics/events";
-import { FeedbackInspectionSchema, verifiedClues, type VerifiedClue } from "./feedback-lessons";
+import { CorrectionFeedbackInspectionSchema, FeedbackInspectionSchema, verifiedClues, type VerifiedClue } from "./feedback-lessons";
 import { selectedSubmissionReport } from "./selected-submission";
 import { automaticAttemptLimit } from "../../domain/homework-usage";
-import { isCorrectionSignTask } from "../../domain/selected-submission";
-import { SELECTED_SUBMISSION_POLICY } from "../../domain/submission-policy";
+import { SELECTED_SUBMISSION_POLICY, usesCorrectionInspection } from "../../domain/submission-policy";
 import { taskSubmission } from "../../domain/task-submission";
 import { inferredReportScope, mayInferScope, SUBMITTED_SCOPE_POLICY } from "../../domain/inferred-scope";
 import { reviewReportConclusion } from "../../domain/review-conclusion";
@@ -13,7 +12,7 @@ import { HomeworkExecution, HOMEWORK_CONCURRENCY } from "./execution";
 import { readUploadTarget, resolveUploadTarget } from "./upload-target";
 import { HomeworkGrader } from "./grader";
 import { assignmentRequirement } from "../../domain/memo-assignment";
-import { WRITTEN_COMPLETION_VERSION, isWrittenTask, WrittenInspectionSchema, WrittenRecheckSchema, evaluateWrittenInspection } from "../../domain/written-completion";
+import { CORRECTION_COMPLETION_VERSION, isWrittenTask, WrittenInspectionSchema, WrittenRecheckSchema, CorrectionInspectionSchema, correctionCheckEvidence, correctionInspectionReason, normalizeCorrectionInspection, evaluateTaskInspection, needsWrittenCompletionUpdate, writtenInspectionVersion, writtenInspectionCachePrefix } from "../../domain/written-completion";
 import { effectiveMemo } from "./memo-context";
 import { createHash } from "node:crypto";
 import { MemoRecognitionSchema, OrganizationSchema, type HomeworkOrganization } from "../../domain/ai-contracts";
@@ -62,7 +61,9 @@ export class HomeworkWorker {
       try { return await this.store.essays.tick(this.execution,this.pipeline) || await this.grader.tick(); } finally { this.gradingRunning--; }
     }
     try {
-      if (job.kind === "recognize") await this.recognize(job); else await this.organize(job);
+      const focused=job.kind==="organize"?this.store.completionRecheck(job.id):undefined;
+      if(focused)await this.recheckCompletion(job,focused);
+      else if (job.kind === "recognize") await this.recognize(job); else await this.organize(job);
       record({ event: "homework." + job.kind, attempt: job.attempts });
     } catch (error) {
       if (job.kind === "organize" && job.revision !== this.store.revision(job.date)) { this.store.done(job); return true; }
@@ -310,56 +311,92 @@ export class HomeworkWorker {
     }
     report = selectedSubmissionReport(this.store, report);
     const learning = new Map<string, VerifiedClue[]>();
-    if (this.store.writtenCompletionEnabled) await mapParallel(report.tasks.filter(isWrittenTask), HOMEWORK_CONCURRENCY, async task => {
+    if (this.store.writtenCompletionEnabled) await mapParallel(report.tasks.filter(isWrittenTask), HOMEWORK_CONCURRENCY, task=>this.inspectWrittenTask(job,task,allPages,homework,ai,learning));
+    if (reviewTasks.length) {
+      // Original records stay intact. Drop only the old blanket photo-can-never-prove-reading concern.
+      report.uncertainties = report.uncertainties.filter((u) => !obsoleteReadingProofConcern(u));
+    }
+    this.store.publish(job, inferredReportScope(reviewReportConclusion(report, this.store.reviewPolicy), homework), memoNeedsRescan || blocked.size > 0 || !result.readable || homework.some((p) => !p.readable || !p.subject) ? "needs_rescan" : "processed", memoNeedsRescan ? "作业照片已整理，已对照可识别的备忘录条目查缺；科目不明的条目单独保留。" : this.store.reviewPolicy ? "已对照备忘录整理；预习复习按家庭约定的学习痕迹判断，材料统计与答案对错分开。" : "已对照备忘录整理；材料齐全仅表示已收到相应内容，不代表答案正确或作业已完成。", learning);
+  }
+
+  private async recheckCompletion(job:Job,request:NonNullable<ReturnType<HomeworkStore["completionRecheck"]>>) {
+    this.current(job);
+    const snapshot=this.store.snapshot(job.date),task=snapshot.report?.tasks.find(t=>t.id===request.taskId);
+    if(!task||snapshot.memoEdits?.includes(task.id)||this.store.feedback.token(job.date,task)!==request.token)throw new HomeworkError(409,"作业或照片已更新，请重新核对这一项。");
+    const ids=new Set(task.evidence.map(e=>e.fileId));
+    const uploads=this.store.uploads(job.date).filter(u=>u.kind==="homework"&&u.result);
+    const homework=uploads.flatMap(u=>ExtractedHomeworkSchema.parse(JSON.parse(u.result!)).pages).filter(p=>ids.has(p.fileId));
+    const pages=uploads.flatMap(u=>this.store.files(u.id).flatMap(f=>this.store.pages(f.id))).filter(p=>ids.has(p.id));
+    if(homework.length!==ids.size||pages.length!==ids.size)throw new HomeworkError(409,"对应照片已变化，请重新打开这项作业。");
+    const learning=new Map<string,VerifiedClue[]>();
+    await this.inspectWrittenTask(job,task,pages,homework,this.execution.forJob(job),learning);
+    this.current(job);this.store.publishCompletion(job,task,request,learning);
+  }
+  private async inspectWrittenTask(job:Job,task:DailyReport["tasks"][number],allPages:PageRow[],homework:ExtractedHomework["pages"],ai:ReturnType<HomeworkExecution["forJob"]>,learning:Map<string,VerifiedClue[]>) {
       const token = this.store.feedback.token(job.date,task);
       const feedback = this.store.feedback.latest(token);
       const checks = this.store.feedback.lessons.recall(task,token);
-      if (task.writtenCompletion && !feedback && !checks.length) return;
+      if (task.writtenCompletion && !feedback && !checks.length && !needsWrittenCompletionUpdate(task,true)) return;
+      const correctionMode=usesCorrectionInspection(task);
       this.current(job);
       const pages = allPages.filter(p => task.evidence.some(e => e.fileId === p.id));
-      if (!pages.length) { task.writtenCompletion = { version: WRITTEN_COMPLETION_VERSION, status: "missing", reason: "未找到指定作业的对应照片。", parts: [] }; return; }
+      if (!pages.length) { task.writtenCompletion = { version: writtenInspectionVersion(task), status: "missing", reason: "未找到指定作业的对应照片。", parts: [] }; return; }
       if (pages.length > 6 || pages.some(p => !homework.find(h => h.fileId === p.id)?.readable)) {
-        task.writtenCompletion = { version: WRITTEN_COMPLETION_VERSION, status: "unclear", reason: pages.length > 6 ? "这项作业超过一次可检查的6页，尚未完成逐题检查。" : "对应照片有关键内容看不清，暂时无法检查是否写完。", parts: [] }; return;
+        task.writtenCompletion = { version: writtenInspectionVersion(task), status: "unclear", reason: pages.length > 6 ? "这项作业超过一次可检查的6页，尚未完成逐题检查。" : "对应照片有关键内容看不清，暂时无法检查是否写完。", parts: [] }; return;
       }
       const clue = feedback && !feedback.confirmed ? this.store.feedback.clue(feedback) : undefined;
       const completionRules = new LearnedMemories(this.store).forJudgment("homework_completion", [task.subject], task.title + " " + task.requirement);
       const inputFor = (batch: PageRow[]) => ({ title: task.title, requirement: task.requirement, subject: task.subject,
+        ...(correctionMode ? {completionMode:"correction",inspectionVersion:CORRECTION_COMPLETION_VERSION} : {}),
         ...(clue ? {feedbackId:feedback!.id, feedback:clue, reviewVersion:2} : {}),
         ...(checks.length ? {priorPhotoChecks:checks} : {}),
         pages: batch.map(p => ({ fileId: p.id, page: p.number, printedPage: homework.find(h => h.fileId === p.id)?.printedPage })) });
       const cacheKey = (prefix: string, batch: PageRow[]) => prefix + createHash("sha256").update(JSON.stringify(inputFor(batch))).digest("hex");
       const inspect = async (batch: PageRow[], split = false) => {
         this.current(job);
-        const guidance = (clue ? "feedback是家人对本项的观察，仅作线索。重看原图逐项核实。reason用一句话回应反馈，说明看到的位置和判断；无依据的说法不能改变检查结果。" : "") + "证据摘录只需能定位所检查的小题，最多12字。" + (split ? "这是同一作业的一张照片，只列本页范围内的作答处。scopeComplete表示本页应检查内容是否完整可见，其他页由后台合并，不要在这批推测其他页是否已交。整页不属于要求或是明确排除项时返回空parts和scopeComplete=true。" : "");
+        const guidance = (clue ? "feedback是家人对本项的观察，仅作线索。重看原图逐项核实。reason用一句话回应反馈，说明看到的位置和判断；无依据的说法不能改变检查结果。" : "") + "证据摘录只需能定位所检查的小题，最多12字。" + (split ? `这是同一作业的一张照片，只列本页范围内的${correctionMode?"订正核对项":"作答处"}。scopeComplete表示本页应检查内容是否完整可见，其他页由后台合并，不要在这批推测其他页是否已交。整页不属于要求或是明确排除项时返回空${correctionMode?"checks":"parts"}和scopeComplete=true。` : "");
         const metadata = { ...inputFor(batch), familyRules: completionRules, requirement: assignmentRequirement(task.requirement), guidance, scopePolicy: SUBMITTED_SCOPE_POLICY, inferFromSubmittedWork: mayInferScope(task) };
         const images = () => this.pipeline.images(batch);
-        const value = clue
+        const correctionValue = correctionMode ? (clue
+          ? await ai.run("assess_written_completion", CorrectionFeedbackInspectionSchema, metadata, images)
+          : await ai.run("assess_written_completion", CorrectionInspectionSchema, metadata, images)) : null;
+        const value = correctionValue ? normalizeCorrectionInspection(correctionValue) : clue
           ? await ai.run("assess_written_completion", FeedbackInspectionSchema, metadata, images)
           : await ai.run("assess_written_completion", WrittenInspectionSchema, metadata, images);
-        const observations = "verifiedClues" in value ? verifiedClues(FeedbackInspectionSchema.parse(value)) : [];
-        validateEvidence(value.parts.map(p => p.evidence), batch);
-        if (new Set(value.parts.map(p => `${p.evidence.fileId}:${p.label}`)).size !== value.parts.length) throw new AIServiceError("DUPLICATE_WRITTEN_PART", true, "题目作答检查出现重复，正在重试。");
+        let correctionChecks=correctionValue?.checks;
+        const feedbackValue = correctionValue && "verifiedClues" in correctionValue ? {...value,verifiedClues:correctionValue.verifiedClues} : value;
+        const observations = "verifiedClues" in feedbackValue ? verifiedClues(FeedbackInspectionSchema.parse(feedbackValue)) : [];
+        validateEvidence(correctionValue ? correctionCheckEvidence(correctionValue.checks) : value.parts.map(p=>p.evidence), batch);
+        if (new Set((correctionValue?.checks || value.parts).map(p => `${p.evidence.fileId}:${p.label}`)).size !== (correctionValue?.checks || value.parts).length) throw new AIServiceError("DUPLICATE_WRITTEN_PART", true, "题目作答检查出现重复，正在重试。");
         this.current(job);
-        const targets = value.parts.filter(p => p.status === "unclear");
+        const targets = value.parts.filter(p => p.status === "unclear" || correctionMode && p.status === "blank");
         if (targets.length) {
-          const reviewed = await ai.run("recheck_written_parts", WrittenRecheckSchema, { ...metadata, targets }, () => this.pipeline.images(batch));
-          validateEvidence(reviewed.parts.map(p => p.evidence), batch);
-          const keys = (items: typeof targets) => items.map(p => `${p.evidence.fileId}:${p.label}`).sort();
-          if (JSON.stringify(keys(reviewed.parts)) !== JSON.stringify(keys(targets))) throw new AIServiceError("INVALID_WRITTEN_RECHECK", true, "局部复查未对应原题，正在重试。");
-          value.parts = value.parts.map(p => reviewed.parts.find(r => r.label === p.label && r.evidence.fileId === p.evidence.fileId) || p);
+          const reviewedCorrection = correctionMode ? await ai.run("recheck_written_parts", CorrectionInspectionSchema, { ...metadata, targets }, () => this.pipeline.images(batch)) : null;
+          const reviewed = reviewedCorrection ? normalizeCorrectionInspection(reviewedCorrection) : await ai.run("recheck_written_parts", WrittenRecheckSchema, { ...metadata, targets }, () => this.pipeline.images(batch));
+          const reviewedItems=reviewedCorrection?.checks || reviewed.parts;
+          validateEvidence(reviewedCorrection ? correctionCheckEvidence(reviewedCorrection.checks) : reviewedItems.map(p=>p.evidence), batch);
+          const keys = (items: {label:string;evidence:{fileId:string}}[]) => items.map(p => `${p.evidence.fileId}:${p.label}`).sort();
+          if (JSON.stringify(keys(reviewedItems)) !== JSON.stringify(keys(targets))) throw new AIServiceError("INVALID_WRITTEN_RECHECK", true, "局部复查未对应原题，正在重试。");
+          if(reviewedCorrection)correctionChecks=correctionChecks?.map(check=>reviewedCorrection.checks.find(r=>r.label===check.label&&r.evidence.fileId===check.evidence.fileId)||check);
+          value.parts = value.parts.flatMap(p => {
+            const replacement=reviewed.parts.find(r=>r.label===p.label&&r.evidence.fileId===p.evidence.fileId);
+            return replacement?[replacement]:reviewedCorrection && targets.includes(p)?[]:[p];
+          });
           // The original scope flag is never promoted by a focused recheck.
-          value.reason = value.parts.some(p => p.status === "unclear") ? "仍有作答部分看不清，具体位置见下方题目记录。" : value.parts.some(p => p.status === "blank") ? "逐项检查后仍有空题，具体题号见下方记录。" : "已逐项检查指定作业，原先不清楚的部分经复查可见学生作答；本次未批改答案对错。";
+          value.reason = correctionMode
+            ? correctionInspectionReason(value.parts,value.scopeComplete)
+            : value.parts.some(p => p.status === "unclear") ? "仍有作答部分看不清，具体位置见下方题目记录。" : value.parts.some(p => p.status === "blank") ? "逐项检查后仍有空题，具体题号见下方记录。" : "已逐项检查指定作业，原先不清楚的部分经复查可见学生作答；本次未批改答案对错。";
         }
-        return {scopeComplete:value.scopeComplete, reason:value.reason, parts:value.parts, ...(observations.length ? {observations} : {})};
+        return {scopeComplete:value.scopeComplete, reason:value.reason, parts:value.parts, ...(observations.length ? {observations} : {}), ...(correctionChecks ? {correctionChecks,correctionReason:correctionValue!.reason} : {})};
       };
-      const prefix = isCorrectionSignTask(task) ? "written-completion:correction-sign-v1:" : "written-completion:v2:";
+      const prefix = writtenInspectionCachePrefix(task);
       const inspection = await this.cached(cacheKey(prefix, pages), async () => {
         try { return await inspect(pages); }
         catch (error) {
           if (pages.length < 2 || !(error instanceof AIServiceError) || !["INCOMPLETE_RESPONSE", "INVALID_ENVELOPE", "INVALID_RESULT"].includes(error.code)) throw error;
         }
         const results = [];
-        for (const page of pages) results.push(await this.cached(cacheKey("written-completion:single-page-v1:", [page]), () => inspect([page], true)));
+        for (const page of pages) results.push(await this.cached(cacheKey(writtenInspectionCachePrefix(task,true), [page]), () => inspect([page], true)));
         const parts = results.flatMap(result => result.parts);
         if (parts.length > 160) throw new AIServiceError("WRITTEN_PARTS_LIMIT", false, "这项作业的作答部分超过一次可检查的数量。照片和已保存的清单仍可查看。");
         const observations = results.flatMap(result => result.observations || []);
@@ -367,15 +404,9 @@ export class HomeworkWorker {
           reason: results.filter(result => result.parts.length || !result.scopeComplete).map(result => result.reason).join("；").slice(0, 1500) || "照片中暂未找到本次要求作答的题目。",
           parts, ...(observations.length ? {observations} : {}) };
       });
-      task.writtenCompletion = evaluateWrittenInspection(inspection, task.coverage, task.requirement);
+      task.writtenCompletion = evaluateTaskInspection(inspection, task);
       if (checks.length) task.referencedChecks = checks;
       if (clue && inspection.observations?.length) learning.set(feedback!.id,inspection.observations);
       if (clue) { task.reviewedFeedbackId = feedback!.id; task.feedbackFinding = inspection.reason; }
-    });
-    if (reviewTasks.length) {
-      // Original records stay intact. Drop only the old blanket photo-can-never-prove-reading concern.
-      report.uncertainties = report.uncertainties.filter((u) => !obsoleteReadingProofConcern(u));
-    }
-    this.store.publish(job, inferredReportScope(reviewReportConclusion(report, this.store.reviewPolicy), homework), memoNeedsRescan || blocked.size > 0 || !result.readable || homework.some((p) => !p.readable || !p.subject) ? "needs_rescan" : "processed", memoNeedsRescan ? "作业照片已整理，已对照可识别的备忘录条目查缺；科目不明的条目单独保留。" : this.store.reviewPolicy ? "已对照备忘录整理；预习复习按家庭约定的学习痕迹判断，材料统计与答案对错分开。" : "已对照备忘录整理；材料齐全仅表示已收到相应内容，不代表答案正确或作业已完成。", learning);
   }
 }

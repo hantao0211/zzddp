@@ -1,3 +1,4 @@
+import {usesCorrectionInspection} from "../../domain/submission-policy";
 import { HomeworkEssays } from "./essays";
 import { HomeworkDayPlanInputSchema, HomeworkWeekdaysSchema, resolveHomeworkDayPlan } from "../../domain/homework-calendar";
 import { selectedSubmissionReport } from "./selected-submission";
@@ -272,6 +273,44 @@ export class HomeworkStore {
       this.bump(u.date); this.bump(date);
     });
   }
+  completionRecheck(jobId:number) {
+    const row=this.db.prepare("SELECT key FROM jobs WHERE id=?").get(jobId) as {key:string}|undefined;
+    if(!row?.key.startsWith("completion-recheck:"))return;
+    let value;
+    try{value=JSON.parse(row.key.slice(row.key.indexOf("{")));}catch{throw new HomeworkError(409,"单项核对请求已失效，请重新打开作业。");}
+    if(typeof value.taskId!=="string"||typeof value.token!=="string"||!/^[a-f0-9]{64}$/.test(value.token)||typeof value.previousStatus!=="string"||typeof value.previousNote!=="string")throw new HomeworkError(409,"单项核对请求不完整，请重新打开作业。");
+    return value as {taskId:string;token:string;previousStatus:string;previousNote:string};
+  }
+  retryCompletion(date:string,taskId:string,token:string) {
+    return this.transaction(()=>{
+      const snapshot=this.snapshot(date),task=snapshot.report?.tasks.find(t=>t.id===taskId);
+      if(snapshot.pending)throw new HomeworkError(409,"资料正在处理，请稍后再核对这一项。");
+      if(!this.writtenCompletionEnabled||!task||!usesCorrectionInspection(task)||!task.evidence.length||snapshot.memoEdits?.includes(task.id)||this.feedback.token(date,task)!==token)throw new HomeworkError(409,"作业或照片已更新，请重新打开后核对。");
+      this.queueCompletionRecheck(date,taskId,token,snapshot.status,snapshot.note);
+    });
+  }
+  // Called inside the source-validated request/feedback transaction.
+  queueCompletionRecheck(date:string,taskId:string,token:string,previousStatus:string,previousNote:string) {
+    const request={taskId,token,previousStatus,previousNote};
+    this.bump(date);const revision=this.revision(date);
+    const queued=this.db.prepare("UPDATE jobs SET key=? WHERE date=? AND revision=? AND key=? AND status='queued'").run(`completion-recheck:${date}:${revision}:`+JSON.stringify(request),date,revision,`day:${date}:${revision}`);
+    if(Number(queued.changes)!==1)throw new HomeworkError(503,"单项核对暂未排队，请重试。");
+    this.db.prepare("UPDATE days SET note=? WHERE date=?").run("正在核对这一项的订正，其他作业保留原结果。",date);
+  }
+  publishCompletion(job:Job,task:DailyReport["tasks"][number],request:NonNullable<ReturnType<HomeworkStore["completionRecheck"]>>,learning:ReadonlyMap<string,VerifiedClue[]>) {
+    this.transaction(()=>{
+      if(job.revision!==this.revision(job.date)){this.done(job);return;}
+      const current=this.snapshot(job.date).report?.tasks.find(t=>t.id===request.taskId);
+      if(!current||this.feedback.token(job.date,current)!==request.token)throw new HomeworkError(409,"作业范围已变化，本次结果未覆盖新资料。");
+      const row=this.db.prepare("SELECT report FROM days WHERE date=?").get(job.date) as {report:string};
+      const report=DailyReportSchema.parse(JSON.parse(row.report));
+      report.tasks=report.tasks.map(t=>t.id===task.id?{...t,writtenCompletion:task.writtenCompletion,reviewedFeedbackId:task.reviewedFeedbackId,feedbackFinding:task.feedbackFinding,referencedChecks:task.referencedChecks}:t);
+      this.db.prepare("UPDATE days SET report=?,status=?,note=? WHERE date=?").run(JSON.stringify(report),request.previousStatus,request.previousStatus==="processed"?"已核对这一项的订正，其他作业与批改结果保留。":request.previousNote,job.date);
+      const id=task.reviewedFeedbackId,clues=id&&learning.get(id);
+      if(id&&clues&&this.feedback.latest(request.token)?.id===id)this.feedback.lessons.record(job.date,task,request.token,id,clues);
+      this.done(job);
+    });
+  }
   retryDay(date: string) {
     this.transaction(() => {
       const snapshot = this.snapshot(date);
@@ -322,6 +361,7 @@ export class HomeworkStore {
     }):[];
     const scoped=pendingUploads.filter(u=>u.kind==="homework").map(u=>({upload:u,target:resolveUploadTarget(this,u.id)}));
     const processing=pending?{taskIds:[...new Set(scoped.flatMap(s=>s.target?[s.target.taskId]:[]))],memo:pendingUploads.some(u=>u.kind==="memo"),subjects:[...new Set(scoped.filter(s=>!s.target).flatMap(s=>JSON.parse(s.upload.subjects)))],unclassified:scoped.some(s=>!s.target&&(!s.upload.result||!JSON.parse(s.upload.subjects).length)),retrying:day?.status==="retrying"}:undefined;
+    if(processing){const focused=this.db.prepare("SELECT id FROM jobs WHERE date=? AND revision=? AND status IN ('queued','running') AND key LIKE 'completion-recheck:%' ORDER BY id DESC LIMIT 1").get(date,this.revision(date)) as {id:number}|undefined;const request=focused&&this.completionRecheck(focused.id);if(request)processing.taskIds=[request.taskId];}
     const taskScopeSources = report ? Object.fromEntries(this.scopes.tasks(date, report.tasks)) : undefined;
     const completionFeedback: NonNullable<HomeworkSnapshot["completionFeedback"]> = {};
     for (const task of report?.tasks || []) {

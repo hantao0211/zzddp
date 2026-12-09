@@ -1,3 +1,4 @@
+import {usesCorrectionInspection} from "../../domain/submission-policy";
 import { FeedbackLessons } from "./feedback-lessons";
 import { LearnedMemories } from "./memory";
 import { createHash, randomUUID } from "node:crypto";
@@ -57,7 +58,7 @@ export class CompletionFeedbackStore {
       const id = randomUUID();
       this.store.db.prepare("INSERT INTO completion_feedback(id,token,date,task_id,reason,note,confirmed,actor_id,created_at) VALUES(?,?,?,?,?,?,?,?,?)")
         .run(id,input.token,input.date,task.id,input.reason,input.note,Number(input.confirm),viewer.id,new Date(this.store.now()).toISOString());
-      if (!input.confirm) { this.lessons.retire(input.token); this.store.bump(input.date); }
+      if (!input.confirm) { this.lessons.retire(input.token); if(usesCorrectionInspection(task))this.store.queueCompletionRecheck(input.date,task.id,input.token,snapshot.status,snapshot.note);else this.store.bump(input.date); }
       else this.store.db.prepare("INSERT INTO task_completion_versions(date,revision) VALUES(?,1) ON CONFLICT(date) DO UPDATE SET revision=revision+1").run(input.date);
       return {id};
     });

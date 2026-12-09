@@ -1,7 +1,7 @@
 import { randomUUID } from "node:crypto";
 import type { DatabaseSync } from "node:sqlite";
 import { z } from "zod";
-import { WrittenInspectionSchema } from "../../domain/written-completion";
+import { CorrectionInspectionSchema, WrittenInspectionSchema } from "../../domain/written-completion";
 import type { DailyReport } from "../../domain/homework";
 
 type Task = DailyReport["tasks"][number];
@@ -23,6 +23,7 @@ const observation = z.object({
 export const FeedbackInspectionSchema = WrittenInspectionSchema.extend({
   verifiedClues: z.array(observation).max(3).describe("仅列原图直接证实、能帮助下次检查的反馈线索。无法定位、仅有用户说法、复查不支持、或只对当题有效时返回空数组。"),
 });
+export const CorrectionFeedbackInspectionSchema=CorrectionInspectionSchema.extend({verifiedClues:FeedbackInspectionSchema.shape.verifiedClues});
 type Observation = z.infer<typeof observation>;
 export type VerifiedClue = Observation & { excerpt: string };
 export function verifiedClues(value: z.infer<typeof FeedbackInspectionSchema>): VerifiedClue[] {

@@ -3,3 +3,17 @@ export const SELECTED_SUBMISSION_POLICY = "定向上传表示用户已经明确�
 export function isCorrectionSignTask(task: {title:string;requirement:string}) {
   return /订签|订正[\s\S]{0,35}(?:签字|签名)|(?:签字|签名)[\s\S]{0,35}订正/u.test(`${task.title} ${task.requirement}`);
 }
+
+/** Preserve the separate correction-and-signature agreement and mixed new work. */
+export function usesCorrectionInspection(task:{title?:string;requirement?:string}) {
+  const value={title:task.title||"",requirement:task.requirement||""};
+  if(isCorrectionSignTask(value))return false;
+  let text=`${value.title} ${value.requirement}`;
+  if(!/订正|改错/u.test(text))return false;
+  text=text.replace(/(?:不需要|无需|不用|不必|不要求)(?:再|重新)?(?:抄写|重写|重做|补做|填写)[^，。；;]*/gu,"")
+    .replace(/(?:完成|做完|做好)[^，。；;并和及\s]{0,10}(?:订正|改错)/gu,"订正")
+    .replace(/(?:订正|改错)(?:本次|昨天|语文|英语|家庭|的|错的|错误的)?(?:默写|听写|抄写)/gu,"订正");
+  return !/(?:完成|补做|重做|做完|写完|抄写|誊写|默写|听写|填写|作答|写作)/u.test(text);
+}
+
+export const CORRECTION_COMPLETION_POLICY = "completionMode为correction时，本次是订正任务，优先按本段和本次checks结构检查，不把它扩成重新答完整张试卷。逐题分开记录原答original、批改mark、是否本次要求scope，以及订正correction。原答已有内容且有明确正确勾时，不要求再重写；老师勾叉和分数不能代替原答或订正证据。原答的红叉不等于未作答。订正在原字上修改、原题旁、上方、下方、另一行或关联续页都可，不要求另起一行、固定位置或写‘订正’二字。先检查浅铅笔、擦改和覆盖笔迹；不按颜色猜执笔人，无法区分老师给的答案与学生补写时记unclear，不武断记missing。原答已有但必要订正清楚未补，记correction=missing，页面表达为未见订正。取消题先核对题号或题干的划除位置及本次明确要求，不能把答案处红叉、学生判断符号当取消；含义不明记scope=unclear，不能直接要求补做。exclusionLocation只记录真实看到的位置；原答正确用mark=correct，不冒充被取消。作文只有题目没有答题区或可能另纸完成时，不凭该页空白判未做；无本次订正要求不强加作文或整卷补做。每项evidence引用本次图片，originalEvidence与correctionEvidence分别简述对应笔迹及位置；不存在时留空，不编造。看到订正时correctionPage必须引用实际补写所在图片fileId、原件页序和位置；看不到则填null，不借用相邻题或其他任务的笔迹。局部复查仍返回checks，只核对targets指定的同图同小问题，保留每个目标（即使确认应排除），不借相邻题替代，不改变原范围完整性。";

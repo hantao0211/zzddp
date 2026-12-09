@@ -48,6 +48,12 @@ export class HomeworkHTTP {
         if (!value.success) throw new HomeworkError(400,"请填写适用场景，并用至少八个字说明今后的约定。");
         json(res,this.store.feedback.teach(value.data,viewer)); return;
       }
+      if(path==="/completion-recheck"&&req.method==="POST"){
+        if(!viewer||!isParent(viewer))throw new HomeworkError(403,"请家长启动单项订正核对。");
+        const parsed=z.object({date:DaySchema,taskId:z.string().min(1).max(200),token:z.string().regex(/^[a-f0-9]{64}$/)}).strict().safeParse(await input(req));
+        if(!parsed.success)throw new HomeworkError(400,"请重新打开这项作业后核对。");
+        this.store.retryCompletion(parsed.data.date,parsed.data.taskId,parsed.data.token);json(res,{queued:true});return;
+      }
       if (path === "/completion-feedback" && req.method === "POST") {
         if (!viewer) throw new HomeworkError(403,"请先登录家庭账号。");
         const value = FeedbackInput.safeParse(await input(req));

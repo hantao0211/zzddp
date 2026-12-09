@@ -2,6 +2,7 @@ import { isMemoTrackingPart } from "./memo-assignment";
 import { z } from "zod";
 import { taskSubmission } from "./task-submission";
 import { EvidenceSchema } from "./ai-contracts";
+import { isCorrectionSignTask, usesCorrectionInspection } from "./submission-policy";
 
 export const WrittenPartSchema = z.object({
   label: z.string().min(1).max(200),
@@ -15,8 +16,54 @@ export const WrittenInspectionSchema = z.object({
   parts: z.array(WrittenPartSchema).max(160),
 }).strict();
 export const WRITTEN_COMPLETION_VERSION = "written-v2" as const;
+export const CORRECTION_COMPLETION_VERSION = "correction-v1" as const;
+export const CorrectionCheckSchema = z.object({
+  label:z.string().min(1).max(200),
+  scope:z.enum(["required","excluded","unclear"]),
+  exclusionLocation:z.enum(["question_number","question_text","explicit_requirement","none","unclear"]),
+  scopeEvidence:z.string().max(300),
+  original:z.enum(["answered","blank","unclear"]),
+  mark:z.enum(["correct","wrong","none","unclear"]),
+  originalEvidence:z.string().max(300),
+  correction:z.enum(["present","missing","not_needed","unclear"]),
+  correctionEvidence:z.string().max(300),
+  correctionPage:EvidenceSchema.nullable(),
+  evidence:EvidenceSchema,
+}).strict();
+export const CorrectionInspectionSchema=z.object({scopeComplete:z.boolean(),reason:z.string().min(1).max(1500),checks:z.array(CorrectionCheckSchema).max(160)}).strict();
+export function correctionInspectionReason(parts:z.infer<typeof WrittenPartSchema>[],scopeComplete:boolean){
+  if(!scopeComplete)return "本次订正范围尚未完整对应，需要核对相关照片。";
+  if(parts.some(p=>p.status==="blank"))return "仍有本次要求的订正未见补写，具体题目见下方；不代表原题未作答。";
+  if(parts.some(p=>p.status==="unclear"))return "部分原答、订正或取消范围仍待核对，具体位置见下方。";
+  if(!parts.length)return "尚未定位到可核对的订正要求，请核对本次范围；暂不自动确认整项完成。";
+  return "本次范围内已看到订正或原答无需订正；已核实取消的题已排除，不要求另起一行誊写。";
+}
+/** Facts are kept in the analysis cache. Only actual requirements become parts. */
+export function normalizeCorrectionInspection(value:z.infer<typeof CorrectionInspectionSchema>):z.infer<typeof WrittenInspectionSchema>{
+  const parts=value.checks.flatMap(check=>{
+    if(check.scope==="excluded" && ["question_number","question_text","explicit_requirement"].includes(check.exclusionLocation) && check.scopeEvidence.trim())return [];
+    let status:"answered"|"blank"|"unclear"="unclear";
+    if(check.scope==="required"){
+      if(check.mark==="correct"){
+        if(check.original==="answered" && check.originalEvidence.trim())status="answered";
+      }
+      else if(check.correction==="present" && check.correctionEvidence.trim() && check.correctionPage)status="answered";
+      else if(check.mark==="wrong" && check.original!=="unclear" && check.originalEvidence.trim() && check.correction==="missing")status="blank";
+      else if(check.original==="answered" && check.originalEvidence.trim() && check.mark==="none" && check.correction==="not_needed")status="answered";
+    }
+    return [{label:check.label,status,evidence:check.evidence}];
+  });
+  return {scopeComplete:value.scopeComplete,reason:correctionInspectionReason(parts,value.scopeComplete),parts};
+}
+export function correctionCheckEvidence(checks:z.infer<typeof CorrectionCheckSchema>[]){return checks.flatMap(check=>[check.evidence,...(check.correctionPage?[check.correctionPage]:[])]);}
+export function writtenInspectionVersion(task:{title?:string;requirement?:string}){return usesCorrectionInspection(task)?CORRECTION_COMPLETION_VERSION:WRITTEN_COMPLETION_VERSION;}
+export function writtenInspectionCachePrefix(task:{title:string;requirement:string},single=false){
+  if(usesCorrectionInspection(task))return single?"written-completion:correction-single-v1:":"written-completion:correction-v1:";
+  return single?"written-completion:single-page-v1:":isCorrectionSignTask(task)?"written-completion:correction-sign-v1:":"written-completion:v2:";
+}
 export const WrittenCompletionSchema = z.object({
-  version: z.literal(WRITTEN_COMPLETION_VERSION).optional(),
+  version: z.enum([WRITTEN_COMPLETION_VERSION,CORRECTION_COMPLETION_VERSION]).optional(),
+  scopeComplete: z.boolean().optional(),
   status: z.enum(["done", "incomplete", "unclear", "missing"]),
   reason: z.string().max(1500),
   parts: z.array(WrittenPartSchema).max(160),
@@ -28,7 +75,7 @@ export function readWrittenCompletion(env: Record<string, string | undefined> = 
   return true;
 }
 export function isWrittenTask(task: { format: string; title?: string; requirement?: string }) { return task.format === "written" || (task.format === "other" && taskSubmission({title:task.title||"",requirement:task.requirement||"",format:task.format}) === "written"); }
-export function needsWrittenCompletionUpdate(task: { format: string; title?: string; requirement?: string; writtenCompletion?: { version?: string } | null }, enabled?: boolean) { return !!enabled && isWrittenTask(task) && (!task.writtenCompletion || task.writtenCompletion.version !== WRITTEN_COMPLETION_VERSION); }
+export function needsWrittenCompletionUpdate(task: { format: string; title?: string; requirement?: string; writtenCompletion?: { version?: string } | null }, enabled?: boolean) { return !!enabled && isWrittenTask(task) && (!task.writtenCompletion || task.writtenCompletion.version !== writtenInspectionVersion(task)); }
 export function writtenCompletionLabel(value?: WrittenCompletion | null) {
   if (!value) return null;
   return value.status === "done" ? "已做完（未批改）" : value.status === "incomplete" ? value.parts.every(p => p.status === "blank") ? "未做" : "未做完" : value.status === "missing" ? "未找到对应照片" : "AI未判清";
@@ -44,5 +91,8 @@ export function evaluateWrittenInspection(value: z.infer<typeof WrittenInspectio
     value = { ...value, parts, reason: reason.slice(0, 1500) };
   }
   const status = value.parts.some(p => p.status === "blank") ? "incomplete" : !value.parts.length || !value.scopeComplete || coverage !== "complete" || value.parts.some(p => p.status === "unclear") ? "unclear" : "done";
-  return { version: WRITTEN_COMPLETION_VERSION, parts: value.parts, status, reason: status === "unclear" && coverage !== "complete" ? "指定作业范围的照片还不完整，不能判断整项是否写完。" : value.reason };
+  return { version: WRITTEN_COMPLETION_VERSION, scopeComplete: value.scopeComplete, parts: value.parts, status, reason: status === "unclear" && coverage !== "complete" ? "指定作业范围的照片还不完整，不能判断整项是否写完。" : value.reason };
+}
+export function evaluateTaskInspection(value:z.infer<typeof WrittenInspectionSchema>,task:{title:string;requirement:string;coverage:string}):WrittenCompletion{
+  return {...evaluateWrittenInspection(value,task.coverage,task.requirement),version:writtenInspectionVersion(task)};
 }

@@ -29,3 +29,28 @@ test("old identity-only scope doubts do not override answered parts, but real bl
  for(const status of ["answered","blank","unclear"] as const){const {r,p}=fixture();r.tasks[0].writtenCompletion={version:"written-v2",status:"unclear",reason:"指定作业范围的照片还不完整，不能判断整项是否写完。",parts:[{label:"第1题",status,evidence:{fileId:p.fileId,page:1,excerpt:"已有作答检查"}}]};assert.equal(selectedReportConclusion(r,[p]).tasks[0].writtenCompletion?.status,status==="answered"?"done":"unclear");}
  const {r,p}=fixture();r.tasks[0].writtenCompletion={status:"unclear",reason:"指定作业范围的照片还不完整，不能判断整项是否写完。",parts:[{label:"第1题",status:"answered",evidence:{fileId:p.fileId,page:1,excerpt:"已有作答检查"}}]};p.uncertainties=["第2题答案被裁切，无法看清。"];assert.equal(selectedReportConclusion(r,[p]).tasks[0].writtenCompletion?.status,"unclear");
 });
+
+test("a feedback-reviewed complete scope supersedes missing printed page numbers only for its exact inspected photos",()=>{
+ const {r,p}=fixture();const t=r.tasks[0];t.title="练习第14—15页";t.requirement="完成第14—15页练习";p.target={...t,taskId:t.id};p.printedPage="14";p.content="页面上的小题已有填写";p.uncertainties=[];
+ const continuation={...p,fileId:"continuation",printedPage:null,target:{...p.target}};
+ t.evidence=[p,continuation].map(x=>({fileId:x.fileId,page:1,excerpt:"本项的作答照片"}));
+ t.missing=["现有材料不足以确认覆盖全部要求。","明确要求的第15页尚未对应。"];
+ t.reviewedFeedbackId="review";t.feedbackFinding="复核两张原图，续题相连，两页均已填写。";
+ t.writtenCompletion={version:"written-v2",scopeComplete:true,status:"unclear",reason:"指定作业范围的照片还不完整，不能判断整项是否写完。",parts:[p,continuation].map(x=>({label:"第1题",status:"answered",evidence:{fileId:x.fileId,page:1,excerpt:"可见填写"}}))};
+ const out=selectedReportConclusion(r,[p,continuation]);assert.equal(out.tasks[0].coverage,"complete");assert.equal(out.tasks[0].writtenCompletion?.status,"done");assert.deepEqual(out.tasks[0].missing,[]);assert.deepEqual(selectedReportConclusion(out,[p,continuation]),out);
+ for(const mode of ["unreviewed","scope","changed-photo","blank","real-missing","wrong-page"]){
+  const copy=structuredClone(r),photos=structuredClone([p,continuation]),task=copy.tasks[0];
+  if(mode==="unreviewed")delete task.reviewedFeedbackId;
+  if(mode==="scope")task.writtenCompletion!.scopeComplete=false;
+  if(mode==="changed-photo")photos[1].fileId="new-photo";
+  if(mode==="blank")task.writtenCompletion!.parts[1].status="blank";
+  if(mode==="real-missing")task.missing.push("第2题作答被切掉了。");
+  if(mode==="wrong-page")photos[0].printedPage="88";
+  assert.notEqual(selectedReportConclusion(copy,photos).tasks[0].writtenCompletion?.status,"done",mode);
+ }
+});
+
+test('re-evaluating a reviewed scope must not stamp an old correction inspection as the new protocol',()=>{
+ const {r,p}=fixture();r.tasks[0].title='订正试卷';r.tasks[0].requirement='订正语文试卷。';p.target={...r.tasks[0],taskId:'task'};r.tasks[0].evidence=[{fileId:p.fileId,page:1,excerpt:'本项照片'}];r.tasks[0].reviewedFeedbackId='review';r.tasks[0].missing=[];r.tasks[0].writtenCompletion={version:'written-v2',scopeComplete:true,status:'unclear',reason:'旧检查',parts:[{label:'第2题',status:'blank',evidence:{fileId:p.fileId,page:1,excerpt:'原答旁的红勾'}}]};
+ const out=selectedReportConclusion(r,[p]).tasks[0];assert.equal(out.writtenCompletion?.version,'written-v2');assert.equal(out.writtenCompletion?.status,'incomplete');
+});
