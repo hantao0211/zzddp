@@ -4,11 +4,13 @@ import {BookOpen,NotebookPen,Save} from "lucide-react";
 import type {ReadingAchievementRules} from "@/domain/reading-achievements";
 import type {PracticeRewardRules} from "@/domain/reward-settings";
 import {accountRequest} from "./account-login";
+import {RewardCelebration} from "./reading-achievements";
 import {NumberInput} from "./number-input";
 import styles from "./reward-settings.module.css";
 type Settings={revision:string;reading:ReadingAchievementRules;practice:PracticeRewardRules};
 function Field({label,value,change,min=0,max=1000}:{label:string;value:number;change:(n:number)=>void;min?:number;max?:number}){return <label>{label}<NumberInput value={value} min={min} max={max} required onValueChange={change}/></label>;}
 export function AchievementRuleSettings({refresh}:{refresh:()=>Promise<void>}){
+ const [preview,setPreview]=useState(false);
  const [data,setData]=useState<Settings|null>(null),[saved,setSaved]=useState(""),[busy,setBusy]=useState(false),[error,setError]=useState(""),[notice,setNotice]=useState("");
  async function load(){setBusy(true);setError("");try{const result=await accountRequest("reading/reward-settings",undefined,"GET") as Settings;setData(result);setSaved(JSON.stringify(result));}catch(e){setError(e instanceof Error?e.message:"设置读取失败，请重试。");}finally{setBusy(false);}}
  useEffect(()=>{void load();},[]);
@@ -17,6 +19,9 @@ export function AchievementRuleSettings({refresh}:{refresh:()=>Promise<void>}){
  async function save(e:React.FormEvent){e.preventDefault();if(!data||busy)return;setBusy(true);setError("");setNotice("");try{const result=await accountRequest("reading/reward-settings",data,"PATCH") as Settings;setData(result);setSaved(JSON.stringify(result));await refresh();window.dispatchEvent(new Event("xiaobu:reward-settings-updated"));setNotice("奖励设置已保存。已领取奖励和已有卡片保持不变。");}catch(e){setError(e instanceof Error?e.message:"未保存，请检查设置后重试。");}finally{setBusy(false);}}
  const r=data?.reading,p=data?.practice;
  return <section className={`card ${styles.settings}`} aria-label="成就与小练习奖励设置"><h2><BookOpen aria-hidden="true"/>成就与小练习奖励</h2>
+ <button type="button" className="text-button" disabled={preview} onClick={()=>setPreview(true)}>预览领奖效果</button>
+ <small className="reading-muted">仅播放动画，不增加小脚步、不消耗待领奖励。</small>
+ {preview&&<RewardCelebration points={2} preview close={()=>setPreview(false)}/>}
  <p className="reading-muted">周／月／学期阅读奖励在成长小结领取。保存后按新规则计算未领取奖励，已领取金额保留、同一档不重复领取。已有卡片按获赠时长使用。</p>
  {error&&<p role="alert" className="form-error">{error} <button className="text-button" type="button" disabled={busy} onClick={()=>void load()}>重新读取</button></p>}
  {!r||!p?<p role="status">{busy?"正在读取设置…":"设置暂不可用。"}</p>:<form onSubmit={save}><fieldset disabled={busy} className={styles.fields}>

@@ -12,12 +12,12 @@ import styles from "./reading-achievements.module.css";
 const call=(path:string,value?:unknown,method="POST")=>accountRequest("reading/"+path,value,method);
 const message=(e:unknown)=>e instanceof Error?e.message:"暂时未能保存，请重试，填写内容还在。";
 
-export function RewardCelebration({points,close}:{points:number;close:()=>void}){
+export function RewardCelebration({points,close,preview=false}:{points:number;close:()=>void;preview?:boolean}){
  const callback=useRef(close);callback.current=close;
  useEffect(()=>{const timer=setTimeout(()=>callback.current(),3200);return()=>clearTimeout(timer);},[]);
  return <div className={styles.celebration}>
   <div className={styles.confetti} aria-hidden="true">{Array.from({length:36},(_,i)=><i key={i} style={{"--left":`${(i*37)%100}%`,"--delay":`${i%6*.12}s`,"--color":["#e9b95c","#c7668b","#74a689","#a38fc9"][i%4],"--turn":`${(i%2?1:-1)*540}deg`} as CSSProperties}/>)}</div>
-  <div className={styles.celebrationMessage} role="status"><Gift size={30}/><strong>又向前走了一小步！</strong><span>已领取 {points} 个小脚步</span><button className="button primary compact" onClick={close}>收好啦</button></div>
+  <div className={styles.celebrationMessage} role="status"><Gift size={30}/>{preview&&<small>仅预览，不增加小脚步</small>}<strong>又向前走了一小步！</strong><span>{preview?"模拟领取":"已领取"} {points} 个小脚步</span><button className="button primary compact" onClick={close}>收好啦</button></div>
  </div>;
 }
 export function ReadingAchievementPanel({period,day,onClaim,embedded=false}:{period:RecapPeriod;day:string;onClaim:()=>void;embedded?:boolean}){
