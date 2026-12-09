@@ -1,5 +1,6 @@
 "use client";
 import {useEffect,useRef,useState,type CSSProperties} from "react";
+import {RewardAmount} from "./reward-amount";
 import {Star,Gift,Check,AlertCircle} from "lucide-react";
 import {accountRequest} from "./account-login";
 import {ReadingCheckinDialog} from "./reading-checkin-dialog";
@@ -20,7 +21,7 @@ export function RewardCelebration({points,close,preview=false}:{points:number;cl
     const side=i%2?1:-1;
     return <i className={styles.ribbonFlight} key={i} style={{"--dx":`${side*(18+(i*17)%37)}vw`,"--rise":`${-(19+(i*13)%31)}vh`,"--drift":`${side*(4+i%9)}vw`,"--delay":`${i%5*.045}s`,"--duration":`${4.2+i%5*.18}s`,"--length":`${60+(i*11)%51}px`,"--width":`${18+i%7}px`,"--color":["#edbd59","#dc789e","#78b9a0","#b09be3","#ec9663"][i%5],"--angle":`${side*(25+(i*23)%130)}deg`,"--spin":`${side*(220+(i*29)%260)}deg`} as CSSProperties}><span><b><svg viewBox="0 0 24 100" preserveAspectRatio="none"><path d="M12 -4 C-6 12 30 26 12 43 S0 66 13 80 S25 98 12 104"/></svg></b></span></i>;
   })}</div>
-  <div className={styles.celebrationMessage} role="status"><Gift size={30}/>{preview&&<small>仅预览，不增加小脚步</small>}<strong>又向前走了一小步！</strong><span>{preview?"模拟领取":"已领取"} {points} 个小脚步</span><button className="button primary compact" onClick={close}>收好啦</button></div>
+  <div className={styles.celebrationMessage} role="status"><Gift size={30}/>{preview&&<small>仅预览，不增加小脚步</small>}<strong>又向前走了一小步！</strong><span>{preview?"模拟领取":"已领取"} <RewardAmount value={points} signed={false}/></span><button className="button primary compact" onClick={close}>收好啦</button></div>
  </div>;
 }
 export function ReadingAchievementPanel({period,day,onClaim,embedded=false}:{period:RecapPeriod;day:string;onClaim:()=>void;embedded?:boolean}){
@@ -35,7 +36,7 @@ export function ReadingAchievementPanel({period,day,onClaim,embedded=false}:{per
    {data.pendingLogs>0&&<p className={styles.warning}>有{data.pendingLogs}条阅读待纠正，核对后再计入。可到阅读历史修改或请家长核实。</p>}
    {!data.enabled&&<p>阅读成就奖励暂未启用。</p>}
    <div className={styles.targets}>{visibleItems.map(item=><div className={`${styles.target} ${item.eligible?styles.ready:""}`} key={item.key}>
-    <div><strong>{item.title}</strong><span>+{item.points} 个小脚步</span></div>
+    <div><strong>{item.title}</strong><RewardAmount value={item.points}/></div>
     <progress value={Math.min(data.minutes,item.targetMinutes)} max={item.targetMinutes} aria-label={`${item.title}进度`}/>
     <div><small>{data.minutes} / {item.targetMinutes}分钟{item.eligible?" · 已达标，可领取":""}</small><button className="button primary compact" disabled={!!busy||!item.eligible} onClick={()=>void claim(item.target,item.key)}>{busy===item.key?"正在领取…":item.claimed?"已领取":item.eligible?"领取奖励":"继续积累"}</button></div>
    </div>)}</div>
@@ -77,7 +78,7 @@ export function BookReviewReward({book,active,refresh}:{book:ReadingBook;active:
  async function save(){setBusy(true);setError("");try{const result=await call(`books/${book.id}/review`,{revision:data?.review?.revision??0,rating,reflection}) as BookRewardState;setData(result);setEditing(false);inbox.bookReviewed(book.id,book.title,result);}catch(e){setError(message(e));}finally{setBusy(false);}}
  async function claim(){if(busy)return;setBusy(true);setError("");try{const receipt:ReadingRewardReceipt=await call(`books/${book.id}/claim-reward`,{});setData(current=>current?{...current,claimed:true,claimedAt:receipt.claimedAt,eligible:false,reason:"已领取读完奖励"}:current);if(receipt.pointsAdded>0)setReward(receipt.pointsAdded);inbox.claimed("book:"+book.id);void refresh();}catch(e){setError(message(e));}finally{setBusy(false);}}
  return <section className={styles.bookReview} aria-label="读完评价与奖励"><h3>这本书读完啦</h3>
-  {data?<>{!data.rewardExcluded&&!data.claimed&&data.points>0&&(data.eligible||data.reason==="打星并写下读后感，即可领取")&&<div className={styles.reviewIncentive}><Gift size={22} aria-hidden="true"/><div><strong>{data.eligible?"读完奖励已解锁":"完成评价，即可领取"}</strong><span>{data.points} 个小脚步</span><small>{data.eligible?"点击下方领取，把这份收获存起来。":"给这本书打星，再说说读后感。"}</small></div></div>}{!data.rewardExcluded&&<p>{book.totalPages?`全书${book.totalPages}页 · `:""}每{data.pagesPerPoint}页奖励1个小脚步，四舍五入{data.points?` · 本书 +${data.points}`:""}。</p>}
+  {data?<>{!data.rewardExcluded&&!data.claimed&&data.points>0&&(data.eligible||data.reason==="打星并写下读后感，即可领取")&&<div className={styles.reviewIncentive}><Gift size={22} aria-hidden="true"/><div><strong>{data.eligible?"读完奖励已解锁":"完成评价，即可领取"}</strong><RewardAmount value={data.points} signed={false}/><small>{data.eligible?"点击下方领取，把这份收获存起来。":"给这本书打星，再说说读后感。"}</small></div></div>}{!data.rewardExcluded&&<p>{book.totalPages?`全书${book.totalPages}页 · `:""}每{data.pagesPerPoint}页奖励1个小脚步，四舍五入{data.points?` · 本书 +${data.points}`:""}。</p>}
    {editing?<form onSubmit={e=>{e.preventDefault();void save();}}>
     <label>我的评分</label><HalfStarRating value={rating} change={setRating} disabled={busy}/>
     <label>读后感与评价<textarea rows={3} maxLength={3000} required value={reflection} disabled={busy} onChange={e=>setReflection(e.target.value)} placeholder="喜欢或不喜欢哪里？读完后你有什么想法？"/></label>
@@ -87,7 +88,7 @@ export function BookReviewReward({book,active,refresh}:{book:ReadingBook;active:
     {data.review&&<button type="button" className="text-button" disabled={busy||voiceBusy} onClick={()=>{setRating(data.review!.rating);setReflection(data.review!.reflection);setEditing(false);}}>取消修改</button>}
    </form>:<><HalfStarRating value={data.review?.rating??0} change={()=>{}} disabled/><p className={styles.reflection}>{data.review?.reflection}</p><button className="text-button" onClick={()=>setEditing(true)}>修改评分与感想</button></>}
    <p role="status">{data.reason}</p>
-   {!data.rewardExcluded&&!editing&&<button className="button primary compact" disabled={busy||!data.eligible} onClick={()=>void claim()}>{data.claimed?"已领取读完奖励":busy?"正在领取…":`领取 ${data.points} 个小脚步`}</button>}
+   {!data.rewardExcluded&&!editing&&<button className="button primary compact" disabled={busy||!data.eligible} onClick={()=>void claim()}>{data.claimed?"已领取读完奖励":busy?"正在领取…":<>领取 <RewardAmount value={data.points} signed={false}/></>}</button>}
    {!data.rewardExcluded&&<small>评分高低不影响奖励。每本书只领一次，读完奖励不参与加速翻倍。</small>}
   </>:!error&&<p>正在读取书籍评价…</p>}
   {error&&<p role="alert" className="form-error">{error}{!data&&<button className="text-button" onClick={()=>setRetry(n=>n+1)}>重试加载</button>}</p>}

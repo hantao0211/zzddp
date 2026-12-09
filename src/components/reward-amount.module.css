@@ -1,0 +1,3 @@
+/* Size and color follow the surrounding reward text, including dark themes. */
+.amount.amount{display:inline-flex;align-items:center;gap:.25em;white-space:nowrap;vertical-align:baseline;line-height:inherit}
+.amount>svg{width:1em;height:1em;flex:none;align-self:center}

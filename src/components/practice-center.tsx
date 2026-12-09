@@ -1,4 +1,5 @@
 "use client";
+import {RewardAmount} from "./reward-amount";
 import {GrowthRecapCard} from "./growth-recap";
 import {useEffect,useRef,useState} from "react";
 import {Printer,Camera,BookOpen,RefreshCw,X,Check,Clock3} from "lucide-react";
@@ -28,7 +29,7 @@ export function PracticeCenter({active=true,openSource}:{active?:boolean;openSou
    {s.pendingSources.map(source => <button key={source.id} type="button" className="text-button" onClick={() => openSource(source)}>
      {source.date} · {source.title}
    </button>)}
- </details> : null}</article>;})}</div><p className="reading-muted">小练习使用课内错题。旧作业待分类时，家长可到原作业补一次归属。教材版本和当前进度可在学习档案里补充。</p><details className="practice-history"><summary><Clock3 size={18}/>近期小练习 · {data.items.length}份</summary>{data.items.map(p=><button className="practice-history-row" key={p.id} onClick={()=>setSelected(p.id)}><span>{p.date} · {p.subject} · 课内</span><span>{labels[p.status]}{p.rewarded?` · +${p.rewarded}小脚步`:""}</span></button>)}{!data.items.length&&<p>还没有小练习，选一门主课开始。</p>}</details>{selected&&data.items.some(p=>p.id===selected)&&<PracticeDetail item={data.items.find(p=>p.id===selected)!} parent={!!parent} close={()=>setSelected(null)} refresh={async text=>{await load();setNotice(text);window.dispatchEvent(new Event("xiaobu:growth-updated"));}}/>}</>}</section>;
+ </details> : null}</article>;})}</div><p className="reading-muted">小练习使用课内错题。旧作业待分类时，家长可到原作业补一次归属。教材版本和当前进度可在学习档案里补充。</p><details className="practice-history"><summary><Clock3 size={18}/>近期小练习 · {data.items.length}份</summary>{data.items.map(p=><button className="practice-history-row" key={p.id} onClick={()=>setSelected(p.id)}><span>{p.date} · {p.subject} · 课内</span><span>{labels[p.status]}{p.rewarded?<> · <RewardAmount value={p.rewarded}/></>:null}</span></button>)}{!data.items.length&&<p>还没有小练习，选一门主课开始。</p>}</details>{selected&&data.items.some(p=>p.id===selected)&&<PracticeDetail item={data.items.find(p=>p.id===selected)!} parent={!!parent} close={()=>setSelected(null)} refresh={async text=>{await load();setNotice(text);window.dispatchEvent(new Event("xiaobu:growth-updated"));}}/>}</>}</section>;
 }
 function PracticeWritingStatus({queued}:{queued:boolean}) {
   return <div className={queued?"practice-writing queued":"practice-writing"} role="status">
