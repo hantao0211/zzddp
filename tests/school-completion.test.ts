@@ -1,0 +1,51 @@
+import {isHomeworkDayComplete} from "../src/domain/homework-reward";
+import {homeworkCompletedAt} from "../src/domain/homework-completed-at";
+import test from "node:test";
+import assert from "node:assert/strict";
+import { mkdtempSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { HomeworkStore } from "../src/server/homework/store";
+import { HomeworkRewards } from "../src/server/homework/rewards";
+import { ReadingStore } from "../src/server/reading/store";
+import { HomeworkConversation } from "../src/server/homework/conversation";
+import { DailyReportSchema } from "../src/domain/homework";
+import { taskSubmission } from "../src/domain/task-submission";
+import { homeworkSummary } from "../src/domain/homework-summary";
+import type { Viewer } from "../src/domain/accounts";
+const date="2026-11-22",child:Viewer={id:"synthetic-child",name:"模拟孩子",role:"child",username:"qa"};
+function fixture(written=false){const root=mkdtempSync(join(tmpdir(),"xiaobu-self-complete-")),now=()=>Date.parse(date+'T12:00:00+08:00');let store=new HomeworkStore(join(root,"learning"),now);const reading=new ReadingStore(join(root,"reading"),now);
+ const memo=store.begin({date,kind:"memo",files:[{name:"synthetic.png",size:1,sha256:"a".repeat(64)}]});const file=memo.files[0];store.stored(file.id,"image/png");store.setPages(file.id,[{id:file.id+'-p1',file_id:file.id,number:1}]);store.finalize(memo.id);const job=store.claim()!;
+ const assignments=[{subject:"语文",title:"复习单元六",requirement:"复习单元六，无额外书面要求。",format:"other",evidence:[{fileId:file.id+'-p1',page:1,excerpt:"复习单元六"}]},...(written?[{subject:"数学",title:"数学练习册P74",requirement:"完成练习册P74",format:"written",evidence:[{fileId:file.id+'-p1',page:1,excerpt:"数学P74"}]}]:[])];
+ store.recognized(job,{date,readable:true,assignments,uncertainties:[]},["语文"],false,0,"");store.db.exec("UPDATE jobs SET status='done'");store.bump(date);store.db.exec("UPDATE jobs SET status='done'");
+ const report=DailyReportSchema.parse({date,memoId:memo.id,updatedAt:"",tasks:assignments.map((a,i)=>({...a,id:`${memo.id}:task:${i}`,memoEvidence:a.evidence,evidence:[],coverage:"none",missing:["没有上传照片"]})),unclassified:[],unassigned:[],uncertainties:[]});store.publish({id:-1,date,kind:"organize",upload_id:null,revision:store.revision(date),attempts:1},report,"processed","");
+ return {get store(){return store;},reading,memo:memo.id,reopen(){store.close();store=new HomeworkStore(join(root,"learning"),now);},close(){store.close();reading.close();rmSync(root,{recursive:true,force:true});}};}
+
+const parent:Viewer={id:"synthetic-parent",name:"模拟家长",role:"parent",username:"parent"};
+test("school completion is parent-only, photo-free, reversible and persistent without touching raw evidence or invoking AI",()=>{const f=fixture(true);try{
+ const task=f.store.snapshot(date).report!.tasks[1],token=task.schoolCompletionToken!;assert.ok(token);assert.equal(task.completionToken,undefined);
+ const raw=f.store.db.prepare("select report from days where date=?").get(date),jobs=f.store.db.prepare("select * from jobs").all(),quota=f.store.quota();
+ assert.throws(()=>f.store.completions.setSchool(date,task.id,token,true,child),/请家长/);
+ assert.throws(()=>f.store.completions.setSchool(date,task.id,token,true),/请家长/);
+ assert.throws(()=>f.store.completions.set(date,task.id,token,true,parent),/不能直接/);
+ f.store.completions.setSchool(date,task.id,token,true,parent);f.store.completions.setSchool(date,task.id,token,true,parent);
+ assert.equal(f.store.completions.revision(date),1);f.reopen();
+ let s=f.store.snapshot(date);assert.equal(homeworkSummary(s)!.rows[1].activity.text,"校内已完成 · 已上交");assert.equal(homeworkSummary(s)!.rows[1].uploadLabel,undefined);
+ assert.deepEqual(f.store.db.prepare("select report from days where date=?").get(date),raw);assert.deepEqual(f.store.db.prepare("select * from jobs").all(),jobs);assert.deepEqual(f.store.quota(),quota);
+ assert.equal(isHomeworkDayComplete(s),false,"other unfinished tasks still block");
+ const other=s.report!.tasks[0];f.store.completions.set(date,other.id,other.completionToken!,true,child);s=f.store.snapshot(date);
+ assert.ok(isHomeworkDayComplete(s));assert.ok(Number.isNaN(homeworkCompletedAt(s)),"unknown actual school time must not fabricate on-time or boost eligibility");s.status="needs_rescan";assert.ok(isHomeworkDayComplete(s));
+ const rewards=new HomeworkRewards(f.store,f.reading);rewards.tick();rewards.tick();assert.equal(f.reading.balance(),1);
+ f.store.completions.setSchool(date,task.id,token,false,parent);assert.equal(f.store.snapshot(date).report!.tasks[1].schoolCompletion,undefined);assert.equal(isHomeworkDayComplete(f.store.snapshot(date)),false);
+ f.store.completions.setSchool(date,task.id,token,true,parent);rewards.tick();assert.equal(f.reading.balance(),1);
+ }finally{f.close();}});
+test("school confirmation rejects stale tokens, another day, changed requirements and pending jobs",()=>{const f=fixture(true);try{
+ const t=f.store.snapshot(date).report!.tasks[1],token=t.schoolCompletionToken!;
+ assert.throws(()=>f.store.completions.setSchool("2026-11-21",t.id,token,true,parent),/要求已更新/);
+ const context=new HomeworkConversation(f.store),state=context.context(date),entry=state.entries[1];
+ f.store.completions.setSchool(date,t.id,token,true,parent);
+ context.editEntry({requestId:crypto.randomUUID(),date,revision:state.revision,entryId:entry.entryId,entry:{subject:entry.subject,title:entry.title,requirement:"完成练习册P75",format:"written"}},parent.id);
+ let s=f.store.snapshot(date);assert.equal(s.report!.tasks[1].schoolCompletion,undefined);assert.ok(s.pending);
+ assert.throws(()=>f.store.completions.setSchool(date,t.id,token,true,parent),/要求已更新/);
+ assert.throws(()=>f.store.completions.setSchool(date,t.id,s.report!.tasks[1].schoolCompletionToken!,true,parent),/正在更新/);
+ }finally{f.close();}});

@@ -88,10 +88,10 @@ export class HomeworkHTTP {
         const pdf=await renderPracticePdf(essayDocument(essay));
         res.writeHead(200,{"Content-Type":"application/pdf","Content-Length":pdf.length,"Cache-Control":"private, no-store","Content-Disposition":"attachment; filename=composition.pdf; filename*=UTF-8''"+encodeURIComponent(essay.title.replace(/[\\/\r\n]/g,"_").slice(0,100)+".pdf"),"X-Content-Type-Options":"nosniff"});res.end(pdf);return;
       }
-      if (path === "/task-completion" && req.method === "POST") {
+      if ((path === "/task-completion" || path === "/school-completion") && req.method === "POST") {
         const value=z.object({date:DaySchema,taskId:z.string().min(1).max(180),token:z.string().regex(/^[a-f0-9]{64}$/),completed:z.boolean()}).strict().safeParse(await input(req));
         if(!value.success)throw new HomeworkError(400,"请从当前作业点击完成按钮。");
-        const v=value.data;const result=this.store.completions.set(v.date,v.taskId,v.token,v.completed,viewer);this.rewards?.tick();json(res,result);return;
+        const v=value.data;const result=(path==="/school-completion"?this.store.completions.setSchool(v.date,v.taskId,v.token,v.completed,viewer):this.store.completions.set(v.date,v.taskId,v.token,v.completed,viewer));this.rewards?.tick();json(res,result);return;
       }
       if (path === "/grading" && req.method === "GET") {
         const date = DaySchema.safeParse(url.searchParams.get("date"));

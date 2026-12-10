@@ -55,6 +55,7 @@ function UploadStatusLabel({ status }: { status: UploadView["status"] }) {
 }
 
 function taskListStatus(task: DailyReport["tasks"][number], snapshot: HomeworkSnapshot | null): { kind: StatusKind; label: string } {
+  if(task.schoolCompletion)return {kind:"done",label:"校内已完成 · 已上交"};
   if(taskSubmission(task)==="receipt"){const row=homeworkSummary(snapshot)?.rows.find(r=>r.id===task.id);return {kind:row?.activity.tone==="good"?"done":"uncertain",label:row?.activity.text||"通知回执待完成"};}
   const gradeCounts = snapshot?.grading?.tasks[task.id];
   if (gradeCounts && (gradeCounts.pending || gradeCounts.uncertain)) return taskGradingStatus(gradeCounts)!;

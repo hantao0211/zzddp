@@ -6,6 +6,8 @@ export function homeworkCompletedAt(snapshot:HomeworkSnapshot):number {
   const tasks=snapshot.report?.tasks??[];
   if(!tasks.length)return NaN;
   const times=tasks.map(task=>{
+    // A parent confirmation records completion, not the actual in-school finish time.
+    if(task.schoolCompletion)return NaN;
     if(taskSubmission(task)==="self"||taskSubmission(task)==="receipt"&&task.selfCompletion)return Date.parse(task.selfCompletion?.confirmedAt??"");
     const parts=task.writtenCompletion?.parts;
     const evidence=!task.selectedSubmission&&parts?.length?parts.map(p=>p.evidence):task.evidence;

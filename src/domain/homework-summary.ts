@@ -8,7 +8,7 @@ import { isWrittenTask, needsWrittenCompletionUpdate } from "./written-completio
 import { needsReviewTraceUpdate, usesReviewTraces } from "./review-policy";
 
 type State = { text: string; tone: "good" | "attention" | "muted" };
-export type HomeworkSummaryRow = { id: string; title: string; subject: string; photo: State; activity: State; photoDetail: string; activityDetail: string; uploadLabel?: "上传作业" | "选传作业" | "补传照片"; photoCount?: number; selfTask?: boolean; receiptTask?:boolean; completionToken?: string; selfConfirmed?: boolean; updating?: boolean; memoEdited?: boolean; correctionOnly?:boolean; completionOutdated?:boolean; inferred?:boolean; displayTitle?:string };
+export type HomeworkSummaryRow = { id: string; title: string; subject: string; photo: State; activity: State; photoDetail: string; activityDetail: string; uploadLabel?: "上传作业" | "选传作业" | "补传照片"; photoCount?: number; selfTask?: boolean; receiptTask?:boolean; schoolCompletionToken?:string; schoolCompleted?:boolean; completionToken?: string; selfConfirmed?: boolean; updating?: boolean; memoEdited?: boolean; correctionOnly?:boolean; completionOutdated?:boolean; inferred?:boolean; displayTitle?:string };
 export function homeworkSummary(snapshot: HomeworkSnapshot | null) {
   if (!snapshot || (!snapshot.uploads.length && !snapshot.report?.tasks.length)) return null;
   const receipt = (kind: "memo" | "homework") => {
@@ -19,6 +19,7 @@ export function homeworkSummary(snapshot: HomeworkSnapshot | null) {
   const hasPhotos = snapshot.uploads.some(u => u.kind === "homework" && u.files.some(f => f.stored));
   const rows: HomeworkSummaryRow[] = (snapshot.report?.tasks || []).map(original => {
     const task = reviewConclusion(original, snapshot.reviewPolicy);
+    if(task.schoolCompletion)return {id:task.id,title:task.title,subject:task.subject,schoolCompleted:true,schoolCompletionToken:task.schoolCompletionToken,photo:{text:"无需照片",tone:"good"},activity:{text:"校内已完成 · 已上交",tone:"good"},photoDetail:"家长确认已在学校完成并上交，无需补传照片。",activityDetail:"家长已确认校内完成并上交，计入当天完成进度。此标记不代表答案全部正确，可撤销。"};
     const correctionOnly=usesCorrectionInspection(task);
     const completionOutdated=correctionOnly&&!!task.writtenCompletion&&task.writtenCompletion.version!==CORRECTION_COMPLETION_VERSION&&task.writtenCompletion.status!=="done";
     if (snapshot.memoEdits?.includes(task.id) && taskSubmission(task) !== "self") {
@@ -74,6 +75,7 @@ export function homeworkSummary(snapshot: HomeworkSnapshot | null) {
       ? task.evidence.length ? "补传照片" : "上传作业" : undefined;
     return { id: task.id, title: task.title, correctionOnly, completionOutdated, uploadLabel, displayTitle:task.inferredMeaning?.displayTitle, subject: task.subject, inferred:!!task.inferredScope||!!task.inferredMeaning, photo, activity, photoDetail:photoDetail+(task.missing.some(text=>text.startsWith("这张照片交给"))?" "+task.missing.filter(text=>text.startsWith("这张照片交给")).join(" "):"")+(updating?" 新照片还在整理，当前显示上次结果。":""), activityDetail:activityDetail+(updating?" 新照片还在整理，当前显示上次结果。":""), updating };
   });
+  for(const row of rows)row.schoolCompletionToken=snapshot.report?.tasks.find(t=>t.id===row.id)?.schoolCompletionToken;
   for (const [index, task] of (snapshot.report?.unclassified || []).entries()) rows.push({ id: `unclassified-${index}`, title: task.title, subject: "待识别", photo: { text: "未对应好", tone: "attention" }, activity: { text: "先确认科目", tone: "muted" }, photoDetail: "这项备忘录的科目还没识别清楚，因此还没对应照片。可以直接修改科目和作业要求。", activityDetail: "先把这项作业的科目和要求说清楚，系统才能对应照片并检查。" });
   return { memo: receipt("memo"), homework: receipt("homework"), rows, empty: snapshot.pending ? "AI正在整理，完成后会显示每项作业。" : !snapshot.uploads.some(u => u.kind === "memo") ? "补一张备忘录，就能列出各项作业。" : "AI还没整理出清单，已上传的照片会保留。" };
 }

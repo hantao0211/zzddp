@@ -30,6 +30,7 @@ export const HomeworkTaskSchema = z.object({
   selectedSubmission:z.object({version:z.literal("selected-destination-v1"),pageIds:z.array(z.string()).max(120),note:z.string().max(1000)}).optional(),
   inferredMeaning:z.object({version:z.literal("lesson-heading-v1"),abbreviation:z.string().max(30),number:z.number().int().min(1).max(999),title:z.string().max(80),displayTitle:z.string().max(200),description:z.string().max(500),evidence:z.array(EvidenceSchema).min(1).max(12)}).optional(),
   inferredScope: z.object({version:z.literal("submitted-work-v1"),description:z.string().max(1500),note:z.string().max(1500),pageIds:z.array(z.string()).max(120)}).optional(),
+  schoolCompletionToken: z.string().optional(), schoolCompletion: z.object({ confirmedAt:z.string(), confirmedBy:z.string(), role:z.enum(["admin","parent"]) }).optional(),
   completionToken: z.string().optional(), selfCompletion: z.object({ confirmedAt: z.string(), confirmedBy: z.string(), role: z.enum(["admin", "parent", "child"]) }).optional(),
   id: z.string(), subject: SubjectSchema, title: z.string(), requirement: z.string(),
   format: z.enum(["written", "oral", "reading", "receipt", "other"]), memoEvidence: z.array(EvidenceSchema),
