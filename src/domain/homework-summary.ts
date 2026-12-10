@@ -8,7 +8,7 @@ import { isWrittenTask, needsWrittenCompletionUpdate } from "./written-completio
 import { needsReviewTraceUpdate, usesReviewTraces } from "./review-policy";
 
 type State = { text: string; tone: "good" | "attention" | "muted" };
-export type HomeworkSummaryRow = { id: string; title: string; subject: string; photo: State; activity: State; photoDetail: string; activityDetail: string; uploadLabel?: "上传作业" | "选传作业" | "补传照片"; photoCount?: number; selfTask?: boolean; completionToken?: string; selfConfirmed?: boolean; updating?: boolean; memoEdited?: boolean; correctionOnly?:boolean; completionOutdated?:boolean; inferred?:boolean; displayTitle?:string };
+export type HomeworkSummaryRow = { id: string; title: string; subject: string; photo: State; activity: State; photoDetail: string; activityDetail: string; uploadLabel?: "上传作业" | "选传作业" | "补传照片"; photoCount?: number; selfTask?: boolean; receiptTask?:boolean; completionToken?: string; selfConfirmed?: boolean; updating?: boolean; memoEdited?: boolean; correctionOnly?:boolean; completionOutdated?:boolean; inferred?:boolean; displayTitle?:string };
 export function homeworkSummary(snapshot: HomeworkSnapshot | null) {
   if (!snapshot || (!snapshot.uploads.length && !snapshot.report?.tasks.length)) return null;
   const receipt = (kind: "memo" | "homework") => {
@@ -33,6 +33,18 @@ export function homeworkSummary(snapshot: HomeworkSnapshot | null) {
       const confirmed=task.selfCompletion;const marked=task.reviewActivity?.status === "marked";
       const photoCount=homeworkTaskDetail(snapshot,task).homework.photos.length;
       return {id:task.id,title:task.title,subject:task.subject,selfTask:true,updating:false,completionToken:task.completionToken,selfConfirmed:!!confirmed,photoCount,uploadLabel:photoCount ? undefined : "选传作业",photo:{text:photoCount?`已收到${photoCount}张`:"照片可选",tone:"good"},activity:{text:confirmed?"已完成（手动）":marked?"已做":"待完成",tone:confirmed||marked?"good":"attention"},photoDetail:photoCount?`已收到这项作业的${photoCount}张补充照片。这项不强制交照片，无需额外补拍。`:"这项通常没有书面成果，不要求交照片。已上传的照片仅作补充参考。",activityDetail:confirmed?`${confirmed.confirmedBy}已确认完成。这是手动完成标记，可在这里撤销确认。`:marked?"已看到学习痕迹，按家庭约定记为已做；也可以自己确认完成。":"做好后点“我完成了”即可，不用为了证明完成而拍照或补写笔记。"};
+    }
+    if(taskSubmission(task)==="receipt") {
+      const photoCount=homeworkTaskDetail(snapshot,task).homework.photos.length,confirmed=task.selfCompletion;
+      const check=task.writtenCompletion?.version==="receipt-v1"?task.writtenCompletion:null;
+      const done=!!confirmed||check?.status==="done";
+      const updating=!!snapshot.pending&&!snapshot.processing?.memo&&(!!snapshot.processing?.taskIds?.includes(task.id)||!!snapshot.processing?.subjects.includes(task.subject));
+      return {id:task.id,title:task.title,subject:task.subject,receiptTask:true,completionToken:task.completionToken,selfConfirmed:!!confirmed,photoCount,updating,
+        photo:{text:photoCount?`已收到${photoCount}张`:confirmed?"照片可选":"待传签字照片",tone:photoCount||confirmed?"good":"attention"},
+        activity:{text:confirmed?"已完成（手动）":done?"已签字完成":updating?"签字检查中":check?.status==="incomplete"?"待签字":check?.status==="unclear"?"签字待核对":photoCount?"待检查签字":"待完成",tone:done?"good":"attention"},
+        photoDetail:photoCount?"已收到本项回执照片，只检查签字，不批改通知正文。":"签字后上传对应通知回执照片，也可由家长手动完成，无需强制交照片。",
+        activityDetail:confirmed?"家长已手动确认这项通知回执完成，可撤销此手动标记。":check?.reason||"这是一项通知回执。签字拍照即可完成，也可由家长直接手动完成；无需抄写通知或补写笔记。",
+        uploadLabel:done||updating?undefined:photoCount?"补传照片":"上传作业"};
     }
     const photo: State = { text: { complete: "已收到", partial: "对应待确认", none: hasPhotos ? "未匹配" : "未交照片", uncertain: task.evidence.length ? "已关联" : "待匹配" }[task.coverage], tone: task.coverage === "complete" ? "good" : "attention" };
     let activity: State = { text: "尚未判断", tone: "muted" };

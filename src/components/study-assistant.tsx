@@ -26,7 +26,7 @@ async function request(path: string, init: RequestInit = {}) {
   }
   return response;
 }
-const formatLabel = { written: "书面", oral: "口头", reading: "朗读或阅读", other: "其他" };
+const formatLabel = { written: "书面", oral: "口头", reading: "朗读或阅读", receipt: "通知回执", other: "其他" };
 const json = (value: unknown) => ({ headers: { "Content-Type": "application/json" }, body: JSON.stringify(value) });
 
 export function StudyAssistant({ studyDate, launcherTarget, readingMode = false, readingLogId, navigationManaged = false }: { studyDate?: string; launcherTarget?: HTMLElement | null; readingMode?: boolean; readingLogId?: string; navigationManaged?: boolean } = {}) {

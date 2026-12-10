@@ -27,7 +27,7 @@ export class HomeworkRewards {
       if (snapshot.pending) continue;
       if (isHomeworkDayComplete(snapshot)) {
         const times=(snapshot.report?.tasks??[]).map(task=>{
-          if(taskSubmission(task)==="self")return Date.parse(task.selfCompletion?.confirmedAt??"");
+          if(taskSubmission(task)==="self"||taskSubmission(task)==="receipt"&&task.selfCompletion)return Date.parse(task.selfCompletion?.confirmedAt??"");
           const pages=new Set(homeworkTaskDetail(snapshot,task).homework.photos.map(p=>p.pageId));
           const uploads=snapshot.uploads.filter(u=>u.kind==="homework"&&u.files.some(f=>f.pages.some(p=>pages.has(p.id))));
           return uploads.length?Math.max(...uploads.map(u=>Date.parse(u.createdAt))):NaN;

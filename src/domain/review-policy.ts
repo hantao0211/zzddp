@@ -1,4 +1,5 @@
 import { z } from "zod";
+import {isReceiptTask} from "./submission-policy";
 
 export const StudyTraceSchema = z.object({
   state: z.enum(["marked", "blank", "unclear"]),
@@ -15,6 +16,7 @@ export function readReviewPolicy(env: Record<string, string | undefined> = proce
   return { version: "review-traces-v1", description: "家庭确认：没有额外书面要求的预习、复习，按对应页面上的圈画、批注或相关练习等学习痕迹判断。可见痕迹记为已做；对应页面清晰且范围完整、没有任何动笔痕迹记为未做。不额外要求笔记、朗读或背诵证明。看不清或未拍到不直接记为未做；老师明确布置的书面或口头要求仍需分别检查。该判断不代表已掌握或答案正确。" };
 }
 export function usesReviewTraces(task: { title: string; requirement: string }) {
+  if(isReceiptTask(task))return false;
   const text = `${task.title} ${task.requirement}`;
   if (!/预习|复习|温习|\bpreview\b|\breview\b/i.test(text)) return false;
   // An explicitly assigned written/oral deliverable has its own requirements.

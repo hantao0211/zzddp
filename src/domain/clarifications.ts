@@ -6,7 +6,7 @@ import type { HomeworkScopeSource } from "./homework-scope";
 export const ClarificationChangesSchema = z.object({
   subject: SubjectSchema.nullable(), title: z.string().trim().min(1).max(150).nullable(),
   requirement: z.string().trim().min(1).max(2000).nullable(),
-  format: z.enum(["written", "oral", "reading", "other"]).nullable(),
+  format: z.enum(["written", "oral", "reading", "receipt", "other"]).nullable(),
 }).strict();
 export const ClarificationActionSchema = z.object({
   entryId: z.string().min(1).max(180), changes: ClarificationChangesSchema,
@@ -17,11 +17,11 @@ export const MemoNoteSchema = z.union([ClarificationActionSchema, ClarificationA
 export const MemoRemovalSchema = z.object({ requestId:z.string().uuid(),date:DaySchema,revision:z.number().int().nonnegative(),entryId:z.string().min(1).max(180),reason:z.string().trim().min(2).max(300) }).strict();
 export type MemoRemoval = z.infer<typeof MemoRemovalSchema>;
 export type ClarificationAction = z.infer<typeof ClarificationActionSchema>;
-export type MemoEntry = { subject: z.infer<typeof SubjectSchema> | null; title: string; requirement: string; format: "written" | "oral" | "reading" | "other" };
+export type MemoEntry = { subject: z.infer<typeof SubjectSchema> | null; title: string; requirement: string; format: "written" | "oral" | "reading" | "receipt" | "other" };
 export const MemoEditSchema = z.object({
   requestId: z.string().uuid(), date: DaySchema, revision: z.number().int().nonnegative(),
   entryId: z.string().min(1).max(180),
-  entry: z.object({ subject: SubjectSchema.nullable(), title: z.string().trim().min(1).max(150), requirement: z.string().trim().min(1).max(2000), format: z.enum(["written", "oral", "reading", "other"]) }).strict(),
+  entry: z.object({ subject: SubjectSchema.nullable(), title: z.string().trim().min(1).max(150), requirement: z.string().trim().min(1).max(2000), format: z.enum(["written", "oral", "reading", "receipt", "other"]) }).strict(),
 }).strict();
 export type MemoEdit = z.infer<typeof MemoEditSchema>;
 export type ClarificationPreview = { id: string; date: string; entryId: string; before: MemoEntry; after: MemoEntry; userQuote: string; resolves: string[]; expiresAt: number };

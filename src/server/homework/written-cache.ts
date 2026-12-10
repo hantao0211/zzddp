@@ -1,12 +1,13 @@
 import { createHash } from "node:crypto";
 import { CORRECTION_COMPLETION_VERSION, WrittenInspectionSchema, writtenInspectionCachePrefix, type WrittenCompletion } from "../../domain/written-completion";
-import { usesCorrectionInspection } from "../../domain/submission-policy";
+import { usesCorrectionInspection,isReceiptTask } from "../../domain/submission-policy";
 import type { DailyReport } from "../../domain/homework";
 import type { HomeworkStore } from "./store";
 type Task = DailyReport["tasks"][number];
 export type WrittenPageInput = { fileId: string; page: number; printedPage: string | null };
 /** Same immutable task/page inputs as the worker; no AI or database writes on reads. */
 export function existingWrittenInspection(store: HomeworkStore, task: Task, pages: WrittenPageInput[], date: string) {
+  if(isReceiptTask(task))return null;
   if (!pages.length || pages.length > 6 || new Set(pages.map(p => p.fileId)).size !== pages.length) return null;
   const feedback = task.reviewedFeedbackId ? store.feedback.latest(store.feedback.token(date, task)) : undefined;
   // A reviewed report must read its own feedback-aware inspection, never an older

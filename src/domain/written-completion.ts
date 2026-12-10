@@ -2,7 +2,7 @@ import { isMemoTrackingPart } from "./memo-assignment";
 import { z } from "zod";
 import { taskSubmission } from "./task-submission";
 import { EvidenceSchema } from "./ai-contracts";
-import { isCorrectionSignTask, usesCorrectionInspection } from "./submission-policy";
+import { isCorrectionSignTask, isReceiptTask, usesCorrectionInspection } from "./submission-policy";
 
 export const WrittenPartSchema = z.object({
   label: z.string().min(1).max(200),
@@ -62,7 +62,7 @@ export function writtenInspectionCachePrefix(task:{title:string;requirement:stri
   return single?"written-completion:single-page-v1:":isCorrectionSignTask(task)?"written-completion:correction-sign-v1:":"written-completion:v2:";
 }
 export const WrittenCompletionSchema = z.object({
-  version: z.enum([WRITTEN_COMPLETION_VERSION,CORRECTION_COMPLETION_VERSION]).optional(),
+  version: z.enum([WRITTEN_COMPLETION_VERSION,CORRECTION_COMPLETION_VERSION,"receipt-v1"]).optional(),
   scopeComplete: z.boolean().optional(),
   status: z.enum(["done", "incomplete", "unclear", "missing"]),
   reason: z.string().max(1500),
@@ -74,7 +74,7 @@ export function readWrittenCompletion(env: Record<string, string | undefined> = 
   if (env.ASSISTANT_WRITTEN_COMPLETION !== "1") throw new Error("Invalid written completion setting");
   return true;
 }
-export function isWrittenTask(task: { format: string; title?: string; requirement?: string }) { return task.format === "written" || (task.format === "other" && taskSubmission({title:task.title||"",requirement:task.requirement||"",format:task.format}) === "written"); }
+export function isWrittenTask(task: { format: string; title?: string; requirement?: string }) { return !isReceiptTask(task) && (task.format === "written" || (task.format === "other" && taskSubmission({title:task.title||"",requirement:task.requirement||"",format:task.format}) === "written")); }
 export function needsWrittenCompletionUpdate(task: { format: string; title?: string; requirement?: string; writtenCompletion?: { version?: string } | null }, enabled?: boolean) { return !!enabled && isWrittenTask(task) && (!task.writtenCompletion || task.writtenCompletion.version !== writtenInspectionVersion(task)); }
 export function writtenCompletionLabel(value?: WrittenCompletion | null) {
   if (!value) return null;

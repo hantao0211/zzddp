@@ -1,4 +1,4 @@
-import {usesCorrectionInspection} from "../../domain/submission-policy";
+import {usesCorrectionInspection,isReceiptTask} from "../../domain/submission-policy";
 import { FeedbackLessons } from "./feedback-lessons";
 import { LearnedMemories } from "./memory";
 import { createHash, randomUUID } from "node:crypto";
@@ -36,6 +36,7 @@ export class CompletionFeedbackStore {
     return this.store.db.prepare("SELECT id,reason,note,confirmed FROM completion_feedback WHERE token=? ORDER BY rowid DESC LIMIT 1").get(token) as RecordRow | undefined;
   }
   view(date:string, task:Task, pending:boolean):CompletionFeedback | undefined {
+    if(isReceiptTask(task))return task.evidence.length?{token:this.token(date,task)}:undefined;
     if (!this.store.writtenCompletionEnabled || !isWrittenTask(task) || !task.evidence.length || !task.writtenCompletion) return;
     const token = this.token(date, task), row = this.latest(token);
     if (!row) return {token};
@@ -47,6 +48,7 @@ export class CompletionFeedbackStore {
     return this.store.transaction(() => {
       const snapshot = this.store.snapshot(input.date);
       const task = snapshot.report?.tasks.find(t => t.id === input.taskId);
+      if(task&&isReceiptTask(task))throw new HomeworkError(409,"通知回执请使用签字重核或家长手动完成入口。");
       const feedback = snapshot.completionFeedback?.[input.taskId];
       if (!task || !feedback || feedback.token !== input.token || snapshot.memoEdits?.includes(task.id))
         throw new HomeworkError(409,"作业或照片有更新，请重新打开这项作业。");

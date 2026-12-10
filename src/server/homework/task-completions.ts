@@ -4,6 +4,7 @@ import { createHash } from "node:crypto";
 import { taskSubmission } from "../../domain/task-submission";
 import type { DailyReport } from "../../domain/homework";
 import type { Viewer } from "../../domain/accounts";
+import { isParent } from "../../domain/accounts";
 import { currentUploadTarget } from "./upload-target";
 import { HomeworkError, type HomeworkStore } from "./store";
 export class TaskCompletions {
@@ -15,7 +16,7 @@ export class TaskCompletions {
  view(date:string,input:DailyReport["tasks"][number]) {
   const {completionToken:_token,selfCompletion:_completion,...task}=input;
   const current=this.current(date,task.id);
-  if(!current||taskSubmission(current.target)!=="self"||["subject","title","requirement","format"].some(key=>current.target[key as "title"]!==task[key as "title"]))return task;
+  if(!current||!["self","receipt"].includes(taskSubmission(current.target))||["subject","title","requirement","format"].some(key=>current.target[key as "title"]!==task[key as "title"]))return task;
   const record=this.store.db.prepare("SELECT * FROM task_completions WHERE token=? AND completed=1").get(current.token) as {actor_name:string;actor_role:string;updated_at:string}|undefined;
   return {...task,completionToken:current.token,...(record?{selfCompletion:{confirmedAt:record.updated_at,confirmedBy:record.actor_name,role:record.actor_role as Viewer["role"]}}:{})};
  }
@@ -23,7 +24,8 @@ export class TaskCompletions {
   return this.store.transaction(()=>{
    const current=this.current(date,taskId);
    if(!current||current.token!==token)throw new HomeworkError(409,"作业要求已更新，请刷新清单后再确认。");
-   if(taskSubmission(current.target)!=="self")throw new HomeworkError(409,"这项需要提交作业，请上传对应资料，不能直接确认完成。");
+   if(!["self","receipt"].includes(taskSubmission(current.target)))throw new HomeworkError(409,"这项需要提交作业，请上传对应资料，不能直接确认完成。");
+   if(taskSubmission(current.target)==="receipt"&&(!viewer||!isParent(viewer)))throw new HomeworkError(403,"请家长确认通知回执已完成。");
    const previous=this.store.db.prepare("SELECT completed FROM task_completions WHERE token=?").get(token) as {completed:number}|undefined;
    if(!!previous?.completed===completed)return {completed};
    const actor=viewer||{id:"legacy-child",name:"孩子",role:"child"};

@@ -21,7 +21,7 @@ export function isHomeworkDayComplete(snapshot: HomeworkSnapshot): boolean {
   if (snapshot.status === "needs_rescan") {
     if (snapshot.memoEdits?.length) return false;
     for (const task of report.tasks) {
-      if (taskSubmission(task) === "self" && task.selfCompletion) continue;
+      if (["self","receipt"].includes(taskSubmission(task)) && task.selfCompletion) continue;
       const evidence = homeworkTaskDetail(snapshot, task).homework;
       if (!evidence.photos.length || evidence.unavailable) return false;
     }

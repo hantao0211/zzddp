@@ -6,7 +6,7 @@ export function homeworkCompletedAt(snapshot:HomeworkSnapshot):number {
   const tasks=snapshot.report?.tasks??[];
   if(!tasks.length)return NaN;
   const times=tasks.map(task=>{
-    if(taskSubmission(task)==="self")return Date.parse(task.selfCompletion?.confirmedAt??"");
+    if(taskSubmission(task)==="self"||taskSubmission(task)==="receipt"&&task.selfCompletion)return Date.parse(task.selfCompletion?.confirmedAt??"");
     const parts=task.writtenCompletion?.parts;
     const evidence=!task.selectedSubmission&&parts?.length?parts.map(p=>p.evidence):task.evidence;
     const ids=[...new Set(evidence.map(e=>e.fileId))];

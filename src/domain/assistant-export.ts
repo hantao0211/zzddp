@@ -1,6 +1,6 @@
 import type { ChatMessage } from "./assistant";
 
-const formatLabel = { written: "书面", oral: "口头", reading: "朗读或阅读", other: "其他" };
+const formatLabel = { written: "书面", oral: "口头", reading: "朗读或阅读", receipt: "通知回执", other: "其他" };
 const changeLabel = { none: "未修改清单", pending: "待确认，尚未保存", confirmed: "已确认保存", undone: "已撤销" };
 
 export function exportAssistantConversation(input: { date: string; messages: ChatMessage[]; draft: string; pendingQuestion: string; error: string; draftPhotoCount?: number; activeMemoryIds?: string[] }) {

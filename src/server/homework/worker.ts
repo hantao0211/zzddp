@@ -4,6 +4,8 @@ import { CorrectionFeedbackInspectionSchema, FeedbackInspectionSchema, verifiedC
 import { selectedSubmissionReport } from "./selected-submission";
 import { automaticAttemptLimit } from "../../domain/homework-usage";
 import { SELECTED_SUBMISSION_POLICY, usesCorrectionInspection } from "../../domain/submission-policy";
+import { isReceiptTask } from "../../domain/submission-policy";
+import { ReceiptInspectionSchema, evaluateReceiptInspection, RECEIPT_COMPLETION_VERSION } from "../../domain/receipt-completion";
 import { taskSubmission } from "../../domain/task-submission";
 import { inferredReportScope, mayInferScope, SUBMITTED_SCOPE_POLICY } from "../../domain/inferred-scope";
 import { reviewReportConclusion } from "../../domain/review-conclusion";
@@ -311,6 +313,7 @@ export class HomeworkWorker {
     }
     report = selectedSubmissionReport(this.store, report);
     const learning = new Map<string, VerifiedClue[]>();
+    await mapParallel(report.tasks.filter(isReceiptTask), HOMEWORK_CONCURRENCY, task=>this.inspectReceiptTask(job,task,allPages,homework,ai));
     if (this.store.writtenCompletionEnabled) await mapParallel(report.tasks.filter(isWrittenTask), HOMEWORK_CONCURRENCY, task=>this.inspectWrittenTask(job,task,allPages,homework,ai,learning));
     if (reviewTasks.length) {
       // Original records stay intact. Drop only the old blanket photo-can-never-prove-reading concern.
@@ -329,8 +332,24 @@ export class HomeworkWorker {
     const pages=uploads.flatMap(u=>this.store.files(u.id).flatMap(f=>this.store.pages(f.id))).filter(p=>ids.has(p.id));
     if(homework.length!==ids.size||pages.length!==ids.size)throw new HomeworkError(409,"对应照片已变化，请重新打开这项作业。");
     const learning=new Map<string,VerifiedClue[]>();
-    await this.inspectWrittenTask(job,task,pages,homework,this.execution.forJob(job),learning);
+    if(isReceiptTask(task))await this.inspectReceiptTask(job,task,pages,homework,this.execution.forJob(job));
+    else await this.inspectWrittenTask(job,task,pages,homework,this.execution.forJob(job),learning);
     this.current(job);this.store.publishCompletion(job,task,request,learning);
+  }
+  private async inspectReceiptTask(job:Job,task:DailyReport["tasks"][number],allPages:PageRow[],homework:ExtractedHomework["pages"],ai:ReturnType<HomeworkExecution["forJob"]>) {
+    this.current(job);
+    const pages=allPages.filter(p=>task.evidence.some(e=>e.fileId===p.id));
+    if(!pages.length){task.writtenCompletion={version:RECEIPT_COMPLETION_VERSION,status:"missing",reason:"尚未收到这项通知回执的签字照片；也可由家长手动确认完成。",parts:[]};return;}
+    if(pages.length>6){task.writtenCompletion={version:RECEIPT_COMPLETION_VERSION,status:"unclear",reason:"本项关联照片较多，请核对通知回执范围，也可由家长手动确认。",parts:[]};return;}
+    const metadata={completionMode:"receipt",inspectionVersion:RECEIPT_COMPLETION_VERSION,title:task.title,requirement:assignmentRequirement(task.requirement),subject:task.subject,pages:pages.map(p=>({fileId:p.id,page:p.number,printedPage:homework.find(h=>h.fileId===p.id)?.printedPage||null}))};
+    const key="receipt-completion:v1:"+createHash("sha256").update(JSON.stringify(metadata)).digest("hex");
+    const value=await this.cached(key,async()=>{
+      const result=await ai.run("assess_written_completion",ReceiptInspectionSchema,metadata,()=>this.pipeline.images(pages));
+      validateEvidence(result.signatures.map(s=>s.evidence),pages);
+      if(new Set(result.signatures.map(s=>`${s.evidence.fileId}:${s.label}`)).size!==result.signatures.length)throw new AIServiceError("DUPLICATE_RECEIPT_SIGNATURE",true,"签字检查出现重复位置，正在重新核对。");
+      return result;
+    });
+    task.writtenCompletion=evaluateReceiptInspection(ReceiptInspectionSchema.parse(value));
   }
   private async inspectWrittenTask(job:Job,task:DailyReport["tasks"][number],allPages:PageRow[],homework:ExtractedHomework["pages"],ai:ReturnType<HomeworkExecution["forJob"]>,learning:Map<string,VerifiedClue[]>) {
       const token = this.store.feedback.token(job.date,task);

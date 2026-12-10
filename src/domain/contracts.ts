@@ -11,7 +11,7 @@ export const TaskSchema = z.object({
   uploaded: z.boolean(),
   date: z.string().optional(),
   memoId: z.string().optional(),
-  format: z.enum(["written", "oral", "reading", "other"]).optional(),
+  format: z.enum(["written", "oral", "reading", "receipt", "other"]).optional(),
   coverage: z.enum(["none", "partial", "complete", "uncertain"]).optional(),
   evidenceIds: z.array(z.string()).optional(),
 });

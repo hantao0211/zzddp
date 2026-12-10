@@ -18,7 +18,7 @@ export function needsHomeworkUpload(snapshot: HomeworkSnapshot | null, noHomewor
   if (!snapshot || noHomework || snapshot.homeworkReward?.earned) return false;
   if (snapshot.uploads.some(upload => upload.kind === "homework" && upload.files.some(file => file.stored))) return false;
   const report = snapshot.report;
-  return !(report?.tasks.length && !report.unclassified.length && report.tasks.every(task => taskSubmission(task) === "self"));
+  return !(report?.tasks.length && !report.unclassified.length && report.tasks.every(task => taskSubmission(task) === "self" || taskSubmission(task)==="receipt"&&!!task.selfCompletion));
 }
 
 export function homeworkHomeStatus(snapshot: HomeworkSnapshot | null): { text: string; help: boolean; busy: boolean } {
@@ -35,7 +35,7 @@ export function homeworkHomeStatus(snapshot: HomeworkSnapshot | null): { text: s
   if (snapshot.status === "failed" || snapshot.uploads.some((u) => u.status === "failed")) return { text: "有资料没整理好，找小步一起看看。", help: true, busy: false };
   if (!snapshot.uploads.some((u) => u.kind === "memo")) return { text: "作业已收到，补一张备忘录就能对照清单。", help: false, busy: false };
   const report = snapshot.report ? reviewReportConclusion(snapshot.report, snapshot.reviewPolicy) : null;
-  if (report?.tasks.some(t => t.writtenCompletion?.status === "incomplete")) return { text: "还有题目没写完，可在详情查看具体题号。", help: true, busy: false };
+  if (report?.tasks.some(t => taskSubmission(t)!=="receipt" && t.writtenCompletion?.status === "incomplete")) return { text: "还有题目没写完，可在详情查看具体题号。", help: true, busy: false };
   if (report?.tasks.some((t) => taskSubmission(t) !== "self" && t.reviewActivity?.status === "blank")) return { text: "预习复习还有未动笔的内容，做好后再拍照。", help: false, busy: false };
   if (report?.tasks.some((t) => taskSubmission(t) !== "self" && needsReviewTraceUpdate(t, snapshot.reviewPolicy))) return { text: "部分预习复习仍是旧结果，可在详情重新整理。", help: false, busy: false };
   if (report?.tasks.length && !report.unclassified.length && !report.unassigned.length && snapshot.status !== "needs_rescan" && !snapshot.uploads.some(u => u.status === "needs_rescan") && homeworkSummary(snapshot)?.rows.every(row => row.photo.tone === "good" && row.activity.tone === "good")) {
@@ -44,6 +44,7 @@ export function homeworkHomeStatus(snapshot: HomeworkSnapshot | null): { text: s
     return { text, help: false, busy: false };
   }
   if (report?.tasks.some(t => taskSubmission(t) === "self" && !t.selfCompletion && t.reviewActivity?.status !== "marked")) return { text: "非书面作业做好后，点“我完成了”即可，不用交照片。", help: false, busy: false };
+  if (homeworkSummary(snapshot)?.rows.some(row=>row.receiptTask&&row.activity.tone!=="good"))return {text:"通知回执可签字拍照完成，也可由家长手动确认。",help:false,busy:false};
   if (snapshot.uploads.some((u) => u.status === "needs_rescan") || !report || report.uncertainties.length || report.unclassified.length || report.unassigned.length || report.tasks.some((t) => t.coverage === "uncertain" || t.reviewActivity?.status === "unclear" || t.writtenCompletion?.status === "unclear")) return { text: "有些内容还需要说明。", help: true, busy: false };
   const missing = report.tasks.filter((t) => t.coverage !== "complete").length;
   if (missing) return { text: `还有 ${missing} 项作业的照片未对应清楚，点各项状态查看原因。`, help: false, busy: false };

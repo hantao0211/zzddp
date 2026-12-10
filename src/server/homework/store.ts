@@ -1,4 +1,5 @@
 import {usesCorrectionInspection} from "../../domain/submission-policy";
+import {isReceiptTask} from "../../domain/submission-policy";
 import { HomeworkEssays } from "./essays";
 import { HomeworkDayPlanInputSchema, HomeworkWeekdaysSchema, resolveHomeworkDayPlan } from "../../domain/homework-calendar";
 import { selectedSubmissionReport } from "./selected-submission";
@@ -285,7 +286,7 @@ export class HomeworkStore {
     return this.transaction(()=>{
       const snapshot=this.snapshot(date),task=snapshot.report?.tasks.find(t=>t.id===taskId);
       if(snapshot.pending)throw new HomeworkError(409,"资料正在处理，请稍后再核对这一项。");
-      if(!this.writtenCompletionEnabled||!task||!usesCorrectionInspection(task)||!task.evidence.length||snapshot.memoEdits?.includes(task.id)||this.feedback.token(date,task)!==token)throw new HomeworkError(409,"作业或照片已更新，请重新打开后核对。");
+      if(!task||!(isReceiptTask(task)||this.writtenCompletionEnabled&&usesCorrectionInspection(task))||!task.evidence.length||snapshot.memoEdits?.includes(task.id)||this.feedback.token(date,task)!==token)throw new HomeworkError(409,"作业或照片已更新，请重新打开后核对。");
       this.queueCompletionRecheck(date,taskId,token,snapshot.status,snapshot.note);
     });
   }
@@ -295,7 +296,7 @@ export class HomeworkStore {
     this.bump(date);const revision=this.revision(date);
     const queued=this.db.prepare("UPDATE jobs SET key=? WHERE date=? AND revision=? AND key=? AND status='queued'").run(`completion-recheck:${date}:${revision}:`+JSON.stringify(request),date,revision,`day:${date}:${revision}`);
     if(Number(queued.changes)!==1)throw new HomeworkError(503,"单项核对暂未排队，请重试。");
-    this.db.prepare("UPDATE days SET note=? WHERE date=?").run("正在核对这一项的订正，其他作业保留原结果。",date);
+    this.db.prepare("UPDATE days SET note=? WHERE date=?").run("正在核对这一项的完成情况，其他作业保留原结果。",date);
   }
   publishCompletion(job:Job,task:DailyReport["tasks"][number],request:NonNullable<ReturnType<HomeworkStore["completionRecheck"]>>,learning:ReadonlyMap<string,VerifiedClue[]>) {
     this.transaction(()=>{
@@ -305,7 +306,7 @@ export class HomeworkStore {
       const row=this.db.prepare("SELECT report FROM days WHERE date=?").get(job.date) as {report:string};
       const report=DailyReportSchema.parse(JSON.parse(row.report));
       report.tasks=report.tasks.map(t=>t.id===task.id?{...t,writtenCompletion:task.writtenCompletion,reviewedFeedbackId:task.reviewedFeedbackId,feedbackFinding:task.feedbackFinding,referencedChecks:task.referencedChecks}:t);
-      this.db.prepare("UPDATE days SET report=?,status=?,note=? WHERE date=?").run(JSON.stringify(report),request.previousStatus,request.previousStatus==="processed"?"已核对这一项的订正，其他作业与批改结果保留。":request.previousNote,job.date);
+      this.db.prepare("UPDATE days SET report=?,status=?,note=? WHERE date=?").run(JSON.stringify(report),request.previousStatus,request.previousStatus==="processed"?"已核对这一项的完成情况，其他作业与批改结果保留。":request.previousNote,job.date);
       const id=task.reviewedFeedbackId,clues=id&&learning.get(id);
       if(id&&clues&&this.feedback.latest(request.token)?.id===id)this.feedback.lessons.record(job.date,task,request.token,id,clues);
       this.done(job);

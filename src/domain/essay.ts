@@ -1,6 +1,7 @@
 import { z } from "zod";
 import { DaySchema } from "./calendar";
 import type { DailyReport } from "./homework";
+import {isReceiptTask} from "./submission-policy";
 export const EssayMarkerSchema=z.object({title:z.string().trim().max(200),verbatim:z.boolean(),complete:z.boolean(),notes:z.array(z.string().max(300)).max(10)});
 export const EssayPageSchema=z.object({pageId:z.string(),title:z.string().trim().max(200),body:z.string().max(12000),complete:z.boolean(),notes:z.array(z.string().max(300)).max(10)});
 export type EssayPage=z.infer<typeof EssayPageSchema>;
@@ -10,6 +11,7 @@ export const EssayQuerySchema=z.object(locator).strict();
 export const EssayQueueSchema=z.object({...locator,token:z.string().regex(/^[a-f0-9]{64}$/),requestId:z.string().uuid()}).strict();
 export const EssaySaveSchema=z.object({...locator,token:z.string().regex(/^[a-f0-9]{64}$/),textVersion:z.string().regex(/^[a-f0-9]{64}$/),title:z.string().trim().min(1).max(200),body:z.string().trim().min(1).max(60000)}).strict();
 export function isEssayTask(task:DailyReport["tasks"][number]){
+ if(isReceiptTask(task))return false;
  if(task.format==="oral"||task.format==="reading"||task.format==="other"&&!task.evidence.length)return false;
  const text=[task.title,task.requirement,...task.evidence.map(e=>e.excerpt)].join(" ");
  if(/^(?:背诵|朗读|阅读|复习|预习)(?:作文|习作)/.test(task.title))return false;
