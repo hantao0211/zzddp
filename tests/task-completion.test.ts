@@ -52,3 +52,21 @@ test("editing a nonwritten requirement keeps a usable button during recheck and 
  assert.equal(homeworkSummary(f.store.snapshot(date))!.rows[0].activity.text,"已完成（手动）");
  assert.equal(JSON.parse((f.store.db.prepare('SELECT report FROM days WHERE date=?').get(date) as {report:string}).report).tasks[0].title,task.title);
  }finally{f.close();}});
+
+// Reviewing a previously written composition is nonwritten; an explicit written deliverable still wins.
+test("composition review is manually completable, while composition deliverables still require photos",()=>{
+ for(const title of ["复习作文","温习作文","重读自己的作文"]){
+  assert.equal(taskSubmission({title,requirement:title+"。",format:"reading"}),"self");
+  assert.equal(taskSubmission({title,requirement:title+"。",format:"other"}),"self");
+ }
+ for(const requirement of ["复习作文并誊写", "复习作文后写读后感", "复习作文，完成第2题", "作文誊写", "写作文", "阅读作文并摘抄"])
+  assert.equal(taskSubmission({title:"复习作文",requirement,format:"reading"}),"written");
+ const f=fixture();try{
+  const context=new HomeworkConversation(f.store),state=context.context(date),entry=state.entries[0];
+  context.editEntry({requestId:crypto.randomUUID(),date,revision:state.revision,entryId:entry.entryId,entry:{subject:entry.subject,title:"温习作文",requirement:"温习作文。",format:"reading"}},child.id);
+  const view=f.store.snapshot(date),task=view.report!.tasks[0],row=homeworkSummary(view)!.rows[0];
+  assert.equal(row.selfTask,true);assert.equal(row.activity.text,"待完成");assert.equal(row.photo.text,"照片可选");assert.ok(task.completionToken);
+  f.store.completions.set(date,task.id,task.completionToken!,true,child);
+  assert.equal(homeworkSummary(f.store.snapshot(date))!.rows[0].activity.text,"已完成（手动）");
+ }finally{f.close();}
+});

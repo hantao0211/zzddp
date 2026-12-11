@@ -8,7 +8,7 @@ import { isWrittenTask, needsWrittenCompletionUpdate } from "./written-completio
 import { needsReviewTraceUpdate, usesReviewTraces } from "./review-policy";
 
 type State = { text: string; tone: "good" | "attention" | "muted" };
-export type HomeworkSummaryRow = { id: string; title: string; subject: string; photo: State; activity: State; photoDetail: string; activityDetail: string; uploadLabel?: "上传作业" | "选传作业" | "补传照片"; photoCount?: number; selfTask?: boolean; receiptTask?:boolean; schoolCompletionToken?:string; schoolCompleted?:boolean; completionToken?: string; selfConfirmed?: boolean; updating?: boolean; memoEdited?: boolean; correctionOnly?:boolean; completionOutdated?:boolean; inferred?:boolean; displayTitle?:string };
+export type HomeworkSummaryRow = { id: string; title: string; subject: string; photo: State; activity: State; photoDetail: string; activityDetail: string; uploadLabel?: "上传作业" | "选传作业" | "补传照片"; photoCount?: number; selfTask?: boolean; receiptTask?:boolean; schoolCompletionToken?:string; schoolCompleted?:boolean; completionToken?: string; selfConfirmed?: boolean; updating?: boolean; memoEdited?: boolean; correctionOnly?:boolean; completionOutdated?:boolean; awaitingPhoto?:"upload"|"match"; inferred?:boolean; displayTitle?:string };
 export function homeworkSummary(snapshot: HomeworkSnapshot | null) {
   if (!snapshot || (!snapshot.uploads.length && !snapshot.report?.tasks.length)) return null;
   const receipt = (kind: "memo" | "homework") => {
@@ -47,7 +47,7 @@ export function homeworkSummary(snapshot: HomeworkSnapshot | null) {
         activityDetail:confirmed?"家长已手动确认这项通知回执完成，可撤销此手动标记。":check?.reason||"这是一项通知回执。签字拍照即可完成，也可由家长直接手动完成；无需抄写通知或补写笔记。",
         uploadLabel:done||updating?undefined:photoCount?"补传照片":"上传作业"};
     }
-    const photo: State = { text: { complete: "已收到", partial: "对应待确认", none: hasPhotos ? "未匹配" : "未交照片", uncertain: task.evidence.length ? "已关联" : "待匹配" }[task.coverage], tone: task.coverage === "complete" ? "good" : "attention" };
+    const photo: State = { text: { complete: "已收到", partial: "对应待确认", none: hasPhotos ? "未匹配" : "未上传", uncertain: task.evidence.length ? "已关联" : "待匹配" }[task.coverage], tone: task.coverage === "complete" ? "good" : "attention" };
     let activity: State = { text: "尚未判断", tone: "muted" };
     if (needsReviewTraceUpdate(task, snapshot.reviewPolicy)) activity = { text: "需重新整理", tone: "attention" };
     else if (task.reviewActivity?.status === "marked") activity = { text: "已做", tone: "good" };
@@ -63,17 +63,19 @@ export function homeworkSummary(snapshot: HomeworkSnapshot | null) {
     if(completionOutdated)activityDetail="这是一项订正任务，旧检查尚未区分原答与订正。下面条目需要重看，不能据此认定原题没做或要求补做整卷。";
     if (snapshot.reviewPolicy && usesReviewTraces(task) && task.reviewActivity?.status === "marked" && !task.writtenCompletion) activityDetail = "已看到对应页面的圈画、注音或批注等学习痕迹，按家庭约定记为已做；不需要补充复习方式、笔记或未布置题目的答案。";
     if ((isWrittenTask(task) || task.reviewActivity) && (task.coverage === "none" || task.coverage === "uncertain") && !task.evidence.length) {
-      activity = { text: hasPhotos ? "等匹配" : "等照片", tone: "muted" };
-      activityDetail = hasPhotos ? "还没有对应到可检查的照片，所以暂时不能判断有没有做完。先检查清单是否识别正确；正确的照片可能已经上传，无需一律重传。" : "对应的作业照片还没收到，所以系统暂时不能检查是否做完；不是要求家长来核对。";
+      activity = { text: hasPhotos ? "照片待匹配" : "未上传", tone: "muted" };
+      activityDetail = hasPhotos ? "当天有已上传照片，但尚未对应到这项作业。可查看已上传照片，或上传本项照片。" : "这项作业尚未上传照片，完成后直接上传即可。";
     }
     if (snapshot.completionFeedback?.[task.id]?.latest?.status === "confirmed") {
       activity = {text:correctionOnly?"订正已完成（家长确认）":"已做完（家长确认）",tone:"good"};
       activityDetail = correctionOnly?"家长已核对本次要求的订正并确认完成。":"家长已核对这项作业并确认写完。";
     }
     const updating=!!snapshot.pending&&!snapshot.processing?.memo&&(!!snapshot.processing?.taskIds?.includes(task.id)||!!snapshot.processing?.subjects.includes(task.subject));
+    const awaitingPhoto = activity.tone!=="good" && !task.evidence.length && (task.coverage==="none"||task.coverage==="uncertain") ? hasPhotos ? "match" as const : "upload" as const : undefined;
+    if(awaitingPhoto&&!updating){activity={text:awaitingPhoto==="upload"?"未上传":"照片待匹配",tone:"muted"};activityDetail=awaitingPhoto==="upload"?"这项作业尚未上传照片，完成后直接上传即可。":"当天有已上传照片，但尚未对应到这项作业。可查看已上传照片，或上传本项照片。";}
     const uploadLabel = !updating && (photo.tone !== "good" || activity.tone !== "good")
       ? task.evidence.length ? "补传照片" : "上传作业" : undefined;
-    return { id: task.id, title: task.title, correctionOnly, completionOutdated, uploadLabel, displayTitle:task.inferredMeaning?.displayTitle, subject: task.subject, inferred:!!task.inferredScope||!!task.inferredMeaning, photo, activity, photoDetail:photoDetail+(task.missing.some(text=>text.startsWith("这张照片交给"))?" "+task.missing.filter(text=>text.startsWith("这张照片交给")).join(" "):"")+(updating?" 新照片还在整理，当前显示上次结果。":""), activityDetail:activityDetail+(updating?" 新照片还在整理，当前显示上次结果。":""), updating };
+    return { id: task.id, title: task.title, correctionOnly, completionOutdated, awaitingPhoto, uploadLabel, displayTitle:task.inferredMeaning?.displayTitle, subject: task.subject, inferred:!!task.inferredScope||!!task.inferredMeaning, photo, activity, photoDetail:photoDetail+(task.missing.some(text=>text.startsWith("这张照片交给"))?" "+task.missing.filter(text=>text.startsWith("这张照片交给")).join(" "):"")+(updating?" 新照片还在整理，当前显示上次结果。":""), activityDetail:activityDetail+(updating?" 新照片还在整理，当前显示上次结果。":""), updating };
   });
   for(const row of rows)row.schoolCompletionToken=snapshot.report?.tasks.find(t=>t.id===row.id)?.schoolCompletionToken;
   for (const [index, task] of (snapshot.report?.unclassified || []).entries()) rows.push({ id: `unclassified-${index}`, title: task.title, subject: "待识别", photo: { text: "未对应好", tone: "attention" }, activity: { text: "先确认科目", tone: "muted" }, photoDetail: "这项备忘录的科目还没识别清楚，因此还没对应照片。可以直接修改科目和作业要求。", activityDetail: "先把这项作业的科目和要求说清楚，系统才能对应照片并检查。" });
