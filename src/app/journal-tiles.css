@@ -59,9 +59,22 @@
   .study-shell .reading-main .reading-rewards.mall-grid > article {
     display: grid; grid-template-columns: minmax(0, 1fr);
   }
-  /* A square guide shares the tile's grid cell. Extra terms can grow the row. */
-  .mall-grid > article::before { content: ""; grid-area: 1 / 1; align-self: start; aspect-ratio: 1; width: 100%; pointer-events: none; }
-  .study-shell .reading-main .mall-grid .journal-tile { grid-area: 1 / 1; height: auto; aspect-ratio: auto; }
+  /* Keep every shop tile equal; full terms remain available in its dialog. */
+  .study-shell .reading-main .mall-grid .journal-tile {
+    height: 15rem; min-height: 15rem; aspect-ratio: auto;
+  }
+  .mall-grid .journal-tile-heading, .mall-grid .mall-price,
+  .mall-grid .mall-item-footer { flex-shrink: 0; }
+  .mall-grid .mall-terms {
+    display: flex; flex-direction: column; flex: 1 1 0; min-height: 0; overflow: hidden;
+  }
+  .mall-grid .mall-frequency, .mall-grid .mall-availability { flex-shrink: 0; }
+  .study-shell .reading-main .mall-grid .mall-terms > .journal-tile-note {
+    display: -webkit-box; -webkit-line-clamp: 1; -webkit-box-orient: vertical; overflow: hidden; flex-shrink: 0;
+  }
+  .study-shell .reading-main .mall-grid .mall-availability + .journal-tile-note { display: none; }
+  .mall-grid .reward-description-preview { flex-shrink: 1; min-height: 0; }
+  .study-shell .mall-grid .journal-tile .mall-item-footer { margin-top: 0; }
   .study-shell .growth-activities .economy-grid .activity-record-action { margin-top: auto; }
 }
 @media screen and (max-width: 700px) {
