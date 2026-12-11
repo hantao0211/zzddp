@@ -16,3 +16,5 @@
 .reviewReward{background:#f2d28d;color:#513508}
 .reviewIncentive{display:flex;align-items:flex-start;gap:12px;margin:14px 0;padding:14px;border-radius:12px;border:1px solid #bf944b;background:color-mix(in srgb,#e9ba60 15%,transparent)}
 .reviewIncentive>svg{flex-shrink:0;margin-top:3px;color:var(--theme-ink,#513508)}.reviewIncentive>div{min-width:0}.reviewIncentive strong,.reviewIncentive span,.reviewIncentive small{display:block}.reviewIncentive span{font-size:24px;line-height:1.5;font-weight:750}.reviewIncentive small{margin-top:4px;line-height:1.6}
+
+.bookRewardAmount{display:flex;align-items:center;flex-wrap:wrap;gap:4px 6px;line-height:1.65}.bookRewardAmount>span:last-child{white-space:nowrap}
