@@ -8,11 +8,12 @@ import styles from "./homework-deadlines.module.css";
 export function HomeworkDeadlineStatus({value}:{value:Status}){
   const [now,setNow]=useState(Date.now);
   useEffect(()=>{
-    const update=()=>setNow(Date.now());
-    const timer=setTimeout(update,nextDeadlineDisplayRefresh(now,value.tiers.map(t=>t.deadline)));
+    let timer:ReturnType<typeof setTimeout>;
+    const update=()=>{const current=Date.now();setNow(current);clearTimeout(timer);timer=setTimeout(update,nextDeadlineDisplayRefresh(current,value.tiers.map(t=>t.deadline)));};
+    update();
     window.addEventListener("focus",update);document.addEventListener("visibilitychange",update);
     return()=>{clearTimeout(timer);window.removeEventListener("focus",update);document.removeEventListener("visibilitychange",update);};
-  },[now,value]);
+  },[value]);
   const upcoming=value.state==="open"?value.tiers.find(t=>Date.parse(t.deadline)>now):null;
   const state=value.state==="open"&&!upcoming?"expired":value.state;
   return <div className={styles.status} role="status"><strong>{value.name}</strong>
