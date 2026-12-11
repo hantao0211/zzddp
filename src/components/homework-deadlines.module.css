@@ -16,3 +16,6 @@
 .status p { margin:6px 0; }
 .status ul { padding-left:20px; margin:6px 0; }
 @media (max-width:600px) { .pair { grid-template-columns:minmax(0,1fr); } }
+.expiredTier { color:var(--muted); }
+.expiredOffer { text-decoration:line-through; text-decoration-thickness:1px; }
+.tierState { font-size:.9em; }
