@@ -54,7 +54,24 @@ export class FamilyShop {
   const free=Math.max(0,Math.min(contract.kind==="fixed"?contract.monthlyFreeCount-(usage.monthFreeCount||0):0,contract.monthLimit===null?100:contract.monthLimit-usage.monthCount,contract.yearLimit===null?1000:contract.yearLimit-usage.yearCount));
   return{id,...contract,icon:appearance?.icon||defaultRewardIcon(contract.title),revision,legacy:!stored,usage,nextCost:free>0?0:contract.cost,monthlyFreeRemaining:free,monthlyFreeUntil:contract.expiresOn&&contract.expiresOn<monthEnd(this.store.today())?contract.expiresOn:monthEnd(this.store.today()),redemptionQuote:hash([revision,month,usage.monthFreeCount||0,free>0?0:contract.cost])};
  }
- list():Reward[]{return(this.store.db.prepare("SELECT r.id FROM rewards r WHERE NOT EXISTS (SELECT 1 FROM deleted_rewards d WHERE d.reward_id=r.id) ORDER BY r.rowid DESC").all() as {id:string}[]).map(r=>this.reward(r.id));}
+ list():Reward[]{
+  const items=(this.store.db.prepare("SELECT r.id FROM rewards r WHERE NOT EXISTS (SELECT 1 FROM deleted_rewards d WHERE d.reward_id=r.id) ORDER BY r.rowid DESC").all() as {id:string}[]).map(r=>this.reward(r.id));
+  const saved=this.store.db.prepare("SELECT value FROM settings WHERE key='reward_display_order'").get() as {value:string}|undefined;
+  if(saved){const ids=JSON.parse(saved.value) as string[],rank=new Map(ids.map((id,i)=>[id,i]));return items.sort((a,b)=>(rank.get(a.id)??ids.length)-(rank.get(b.id)??ids.length));}
+  return items.sort((a,b)=>{const mealA=a.icon==="meal",mealB=b.icon==="meal";return Number(mealA)-Number(mealB)||(mealA&&mealB?a.cost-b.cost:0);});
+ }
+ order(){const items=this.list().map(({id,title,active,expiresOn})=>({id,title,active,expiresOn}));return{items,revision:hash(items.map(item=>item.id))};}
+ setOrder(value:unknown,viewer:Viewer){
+  if(!isParent(viewer))throw new HomeworkError(403,"商品排序需要家长设置。");
+  const input=z.object({revision:z.string().regex(/^[a-f0-9]{64}$/),ids:z.array(z.string().uuid()).max(100)}).strict().parse(value);
+  return this.store.transaction(()=>{
+   const current=this.order(),ids=current.items.map(item=>item.id);
+   if(new Set(input.ids).size!==input.ids.length||input.ids.length!==ids.length||input.ids.some(id=>!ids.includes(id)))throw new HomeworkError(409,"商品清单已变化，请重新加载排序后调整。");
+   if(input.revision!==current.revision&&hash(input.ids)!==current.revision)throw new HomeworkError(409,"商品顺序已被更新，请重新加载排序后调整。");
+   this.store.db.prepare("INSERT INTO settings(key,value) VALUES('reward_display_order',?) ON CONFLICT(key) DO UPDATE SET value=excluded.value").run(JSON.stringify(input.ids));
+   this.store.audit(viewer.id,"sort-rewards","shop");return this.order();
+  });
+ }
  history(id:string){this.reward(id);return(this.store.db.prepare("SELECT data FROM reward_policy_versions WHERE reward_id=? ORDER BY version DESC").all(id) as {data:string}[]).map(r=>JSON.parse(r.data) as RewardContract);}
  setIcon(id:string,value:unknown,actor:string){const {icon}=RewardIconInputSchema.parse(value);return this.store.transaction(()=>{this.ensureAvailable(id);this.reward(id);this.store.db.prepare("INSERT INTO reward_appearance VALUES(?,?) ON CONFLICT(reward_id) DO UPDATE SET icon=excluded.icon").run(id,icon);this.store.audit(actor,"change-reward-icon",id);return this.reward(id);});}
  save(value:unknown,actor:string,id?:string){const v=RewardInputSchema.parse(value);return this.store.transaction(()=>this.write(v,actor,id));}

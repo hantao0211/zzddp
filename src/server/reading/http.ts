@@ -70,6 +70,8 @@ export class ReadingHTTP{
  const offerHistory=path.match(/^\/rewards\/([a-f0-9-]{36})\/history$/);if(offerHistory&&req.method==="GET"){send(res,{items:this.store.shop.history(offerHistory[1])});return;}
  if(path==="/practice-reward-rules"&&req.method==="GET"){send(res,practiceRewardRules(this.store));return;}
  if(!isParent(viewer))throw new HomeworkError(403,"奖励规则和兑换审批需要家长处理。");
+ if(path==="/reward-order"&&req.method==="GET"){send(res,this.store.shop.order());return;}
+ if(path==="/reward-order"&&req.method==="PATCH"){send(res,this.store.shop.setOrder(await body(),viewer));return;}
  if(path==="/reward-settings"&&req.method==="GET"){send(res,rewardSettings(this.store));return;}
  if(path==="/reward-settings"&&req.method==="PATCH"){send(res,saveRewardSettings(this.store,await body(),viewer));return;}
  if(path==="/student-profile"&&req.method==="PATCH"){send(res,saveStudentProfile(this.store,await body(),viewer.id));return;}
