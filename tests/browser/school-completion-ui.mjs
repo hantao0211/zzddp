@@ -18,14 +18,14 @@ try{
   assert.equal(req.method(),'GET','unexpected write '+path);return send({items:[],total:0});
  });
  const open=async()=>{await page.goto(base+'/?studyDate='+date,{waitUntil:'networkidle'});await page.getByRole('button',{name:'查看模拟练习的完成情况',exact:true}).click();return page.getByRole('dialog',{name:'这项作业的情况',exact:true});};
- let dialog=await open();const button=()=>dialog.getByRole('button',{name:'校内已完成并上交',exact:true});await button().waitFor();assert.equal(writes.length,0);
+ let dialog=await open();const button=()=>dialog.getByRole('button',{name:'标记为校内完成并上交',exact:true});assert.equal(await button().isVisible(),false);await dialog.getByText('其他完成方式',{exact:true}).click();await button().waitFor();assert.equal(writes.length,0);
  await button().click();await dialog.getByRole('button',{name:'取消',exact:true}).click();assert.equal(writes.length,0);
  await button().click();
  for(const scheme of ['light','dark']){await page.emulateMedia({colorScheme:scheme});for(const width of [320,390,1280]){await page.setViewportSize({width,height:900});assert.ok(await dialog.evaluate(e=>e.scrollWidth<=e.clientWidth+1));await page.screenshot({path:out+`/school-${scheme}-${width}.png`});}}
- failNext=true;await dialog.getByRole('button',{name:'确认已完成并上交',exact:true}).click();await dialog.getByRole('alert').waitFor();assert.equal(confirmed,false);
+ failNext=true;await dialog.getByRole('button',{name:'确认已完成并上交',exact:true}).click();await dialog.getByRole('alert').first().waitFor();assert.equal(confirmed,false);
  await dialog.getByRole('button',{name:'确认已完成并上交',exact:true}).click();await dialog.getByText('这项已完成',{exact:true}).waitFor();assert.equal(confirmed,true);assert.match(await dialog.innerText(),/校内已完成 · 已上交/);assert.doesNotMatch(await dialog.innerText(),/未作答|上传这项作业|查看答案批改/);
- await dialog.getByRole('button',{name:'撤销校内完成',exact:true}).click();await dialog.getByRole('button',{name:'确认撤销',exact:true}).click();await button().waitFor();assert.equal(confirmed,false);
- mode='pending';dialog=await open();assert.ok(await button().isDisabled());
+ await dialog.getByRole('button',{name:'撤销校内完成',exact:true}).click();await dialog.getByRole('button',{name:'确认撤销',exact:true}).click();await dialog.getByText('其他完成方式',{exact:true}).click();await button().waitFor();assert.equal(confirmed,false);
+ mode='pending';dialog=await open();await dialog.getByText('其他完成方式',{exact:true}).click();assert.ok(await button().isDisabled());
  role='child';mode='legacy';dialog=await open();assert.equal(await button().count(),0);assert.deepEqual(errors,[]);
  console.log('SCHOOL_COMPLETION_UI_OK',name);
 }finally{await browser.close();}
