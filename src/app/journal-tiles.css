@@ -81,6 +81,15 @@
   .study-shell .growth-activities .economy-grid,
   .study-shell .reading-main .reading-rewards.mall-grid { gap: 10px; }
 }
+/* Phone shop tiles are compact, with room for prices and monthly limits. */
+@media screen and (max-width: 600px) {
+  .study-shell .reading-main .mall-grid .journal-tile {
+    height: 12.5rem; min-height: 12.5rem; padding: 10px; gap: 4px;
+  }
+  .study-shell .reading-main .mall-grid .journal-tile-heading {
+    height: 36px; min-height: 36px;
+  }
+}
 @media screen and (max-width: 480px) {
   .study-shell .growth-activities .economy-grid > .journal-tile { aspect-ratio: 1; }
 }

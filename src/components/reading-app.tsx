@@ -1,4 +1,5 @@
 "use client";
+import {ReadingDailyIncentive,ReadingBookIncentive} from "./reading-incentives";
 import {ReadingPaceNotice,BookRewardSection} from "./reading-achievements";
 import {AchievementRuleSettings} from "./reward-settings";
 import settingsStyles from "./settings-layout.module.css";
@@ -312,12 +313,14 @@ export function ReadingApp({active=true}:{active?:boolean}={}){
    </span>
    <div className="reading-current-copy"><h3>{currentBook.title}</h3>{currentBook.author&&<p>{currentBook.author}</p>}
     {readingStatus==="completed"&&todayLog?<small>本次读到第 {todayLog.endPage} 页 · {todayLog.minutes} 分钟</small>:<small>{currentBook.lastReadPage && bookStatus(currentBook)==="reading" ? `上次读到第 ${currentBook.lastReadPage} 页` : shelfStatusLabels[bookStatus(currentBook)]}{currentBook.totalPages ? ` · 共 ${currentBook.totalPages} 页` : ""}</small>}
+    <ReadingBookIncentive key={currentBook.id} book={currentBook} active={active} refresh={async()=>{await load(false,undefined,true);}}/>
     {resumeEntry&&entryBook&&entryBook.id!==currentBook.id&&<small>未完成的打卡 · {entryBook.title}</small>}
    </div>
    <button className="button primary reading-entry-trigger" disabled={busy||transcribing} onClick={openHomeEntry}>
     <NotebookPen size={17} aria-hidden="true"/>{entryAction}
    </button>
   </div>:<div className="reading-empty"><BookOpen size={36} aria-hidden="true"/><h3>先选一本喜欢的书</h3><button className="button primary" disabled={busy} onClick={()=>setAddBook(true)}><Plus size={18} aria-hidden="true"/>添加第一本书</button></div>}
+  <ReadingDailyIncentive data={data}/>
  </section>
  {active&&entryOpen&&entryBook&&<ReadingCheckinDialog title={form.version?"修改阅读记录":"阅读打卡"} onBack={leaveEntry}>
  {notice&&<p className="reading-notice" role="status">{notice}</p>}
