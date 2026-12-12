@@ -4,6 +4,7 @@ import {Clock3,Pause,Play,X} from "lucide-react";
 import type {Redemption} from "@/domain/reading";
 import {rewardTimerLabel,rewardTimerRemaining,type RewardTimerView} from "@/domain/reward-timer";
 import {accountRequest} from "./account-login";
+import {RewardTimerSoundSettings,rewardTimerChanged} from "./reward-timer-alert";
 import styles from "./reward-use-timer.module.css";
 
 export function useRewardTimers(initial:Redemption[],viewerId:string){
@@ -27,13 +28,14 @@ export function RewardTimerControls({record:r,feed,refresh}:{record:Redemption;f
  async function change(action:"start"|"pause"|"resume"){
   if(lock.current||!t)return;lock.current=true;setBusy(true);setError("");
   if(!request.current||request.current.action!==action||request.current.version!==t.version)request.current={requestId:crypto.randomUUID(),action,version:t.version};
-  try{const result=await accountRequest("reading/redemptions/"+r.id+"/timer",request.current);feed.apply(r.id,result.timer);request.current=null;setConfirmStart(false);try{await refresh(action==="pause"?"已暂停，剩余时间已保存。":action==="resume"?"已继续计时。":"已开始使用，正在计时。");}catch{setError("计时操作已保存，但页面未能刷新，请稍后刷新查看。");}}
+  try{const result=await accountRequest("reading/redemptions/"+r.id+"/timer",request.current);feed.apply(r.id,result.timer);rewardTimerChanged();request.current=null;setConfirmStart(false);try{await refresh(action==="pause"?"已暂停，剩余时间已保存。":action==="resume"?"已继续计时。":"已开始使用，正在计时。");}catch{setError("计时操作已保存，但页面未能刷新，请稍后刷新查看。");}}
   catch(e){setError(e instanceof Error?e.message:"操作未确认，请重试；不会重复扣除时长。");void feed.reload().catch(()=>{});}
   finally{lock.current=false;setBusy(false);}
  }
  return <section className={styles.panel} aria-label={`${r.rewardTitle}使用计时`}>
   <strong className={styles.countdown} role="timer" aria-live="off">{rewardTimerLabel(t,feed.now)}</strong>
   <p className="reading-muted">本次时长 {t.durationMinutes} 分钟。{t.state==="waiting"?"批准前不计时。":t.state==="ready"?"开始使用后才计时；可暂停，继续时接着计时。":finished?"本次时间已用完。":t.state==="paused"?"剩余时间已保存；点继续计时后接着使用。":"关页面不会暂停；需要休息时请点暂停。"}</p>
+  {!finished&&t.state!=="waiting"&&<RewardTimerSoundSettings/>}
   {r.useUntil&&t.state==="ready"&&<p className="reading-muted">请在 {r.useUntil}（含当天）前开始使用。</p>}
   {feed.syncError&&<p className="form-error" role="status">{feed.syncError}<button className="text-button" disabled={busy} onClick={()=>void feed.reload().catch(()=>{})}>刷新计时</button></p>}
   {error&&<p className="form-error" role="alert">{error}</p>}

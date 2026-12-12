@@ -4,3 +4,7 @@
 .countdown{font-size:21px;color:var(--theme-rose-text);font-variant-numeric:tabular-nums;overflow-wrap:anywhere}
 .actions{display:flex;flex-wrap:wrap;gap:10px;align-items:center}
 .actions p{flex-basis:100%;font-size:14px;margin:0}
+
+.sound{margin:12px 0;padding:12px 0;border-top:1px solid var(--theme-border)}
+.sound p{font-size:13px;line-height:1.6;margin:8px 0}
+.sound button{min-height:44px;display:inline-flex;align-items:center;gap:6px;flex-wrap:wrap;text-align:left}
