@@ -654,7 +654,8 @@
 .boost-card-panel h2 { display:flex; align-items:center; flex-wrap:wrap; gap:.5rem; }
 .boost-card-panel h2 small { margin-inline-start:auto; font-size:.85rem; font-weight:400; }
 .boost-active { display:flex; flex-direction:column; gap:.5rem; padding:1rem; margin-block:.75rem; border-radius:1rem; background:var(--sage-light, #e9efdf); color:var(--ink, #334638); }
-.boost-active span { display:flex; align-items:center; gap:.4rem; font-variant-numeric:tabular-nums; }
+.boost-active span { display:flex; align-items:center; gap:.4rem; font-size:.875rem; line-height:1.5; font-variant-numeric:tabular-nums; }
+.boost-active span svg { width:1em; height:1em; flex-shrink:0; }
 .boost-card-panel > button { margin-block:.5rem; }
 .reading-actual-time { margin-block:1rem; }
 .reading-actual-time input[type=time] { box-sizing:border-box; min-width:0; max-width:100%; width:100%; }
