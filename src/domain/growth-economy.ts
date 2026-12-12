@@ -3,6 +3,7 @@ import { DaySchema } from "./calendar";
 
 export const DEFAULT_OFFER_DAYS = 45;
 export const OfferFields = {
+  durationMinutes: z.number().int().min(1).max(1440).nullable().optional(),
   offerDays: z.number().int().min(1).max(366).default(DEFAULT_OFFER_DAYS),
   useDays: z.number().int().min(1).max(366).default(45),
   ongoing: z.boolean().default(false),

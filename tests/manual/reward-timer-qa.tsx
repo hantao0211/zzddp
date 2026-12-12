@@ -1,0 +1,15 @@
+import {useEffect,useState} from "react";
+import {createRoot} from "react-dom/client";
+import {FamilyRewardShop,FamilyShopManagement,RedemptionHistory} from "../../src/components/family-shop";
+import type {ReadingState} from "../../src/domain/reading";
+import "../../src/app/globals.css";
+import "../../src/app/reading.css";
+import "../../src/app/study-design.css";
+import "../../src/app/journal-design.css";
+import "../../src/app/growth-economy.css";
+import "../../src/app/theme.css";
+import "../../src/app/journal-buttons.css";
+import "../../src/app/journal-sections.css";
+import "../../src/app/journal-tiles.css";
+import "../../src/app/form-density.css";
+function App(){const[data,setData]=useState<ReadingState|null>(null),[manage,setManage]=useState(false),[notice,setNotice]=useState("");async function refresh(message=""){const r=await fetch('/assistant-api/reading/state');if(!r.ok)throw Error('state unavailable');setData(await r.json());setNotice(message)}useEffect(()=>{void refresh()},[]);return <div className="study-shell reading-app"><main className="reading-main"><p>仅模拟验收</p><button className="text-button" onClick={async()=>{await fetch('/qa/role',{method:'POST',body:JSON.stringify({role:manage?'child':'parent'})});setManage(!manage);await refresh()}}>{manage?'切到孩子商城':'切到家长设置'}</button>{notice&&<p role="status">{notice}</p>}{data&&(manage?<FamilyShopManagement data={data} refresh={refresh}/>:<><FamilyRewardShop data={data} refresh={refresh}/><RedemptionHistory data={data} refresh={refresh}/></>)}</main></div>};createRoot(document.getElementById('root')!).render(<App/>);

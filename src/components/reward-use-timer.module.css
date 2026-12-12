@@ -1,0 +1,6 @@
+.badge{display:inline-flex;align-items:center;gap:5px;color:var(--theme-rose-text);font-size:13px;font-weight:650;line-height:1.45;min-width:0;overflow-wrap:anywhere;font-variant-numeric:tabular-nums}
+.badge svg{flex-shrink:0}
+.panel{padding:16px 0;border-bottom:1px solid var(--theme-border);margin-bottom:14px;min-width:0}
+.countdown{font-size:21px;color:var(--theme-rose-text);font-variant-numeric:tabular-nums;overflow-wrap:anywhere}
+.actions{display:flex;flex-wrap:wrap;gap:10px;align-items:center}
+.actions p{flex-basis:100%;font-size:14px;margin:0}

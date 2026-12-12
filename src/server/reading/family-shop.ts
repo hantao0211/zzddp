@@ -1,3 +1,4 @@
+import {RewardTimers} from "./reward-timers";
 import {defaultRewardIcon,RewardIconInputSchema} from "../../domain/reward-icons";
 import { createHash,randomUUID } from "node:crypto";
 import type { ReadingStore } from "./store";
@@ -14,6 +15,7 @@ type RedemptionRow={id:string;reward_id:string;reward_title:string;cost:number;s
 const activeStatuses="('pending','approved','fulfilled')";
 
 export class FamilyShop {
+ readonly timers:RewardTimers;
  constructor(private store:ReadingStore){store.db.exec(`
   CREATE TABLE IF NOT EXISTS deleted_rewards(reward_id TEXT PRIMARY KEY,revision TEXT NOT NULL,actor_id TEXT NOT NULL,deleted_at TEXT NOT NULL);
   CREATE TABLE IF NOT EXISTS reward_appearance(reward_id TEXT PRIMARY KEY,icon TEXT NOT NULL);
@@ -21,7 +23,7 @@ export class FamilyShop {
   CREATE TABLE IF NOT EXISTS reward_policy_versions(reward_id TEXT NOT NULL,version INTEGER NOT NULL,data TEXT NOT NULL,revision TEXT NOT NULL,request_hash TEXT NOT NULL,PRIMARY KEY(reward_id,version));
   CREATE TABLE IF NOT EXISTS redemption_contracts(redemption_id TEXT PRIMARY KEY,reward_id TEXT NOT NULL,version INTEGER NOT NULL,data TEXT NOT NULL,amount_cents INTEGER NOT NULL,period TEXT NOT NULL,approved_on TEXT,use_until TEXT,refunded_points INTEGER);
   CREATE INDEX IF NOT EXISTS redemption_contract_period ON redemption_contracts(reward_id,period);
- `);}
+ `);this.timers=new RewardTimers(store);}
  private ensureAvailable(id:string){if(this.store.db.prepare("SELECT 1 FROM deleted_rewards WHERE reward_id=?").get(id))throw new HomeworkError(409,"商品已删除，请刷新商城。已兑换的奖励仍按原约定处理。");}
  remove(id:string,value:unknown,viewer:Viewer){
   if(!isParent(viewer))throw new HomeworkError(403,"删除商品需要家长处理。");
@@ -90,7 +92,9 @@ export class FamilyShop {
   if(v.monthlyFreeCount&&(v.kind!=="fixed"||v.monthLimit!==null&&v.monthlyFreeCount>v.monthLimit))throw new HomeworkError(400,"每月赠送仅适用于固定奖励，赠送次数不能超过每月总次数。");
   if(v.kind==="shopping"&&!v.monthlyBudgetCents)throw new HomeworkError(400,"请设置购物卡的每月金额上限。");
   const {revision:_revision,requestId:_requestId,changeReason,icon,...input}=v;
-  const contract:RewardContract={...input,expiresOn,startsOn:s.today(),version:(old?.version||0)+1,...(old&&changeReason?{changeReason,changedAt:s.time()}:{})};
+  const durationMinutes=v.durationMinutes===undefined?old?.durationMinutes??null:v.durationMinutes;
+  if(durationMinutes&&v.kind!=="fixed")throw new HomeworkError(400,"按时长使用仅适用于固定小脚步商品。");
+  const contract:RewardContract={...input,durationMinutes,expiresOn,startsOn:s.today(),version:(old?.version||0)+1,...(old&&changeReason?{changeReason,changedAt:s.time()}:{})};
   if(old?.legacy){const{id:_id,revision:_r,legacy:_l,usage:_u,icon:_icon,nextCost:_n,monthlyFreeRemaining:_f,monthlyFreeUntil:_d,redemptionQuote:_q,...original}=old;s.db.prepare("INSERT OR IGNORE INTO reward_policy_versions VALUES(?,?,?,?,?)").run(key,0,JSON.stringify(original),hash(original),"legacy-snapshot");}
   s.db.prepare("INSERT INTO rewards(id,title,description,cost,active) VALUES(?,?,?,?,?) ON CONFLICT(id) DO UPDATE SET title=excluded.title,description=excluded.description,cost=excluded.cost,active=excluded.active").run(key,v.title,v.description,v.cost,Number(v.active));
   if(expiresOn)s.db.prepare("INSERT INTO reward_deadlines VALUES(?,?) ON CONFLICT(reward_id) DO UPDATE SET expires_on=excluded.expires_on").run(key,expiresOn);
@@ -134,11 +138,12 @@ export class FamilyShop {
  decide(id:string,status:"approved"|"rejected"|"fulfilled",actor:string){this.expire();const s=this.store;return s.transaction(()=>{
   const row=s.db.prepare("SELECT * FROM redemptions WHERE id=?").get(id) as RedemptionRow|undefined;if(!row)throw new HomeworkError(404,"兑换记录不存在。");if(row.status===status)return{saved:true};
   if(!(row.status==="pending"&&(status==="approved"||status==="rejected")||row.status==="approved"&&(status==="fulfilled"||status==="rejected")))throw new HomeworkError(409,"兑换状态已变化，请刷新查看。");
+  if(status==="fulfilled"&&this.timers.view(id)?.state==="ready")throw new HomeworkError(409,"这是计时奖励，请点开始使用，系统会记录剩余时长。");
   if(status==="rejected")this.closeWithin(row,status,actor);
   else {s.db.prepare("UPDATE redemptions SET status=?,updated_at=? WHERE id=?").run(status,s.time(),id);
    if(status==="approved"){const c=s.db.prepare("SELECT data FROM redemption_contracts WHERE redemption_id=?").get(id) as {data:string}|undefined;if(c)s.db.prepare("UPDATE redemption_contracts SET approved_on=?,use_until=? WHERE redemption_id=?").run(s.today(),addDays(s.today(),(JSON.parse(c.data) as RewardContract).useDays-1),id);}
    s.audit(actor,"reward:"+status,id);
   }return{saved:true};
  });}
- redemptions():Redemption[]{this.expire();const s=this.store;return(s.db.prepare("SELECT * FROM redemptions ORDER BY rowid DESC LIMIT 100").all() as RedemptionRow[]).map(r=>{const c=s.db.prepare("SELECT * FROM redemption_contracts WHERE redemption_id=?").get(r.id) as ContractRow|undefined;const snapshot=c?JSON.parse(c.data) as RewardContract:null;return{id:r.id,rewardTitle:r.reward_title,cost:r.cost,status:r.status,createdAt:r.created_at,updatedAt:r.updated_at,...(c&&snapshot?{description:snapshot.description,version:c.version,kind:snapshot.kind,amountCents:c.amount_cents,valueCents:snapshot.valueCents,useDays:snapshot.useDays,useUntil:c.use_until,...(snapshot.giftMonth?{giftMonth:snapshot.giftMonth}:{}),refundedPoints:c.refunded_points??undefined}:{})};});}
+ redemptions(viewer?:Viewer):Redemption[]{this.expire();const s=this.store;return(s.db.prepare("SELECT r.* FROM redemptions r LEFT JOIN reward_use_timers t ON t.redemption_id=r.id WHERE r.id IN (SELECT id FROM redemptions ORDER BY rowid DESC LIMIT 100) OR r.status='approved' OR (t.remaining_ms>0 AND (t.running_since IS NULL OR julianday(t.running_since)+t.remaining_ms/86400000.0>julianday(?))) ORDER BY r.rowid DESC").all(s.time()) as RedemptionRow[]).map(r=>{const c=s.db.prepare("SELECT * FROM redemption_contracts WHERE redemption_id=?").get(r.id) as ContractRow|undefined;const snapshot=c?JSON.parse(c.data) as RewardContract:null;return{id:r.id,rewardId:r.reward_id,timer:this.timers.view(r.id,viewer),rewardTitle:r.reward_title,cost:r.cost,status:r.status,createdAt:r.created_at,updatedAt:r.updated_at,...(c&&snapshot?{description:snapshot.description,durationMinutes:snapshot.durationMinutes??null,version:c.version,kind:snapshot.kind,amountCents:c.amount_cents,valueCents:snapshot.valueCents,useDays:snapshot.useDays,useUntil:c.use_until,...(snapshot.giftMonth?{giftMonth:snapshot.giftMonth}:{}),refundedPoints:c.refunded_points??undefined}:{})};});}
 }

@@ -28,6 +28,7 @@ export function RewardTerms({reward:r,history=false}:{reward:Terms;history?:bool
   ].filter(Boolean).join(" · ");
   return <>
     <dl className="reward-facts">
+      {!!r.durationMinutes&&<TermRow label="每次使用时长">{r.durationMinutes} 分钟<small>家长批准后，点开始使用才计时；可暂停和继续，关闭页面不会暂停。开始后本次兑换不再取消返还，暂停保留剩余时间。</small></TermRow>}
       <TermRow label="兑换频率">{rewardFrequency(r)}{used&&<small>{used}</small>}</TermRow>
       {r.monthlyFreeCount>0&&<TermRow label="每月赠送">每月 {r.monthlyFreeCount} 次免费，月底未兑换不累计。{"monthlyFreeRemaining" in r&&<small>本月还可免费 {r.monthlyFreeRemaining??0} 次{r.monthlyFreeUntil?`，名额有效至 ${offerDate(r.monthlyFreeUntil)}`:""}；之后每次 {r.cost} 个小脚步。</small>}</TermRow>}
       {history&&r.startsOn&&<TermRow label="开始申请">{offerDate(r.startsOn)}</TermRow>}
