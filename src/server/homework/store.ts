@@ -91,7 +91,7 @@ export class HomeworkStore {
     const scopeSource = u.kind === "homework" ? this.scopes.sourceForUpload(u) : undefined;
     const result = u.result ? u.kind === "memo" ? effectiveMemo(this, u).result : JSON.parse(u.result) : null;
     const issues: UploadView["issues"] = result ? u.kind === "memo" ? result.uncertainties.map((message: string) => ({ pageId: null, message })) : result.pages.flatMap((p: { fileId: string; readable: boolean; subject: string | null; uncertainties: string[] }) => [...(!p.readable ? ["这一页关键内容看不清，请对准整页补拍。"] : []), ...(!p.subject ? ["这一页暂不能确定科目。"] : []), ...p.uncertainties].map((message) => ({ pageId: p.fileId, message }))) : [];
-    return { scopeSource, ...(readUploadTarget(this, u.id) ? { target: readUploadTarget(this, u.id) } : {}), id: u.id, date: u.date, kind: u.kind, createdAt: u.created_at, status: u.status, note: u.status === "processed" ? u.note.replace("正在对照已上传作业", "可在当天作业查看查缺结果").replace("正在对照当天备忘录查缺", "可在当天作业查看查缺结果") : u.note, subjects: JSON.parse(u.subjects), aiMs: u.ai_ms, issues, files: this.files(id).map((f) => ({ id: f.id, name: f.name, size: f.size, stored: !!f.stored, storedAt: (this.db.prepare("SELECT stored_at FROM upload_receipts WHERE file_id=?").get(f.id) as {stored_at:string}|undefined)?.stored_at, ...(f.partial ? {partial:true} : {}), pages: this.pages(f.id).map((p) => ({ id: p.id, number: p.number })) })) };
+    return { scopeSource, resolvedTaskId: resolveUploadTarget(this,u.id)?.taskId ?? null, ...(readUploadTarget(this, u.id) ? { target: readUploadTarget(this, u.id) } : {}), id: u.id, date: u.date, kind: u.kind, createdAt: u.created_at, status: u.status, note: u.status === "processed" ? u.note.replace("正在对照已上传作业", "可在当天作业查看查缺结果").replace("正在对照当天备忘录查缺", "可在当天作业查看查缺结果") : u.note, subjects: JSON.parse(u.subjects), aiMs: u.ai_ms, issues, files: this.files(id).map((f) => ({ id: f.id, name: f.name, size: f.size, stored: !!f.stored, storedAt: (this.db.prepare("SELECT stored_at FROM upload_receipts WHERE file_id=?").get(f.id) as {stored_at:string}|undefined)?.stored_at, ...(f.partial ? {partial:true} : {}), pages: this.pages(f.id).map((p) => ({ id: p.id, number: p.number })) })) };
   }
   begin(input: UploadInput) {
     if (input.targetTaskId && input.kind !== "homework") throw new HomeworkError(400, "备忘录不能指定作业。");
@@ -243,18 +243,23 @@ export class HomeworkStore {
       const again = budget || (retry && job.attempts < attemptLimit);
       const nextAt = budget ? new Date(shanghaiDay(this.now()) + "T00:00:00+08:00").getTime() + 86400_000 : this.now() + (job.attempts === 1 ? 15000 : 60000);
       this.db.prepare("UPDATE jobs SET status=?,next_at=?,attempts=? WHERE id=?").run(again ? "queued" : "failed", nextAt, budget ? Math.max(0, job.attempts - 1) : job.attempts, job.id);
-      if (!again && retry) note = "多次尝试仍未完成，原件已保留。可稍后重试，或补拍清晰照片。";
+      if (!again && retry) note = "识别暂未完成，原件已保存。可重试处理，无需重复上传。";
       if (job.upload_id) this.setStatus(job.upload_id, again ? "retrying" : "failed", note);
       this.db.prepare("UPDATE days SET status=?,note=? WHERE date=?").run(again ? "retrying" : "failed", note, job.date);
     });
   }
   retry(id: string) {
-    const u = this.upload(id); if (!u) throw new HomeworkError(404, "资料不存在。");
-    if (u.status !== "failed") throw new HomeworkError(409, "这份资料正在处理或已经整理，无需重复提交。");
-    const job = this.db.prepare("SELECT attempts FROM jobs WHERE upload_id=?").get(id) as { attempts: number };
-    if (job.attempts >= 6) throw new HomeworkError(429, "这份资料多次未能处理，请补拍清晰照片后上传。");
-    this.db.prepare("UPDATE jobs SET status='queued',next_at=0 WHERE upload_id=?").run(id);
-    this.setStatus(id, "queued", "已重新排队，等待AI整理。");
+    return this.transaction(() => {
+      const u = this.upload(id); if (!u) throw new HomeworkError(404, "资料不存在。");
+      if (u.status !== "failed") throw new HomeworkError(409, "这份资料正在处理或已经整理，无需重复提交。");
+      const job = this.db.prepare("SELECT id,attempts FROM jobs WHERE upload_id=? AND kind='recognize'").get(id) as { id:number; attempts: number } | undefined;
+      if (!job) throw new HomeworkError(409,"未找到处理记录，请刷新后重试。");
+      if (job.attempts >= 6) throw new HomeworkError(429, "这份资料已多次处理失败，原件仍在。请先检查模型服务或联系维护，不必重复上传。");
+      // A user action starts one fresh recovery round. Automatic retries retain
+      // this revision, so the alternate provider is never retried in a loop.
+      this.db.prepare("UPDATE jobs SET status='queued',next_at=0,revision=revision+1 WHERE id=?").run(job.id);
+      this.setStatus(id, "queued", "已重新排队，继续处理已保存的原件，无需再次上传。");
+    });
   }
   changeDate(id: string, date: string) {
     const u = this.upload(id); if (!u) throw new HomeworkError(404, "资料不存在。");

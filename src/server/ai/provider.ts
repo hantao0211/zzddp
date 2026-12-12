@@ -8,6 +8,20 @@ export class AIServiceError extends Error {
   constructor(public code: string, public retryable: boolean, message: string) { super(message); }
 }
 
+/** Sanitized diagnostics only: never persist provider bodies, URLs or credentials. */
+export function responseReadError(error: unknown, prefix = "RESPONSE"): AIServiceError {
+  const name = error instanceof Error ? error.name : "";
+  const cause = error instanceof Error ? (error.cause as {code?: string} | undefined)?.code : undefined;
+  const timedOut = name === "TimeoutError" || name === "AbortError" || cause === "UND_ERR_BODY_TIMEOUT" || cause === "UND_ERR_HEADERS_TIMEOUT";
+  return new AIServiceError(timedOut ? `${prefix}_TIMEOUT` : `${prefix}_NETWORK_ERROR`, true, "AI连接中断，原件保留，可重试处理。");
+}
+
+export class AIRecoveryError extends AIServiceError {
+  constructor(public primaryCode: string, public secondaryCode: string) {
+    super("AI_RECOVERY_FAILED", false, "两个模型本轮处理均未完成，已停止自动尝试。原件已保存，可稍后手动重试。");
+  }
+}
+
 export function readAIConfiguration(env: Record<string, string | undefined> = process.env): AIConfiguration {
   if (typeof window !== "undefined") throw new Error("AI接口只能在服务器上调用。");
   if (env.STUDY_AI_PROVIDER === "deepseek" && env.DEEPSEEK_API_KEY) return { provider: "deepseek", apiKey: env.DEEPSEEK_API_KEY, model: env.STUDY_AI_MODEL || "deepseek-flash" };
@@ -74,7 +88,11 @@ export class VisionAI implements StructuredAI {
     if (!response.ok) throw new AIServiceError(`HTTP_${response.status}`, response.status === 408 || response.status === 429 || response.status >= 500, `AI服务返回${response.status}，不会将未处理资料标记为已完成。`);
     let payload: { usage?: { input_tokens?: number; output_tokens?: number }; choices?: { finish_reason?: string; message?: { content?: string } }[]; status?: string; incomplete_details?: { reason?: string }; output?: { content?: { type?: string; text?: string }[] }[] };
     try { payload = await response.json(); if (!payload || typeof payload !== "object") throw new Error("Invalid envelope"); }
-    catch { throw new AIServiceError("INVALID_ENVELOPE", true, "AI响应格式不完整，结果未发布。"); }
+    catch (error) {
+      if (error instanceof SyntaxError || error instanceof Error && error.message === "Invalid envelope")
+        throw new AIServiceError("INVALID_ENVELOPE", true, "AI响应格式不完整，结果未发布。");
+      throw responseReadError(error);
+    }
     const usage = payload.usage;
     if (typeof usage?.input_tokens === "number" && typeof usage.output_tokens === "number" && this.accounting)
       this.accounting.usage(usage.input_tokens, usage.output_tokens);

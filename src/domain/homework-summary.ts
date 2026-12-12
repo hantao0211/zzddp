@@ -1,3 +1,4 @@
+import { taskUploadReceipt } from "./task-upload-receipt";
 import {usesCorrectionInspection} from "./submission-policy";
 import {CORRECTION_COMPLETION_VERSION} from "./written-completion";
 import { taskSubmission } from "./task-submission";
@@ -8,7 +9,7 @@ import { isWrittenTask, needsWrittenCompletionUpdate } from "./written-completio
 import { needsReviewTraceUpdate, usesReviewTraces } from "./review-policy";
 
 type State = { text: string; tone: "good" | "attention" | "muted" };
-export type HomeworkSummaryRow = { id: string; title: string; subject: string; photo: State; activity: State; photoDetail: string; activityDetail: string; uploadLabel?: "上传作业" | "选传作业" | "补传照片"; photoCount?: number; selfTask?: boolean; receiptTask?:boolean; schoolCompletionToken?:string; schoolCompleted?:boolean; completionToken?: string; selfConfirmed?: boolean; updating?: boolean; memoEdited?: boolean; correctionOnly?:boolean; completionOutdated?:boolean; awaitingPhoto?:"upload"|"match"; inferred?:boolean; displayTitle?:string };
+export type HomeworkSummaryRow = { id: string; title: string; subject: string; photo: State; activity: State; photoDetail: string; activityDetail: string; uploadLabel?: "上传作业" | "选传作业" | "补传照片"; photoCount?: number; recognition?: "failed" | "processing"; failedUploadIds?: string[]; selfTask?: boolean; receiptTask?:boolean; schoolCompletionToken?:string; schoolCompleted?:boolean; completionToken?: string; selfConfirmed?: boolean; updating?: boolean; memoEdited?: boolean; correctionOnly?:boolean; completionOutdated?:boolean; awaitingPhoto?:"upload"|"match"; inferred?:boolean; displayTitle?:string };
 export function homeworkSummary(snapshot: HomeworkSnapshot | null) {
   if (!snapshot || (!snapshot.uploads.length && !snapshot.report?.tasks.length)) return null;
   const receipt = (kind: "memo" | "homework") => {
@@ -34,6 +35,19 @@ export function homeworkSummary(snapshot: HomeworkSnapshot | null) {
       const confirmed=task.selfCompletion;const marked=task.reviewActivity?.status === "marked";
       const photoCount=homeworkTaskDetail(snapshot,task).homework.photos.length;
       return {id:task.id,title:task.title,subject:task.subject,selfTask:true,updating:false,completionToken:task.completionToken,selfConfirmed:!!confirmed,photoCount,uploadLabel:photoCount ? undefined : "选传作业",photo:{text:photoCount?`已收到${photoCount}张`:"照片可选",tone:"good"},activity:{text:confirmed?"已完成（手动）":marked?"已做":"待完成",tone:confirmed||marked?"good":"attention"},photoDetail:photoCount?`已收到这项作业的${photoCount}张补充照片。这项不强制交照片，无需额外补拍。`:"这项通常没有书面成果，不要求交照片。已上传的照片仅作补充参考。",activityDetail:confirmed?`${confirmed.confirmedBy}已确认完成。这是手动完成标记，可在这里撤销确认。`:marked?"已看到学习痕迹，按家庭约定记为已做；也可以自己确认完成。":"做好后点“我完成了”即可，不用为了证明完成而拍照或补写笔记。"};
+    }
+    const received = taskUploadReceipt(snapshot,task);
+    const completionConfirmed = !!task.selfCompletion || task.writtenCompletion?.status === "done" || snapshot.completionFeedback?.[task.id]?.latest?.status === "confirmed";
+    if (received.unrecognized && !completionConfirmed) {
+      const processing = received.processing;
+      const count = received.pages.length;
+      const description = count ? `已收到${count}张照片` : `已收到${received.fileCount}份原件`;
+      return {id:task.id,title:task.title,subject:task.subject,photoCount:count,
+        recognition:processing?"processing":"failed",failedUploadIds:received.failed.map(u=>u.id),updating:processing,
+        photo:{text:description,tone:"good"},activity:{text:processing?"识别中":"识别未完成",tone:processing?"muted":"attention"},
+        photoDetail:`${description}，上传时已指定给这项作业，无需重复上传。`,
+        activityDetail:processing?`${description}，正在识别。完成后会继续检查作业。`:`${description}，后台识别未成功。原件保留，可直接重试；这不表示孩子没做。`,
+        receiptTask:taskSubmission(task)==="receipt",completionToken:task.completionToken};
     }
     if(taskSubmission(task)==="receipt") {
       const photoCount=homeworkTaskDetail(snapshot,task).homework.photos.length,confirmed=task.selfCompletion;

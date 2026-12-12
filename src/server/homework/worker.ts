@@ -19,7 +19,7 @@ import { effectiveMemo } from "./memo-context";
 import { createHash } from "node:crypto";
 import { MemoRecognitionSchema, OrganizationSchema, type HomeworkOrganization } from "../../domain/ai-contracts";
 import { ExtractedHomeworkSchema, type DailyReport, type ExtractedHomework, type RecognizedMemo } from "../../domain/homework";
-import { AIServiceError, type StructuredAI } from "../ai/provider";
+import { AIRecoveryError, AIServiceError, type StructuredAI } from "../ai/provider";
 import { HomeworkError, HomeworkStore, type Job, type PageRow } from "./store";
 import type { ImagePipeline } from "./images";
 import { LearnedMemories } from "./memory";
@@ -72,7 +72,7 @@ export class HomeworkWorker {
       record({ event: "homework." + job.kind, error: true, code: failureCode(error), attempt: job.attempts });
       const budget = error instanceof HomeworkError && error.status === 429;
       const retry = (error instanceof AIServiceError && error.retryable) || (error instanceof HomeworkError && error.status === 503);
-      const note = budget ? error.message : error instanceof HomeworkError ? error.message : retry ? "AI整理暂未完成，原件已保留，后台会有限重试。" : "AI未能完成整理，原件已保留，可稍后重试或补拍清晰照片。";
+      const note = error instanceof AIRecoveryError ? error.message : budget ? error.message : error instanceof HomeworkError ? error.message : retry ? "AI整理暂未完成，原件已保留，后台会有限重试。" : "AI未能完成整理，原件已保留，可稍后重试处理，无需重复上传。";
       this.store.fail(job, note, retry, budget, automaticAttemptLimit(error instanceof AIServiceError ? error.code : ""));
     }
     return true;

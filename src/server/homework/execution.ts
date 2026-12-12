@@ -24,7 +24,7 @@ export class HomeworkExecution {
         validateAIImages(prepared);
         const provider = factory(), id = store.usage.start(task, metadata, job, context);
         try {
-          const result = await provider.run(task, schema, metadata, prepared, {runId:context?.runId, ...scope});
+          const result = await provider.run(task, schema, metadata, prepared, {runId:context?.runId ?? (job?.kind === "recognize" ? `upload-job:${job.id}:recovery:${job.revision}` : undefined), ...scope});
           store.usage.finish(id); return result;
         } catch (error) { store.usage.finish(id, error); throw error; }
       }, job?.kind === "recognize" ? 0 : job?.kind === "organize" ? 1 : 2);

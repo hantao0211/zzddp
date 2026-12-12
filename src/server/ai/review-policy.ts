@@ -6,7 +6,7 @@ import { reviewReadings } from "../homework/grading-readings";
 import { GRADING_VERSION, GradingQuestionSchema, GradingResultSchema, GradingVerificationSchema } from "../../domain/grading";
 import { aiTransport } from "./transport";
 import type { AITask } from "../../domain/ai-contracts";
-import { AIServiceError, VisionAI, validateAIImages, type StructuredAI, type AIConfiguration, type AICallScope, type AIImage, type OpenAIAccounting } from "./provider";
+import { AIRecoveryError, AIServiceError, responseReadError, VisionAI, validateAIImages, type StructuredAI, type AIConfiguration, type AICallScope, type AIImage, type OpenAIAccounting } from "./provider";
 import { HomeworkError, type HomeworkStore } from "../homework/store";
 import { record, failureCode } from "../diagnostics/events";
 
@@ -15,7 +15,7 @@ class OpenAIBudgetExceeded extends HomeworkError {
 }
 
 type Review = z.infer<typeof GradingVerificationSchema>["checks"][number];
-type Call = { key: string; title: string; reason: string; probe?: boolean; identity?:string; retryTask?: AITask; dailyTask?: AITask; current?:()=>boolean; excludeOpenAI?:boolean };
+type Call = { key: string; title: string; reason: string; probe?: boolean; identity?:string; retryTask?: AITask; dailyTask?: AITask; current?:()=>boolean; excludeOpenAI?:boolean; onBudgetFallback?:()=>void };
 // Standard API, USD per million tokens. Count input before each chargeable request.
 const prices = {"gpt-6.1-terra":[1,5],"gpt-6-luna":[0.1,0.5],"gpt-6.1-sol":[2,10]} as const;
 // A billed call's key contains its exact grading run. Older failed calls lack a
@@ -32,6 +32,7 @@ export class ReviewPolicy {
     store.db.exec(`CREATE TABLE IF NOT EXISTS model_policy(id INTEGER PRIMARY KEY CHECK(id=1), config TEXT NOT NULL);
       CREATE TABLE IF NOT EXISTS model_reviews(key TEXT PRIMARY KEY,day TEXT NOT NULL,title TEXT NOT NULL,reason TEXT NOT NULL,
       model TEXT NOT NULL,status TEXT NOT NULL,identity TEXT NOT NULL,amount INTEGER NOT NULL,probe INTEGER NOT NULL,outcome TEXT NOT NULL DEFAULT '',result TEXT);
+      CREATE TABLE IF NOT EXISTS model_retry_attempts(key TEXT PRIMARY KEY,provider TEXT NOT NULL,model TEXT NOT NULL,status TEXT NOT NULL,result TEXT,error_code TEXT NOT NULL DEFAULT '');
       CREATE INDEX IF NOT EXISTS model_review_days ON model_reviews(day);
       CREATE INDEX IF NOT EXISTS model_review_identity ON model_reviews(identity);`);
     if (!store.db.prepare("PRAGMA table_info(model_reviews)").all().some(column=>column.name==="estimate"))
@@ -102,7 +103,7 @@ export class ReviewPolicy {
     const changed=call.dailyTask
       ? effective.dailyProvider!==policy.dailyProvider || effective.dailyModel!==policy.dailyModel
       : call.retryTask
-        ? !effective.retryFailedTasks || effective.dailyProvider!==policy.dailyProvider || effective.dailyModel!==policy.dailyModel || retryModelFor(effective)!==retryModelFor(policy)
+        ? !effective.retryFailedTasks || effective.dailyProvider!==policy.dailyProvider || effective.dailyModel!==policy.dailyModel || retryModelFor(effective)!==retryModelFor(policy) || this.budgetFallbackModel(effective)!==this.budgetFallbackModel(policy)
         : effective.reviewProvider!==policy.reviewProvider || effective.reviewModel!==policy.reviewModel;
     if(changed) this.waiting("模型设置已更新，请重试。");
     if(!call.probe && !call.dailyTask && this.totals().today>=effective.dailyQuestions) this.waiting("每日自动复核额度已用完");
@@ -127,10 +128,15 @@ export class ReviewPolicy {
           headers:{Authorization:"Bearer "+this.openAIKey(),"Content-Type":"application/json"},
           body:JSON.stringify({model:body.model,input:body.input,instructions:body.instructions,text:body.text}),
         }); }
-        catch { throw new AIServiceError("OPENAI_INPUT_UNAVAILABLE",true,"OpenAI 输入用量预检查未完成。"); }
+        catch (error) { throw responseReadError(error,"OPENAI_INPUT"); }
         if (!response.ok) throw new AIServiceError("OPENAI_INPUT_HTTP_"+response.status,true,"OpenAI 输入用量预检查未通过。");
-        const {input_tokens:input}=await response.json();
-        if (!Number.isSafeInteger(input)||input<=0||input>272000) this.waiting("输入用量超出可核算范围");
+        let input: unknown;
+        try { input=(await response.json())?.input_tokens; }
+        catch (error) {
+          if (error instanceof SyntaxError) throw new AIServiceError("OPENAI_INPUT_INVALID",true,"输入用量预检查未返回有效结果。");
+          throw responseReadError(error,"OPENAI_INPUT");
+        }
+        if (typeof input!=="number" || !Number.isSafeInteger(input)||input<=0||input>272000) this.waiting("输入用量超出可核算范围");
         // Include a margin for cache writes plus the maximum permitted output.
         const reserve=Math.ceil(input*inputRate*2.5+Number(body.max_output_tokens)*outputRate);
         this.store.transaction(()=>{
@@ -156,7 +162,8 @@ export class ReviewPolicy {
       catch(error) {
         // Only a pre-dispatch budget rejection permits fallback. In particular,
         // do not treat a timeout, cap, stale policy or failed probe as a budget hit.
-        if(!(error instanceof OpenAIBudgetExceeded) || call.probe || task==="check_model_image") throw error;
+        if(!(error instanceof OpenAIBudgetExceeded) || call.probe || call.retryTask || task==="check_model_image") throw error;
+        call.onBudgetFallback?.();
         return this.deepseekClient(policy,call,request,true).run(task,schema,metadata,images,scope);
       }
     }};
@@ -167,7 +174,7 @@ export class ReviewPolicy {
   private deepseekClient(policy:ModelPolicy,call:Call,request=this.request,budgetFallback=false):StructuredAI {
     const apiKey=this.key("deepseek");
     if(!apiKey) this.waiting(budgetFallback ? "OpenAI 预算不足，后台尚未配置 DeepSeek 密钥，暂时无法自动接替。" : "后台尚未配置 DeepSeek 密钥。");
-    const model=budgetFallback ? this.budgetFallbackModel(policy) : policy.reviewModel;
+    const model=budgetFallback || call.retryTask ? this.budgetFallbackModel(policy) : policy.reviewModel;
     const ai=new VisionAI({provider:"deepseek",model,apiKey},request);
     return {run: async (task,schema,metadata,images=[])=>{
       validateAIImages(images);
@@ -194,13 +201,14 @@ export class ReviewPolicy {
     const daily = new VisionAI(configuration, request);
     return {
       run: async <T>(task: AITask, schema: z.ZodType<T>, metadata: unknown, images: AIImage[] = [], scope?: AICallScope): Promise<T> => {
+        let budgetSwitched=false;
         try {
           if(configuration.provider === "openai") {
             const policy=this.policy;
             if(policy.dailyProvider!=="openai" || policy.dailyModel!==configuration.model) this.waiting("日常模型已更新，请重试。");
             const key="daily:"+randomUUID();
             try {
-              const result=await this.client(policy,{key,title:retryTitles[task],reason:"日常任务",dailyTask:task},request).run(task,schema,metadata,images);
+              const result=await this.client(policy,{key,title:retryTitles[task],reason:"日常任务",dailyTask:task,onBudgetFallback:()=>{budgetSwitched=true;}},request).run(task,schema,metadata,images);
               this.store.db.prepare("UPDATE model_reviews SET status='done',outcome='日常任务已完成' WHERE key=?").run(key);
               return result;
             } catch(error) { this.fail(key); throw error; }
@@ -209,15 +217,17 @@ export class ReviewPolicy {
         } catch (primaryError) {
           if (!(primaryError instanceof AIServiceError) || !primaryError.retryable || signal?.aborted || task === "check_model_image") throw primaryError;
           const policy = this.policy;
-          if (configuration.provider !== "deepseek" || policy.dailyProvider!=="deepseek" || !policy.retryFailedTasks || !this.openAIKey() || !policy.dailyQuestions) throw primaryError;
+          // A budget handoff has already used the alternate provider. Never bounce back.
+          const secondary=configuration.provider==="openai" ? "deepseek" : "openai";
+          if (budgetSwitched || policy.dailyProvider!==configuration.provider || policy.dailyModel!==configuration.model || !policy.retryFailedTasks || !this.key(secondary) || !policy.dailyQuestions) throw primaryError;
           const evidence = images.map(image => [image.fileId, image.mimeType, createHash("sha256").update(image.base64).digest("hex")]);
-          const key = "retry:" + createHash("sha256").update(JSON.stringify([task, scope?.runId, scope?.round, requestId, z.toJSONSchema(schema), metadata, evidence])).digest("hex");
-          const saved = this.store.db.prepare("SELECT result FROM model_reviews WHERE key=?").get(key);
+          const key = "retry:" + createHash("sha256").update(JSON.stringify(["bidirectional-v1",configuration.provider,configuration.model,secondary,secondary==="openai"?retryModelFor(policy):this.budgetFallbackModel(policy),task, scope?.runId, scope?.round, requestId, z.toJSONSchema(schema), metadata, evidence])).digest("hex");
+          const saved = this.store.db.prepare("SELECT result,error_code FROM model_retry_attempts WHERE key=?").get(key);
           const pending = this.pendingRetries.get(key);
           if (pending) return schema.parse(await pending);
           if (saved) {
             if (saved.result) return schema.parse(JSON.parse(String(saved.result)));
-            throw primaryError;
+            throw new AIRecoveryError(primaryError.code, String(saved.error_code || "INTERRUPTED"));
           }
           const retry = this.retryStep(policy, key, task, schema, metadata, images, primaryError, request, !requestId, scope);
           this.pendingRetries.set(key, retry);
@@ -230,17 +240,24 @@ export class ReviewPolicy {
 
   private async retryStep<T>(policy: ModelPolicy, key: string, task: AITask, schema: z.ZodType<T>, metadata: unknown,
     images: AIImage[], primaryError: AIServiceError, request: typeof fetch, cacheResult: boolean, scope?: AICallScope): Promise<T> {
+    const provider=policy.dailyProvider==="openai" ? "deepseek" : "openai";
+    const model=provider==="openai" ? retryModelFor(policy) : this.budgetFallbackModel(policy);
+    // Claim before any network/preflight call; failures and process restarts cannot resend it.
+    if (!this.store.db.prepare("INSERT OR IGNORE INTO model_retry_attempts(key,provider,model,status) VALUES(?,?,?,'running')").run(key,provider,model).changes) throw primaryError;
     const call = {key, identity:scope?.runId ? "recovery:"+scope.runId : key, title: retryTitles[task], reason: "中断复测 · " + primaryError.code, retryTask: task};
     try {
-      const result = await this.client(policy, call, request).run(task, schema, metadata, images);
+      const result = await (provider==="openai" ? this.client(policy, call, request) : this.deepseekClient(policy, call, request)).run(task, schema, metadata, images);
       this.store.db.prepare("UPDATE model_reviews SET status='done',outcome='已返回复测结果',result=? WHERE key=?")
         .run(cacheResult ? JSON.stringify(result) : null, key);
+      this.store.db.prepare("UPDATE model_retry_attempts SET status='done',result=? WHERE key=?").run(cacheResult ? JSON.stringify(result) : null,key);
       return result;
     } catch (error) {
+      this.store.db.prepare("UPDATE model_retry_attempts SET status='failed',error_code=? WHERE key=?").run(failureCode(error),key);
       record({event:"ai.retry",error:true,code:failureCode(error),ref:key.slice(6,14),stage:task});
       this.fail(key);
-      // Keep the original provider diagnostic for the task's existing recovery path.
-      throw primaryError;
+      // Both failed; stop automatic bouncing. A new explicit recovery scope can
+      // try once again, while the original diagnostic remains in the ledger.
+      throw new AIRecoveryError(primaryError.code, failureCode(error));
     }
   }
   recoveredGradingRound(runId: string) {
@@ -280,12 +297,14 @@ export class ReviewPolicy {
           this.store.db.prepare("UPDATE model_reviews SET status='done',outcome='样图通过' WHERE key=?").run(key);
         } catch { this.fail(key); this.waiting("复核模型样图验证未通过，请检查密钥、模型、网络或预算。原设置已保留。"); }
       }
-      const retryEnabled=policy.dailyProvider==="deepseek" && policy.retryFailedTasks && policy.monthlyUsd>0 && policy.dailyQuestions>0;
-      const wasRetryEnabled=old.dailyProvider==="deepseek" && old.retryFailedTasks && old.monthlyUsd>0 && old.dailyQuestions>0;
-      if(retryEnabled && (!wasRetryEnabled || retryModelFor(policy)!==retryModelFor(old)) && probedOpenAIModel!==retryModelFor(policy)) {
+      const retryEnabled=!!policy.retryFailedTasks && policy.dailyQuestions>0 && (policy.dailyProvider==="openai" || policy.monthlyUsd>0);
+      const wasRetryEnabled=!!old.retryFailedTasks && old.dailyQuestions>0 && (old.dailyProvider==="openai" || old.monthlyUsd>0);
+      const retryChanged=policy.dailyProvider!==old.dailyProvider || (policy.dailyProvider==="openai" ? this.budgetFallbackModel(policy)!==this.budgetFallbackModel(old) : retryModelFor(policy)!==retryModelFor(old));
+      if(retryEnabled && (!wasRetryEnabled || retryChanged) && !(policy.dailyProvider==="deepseek" && probedOpenAIModel===retryModelFor(policy))) {
         const key=randomUUID();
         try {
-          await probe(this.client(policy,{key,title:"中断复测模型设置",reason:"样图验证",probe:true,retryTask:"check_model_image"}));
+          const call={key,title:"中断复测模型设置",reason:"样图验证",probe:true,retryTask:"check_model_image" as const};
+          await probe(policy.dailyProvider==="openai" ? this.deepseekClient(policy,call) : this.client(policy,call));
           this.store.db.prepare("UPDATE model_reviews SET status='done',outcome='样图通过' WHERE key=?").run(key);
         } catch {this.fail(key);this.waiting("中断复测模型验证未通过，原设置已保留。");}
       }

@@ -54,6 +54,8 @@ export type UploadTarget = Pick<DailyReport["tasks"][number], "subject" | "title
 export type UploadView = {
   scopeSource?: HomeworkScopeSource;
   target?: UploadTarget | null;
+  /** Current destination validated against memo identity and edits on the server. */
+  resolvedTaskId?: string | null;
   id: string; date: string; kind: "memo" | "homework"; createdAt: string; status: UploadStatus; note: string;
   subjects: z.infer<typeof SubjectSchema>[]; aiMs: number; issues: { pageId: string | null; message: string }[];
   files: { id: string; name: string; size: number; stored: boolean; storedAt?: string; partial?: boolean; pages: { id: string; number: number }[] }[];
