@@ -23,5 +23,5 @@ export function homeworkTaskDetail(snapshot: HomeworkSnapshot, original: DailyRe
     }
     return { photos: [...resolved.values()], unavailable: unavailable.size };
   }
-  return { requirement: assignmentRequirement(task.requirement) || task.title, concerns: taskSubmission(task) === "self" ? [] : [...new Set(task.missing.filter(s => s.trim()))], homework: resolve([...task.evidence, ...taskUploadReceipt(snapshot,task).uploads.filter(u=>!["processed","needs_rescan"].includes(u.status)).flatMap(u=>u.files.filter(f=>f.stored).flatMap(f=>f.pages.map(p=>({fileId:p.id,page:p.number,excerpt:"上传时已指定给这项作业，识别尚未完成。"}))))], "homework"), memo: resolve(task.memoEvidence, "memo"), parts: task.writtenCompletion?.parts.filter(p => p.status !== "answered") || [] };
+  return { requirement: assignmentRequirement(task.requirement) || task.title, concerns: taskSubmission(task) === "self" ? [] : [...new Set(task.missing.filter(s => s.trim()))], homework: resolve([...task.evidence, ...taskUploadReceipt(snapshot,task).uploads.flatMap(u=>u.files.filter(f=>f.stored).flatMap(f=>f.pages.map(p=>({fileId:p.id,page:p.number,excerpt:"上传时已指定给这项作业。"}))))], "homework"), memo: resolve(task.memoEvidence, "memo"), parts: task.writtenCompletion?.parts.filter(p => p.status !== "answered") || [] };
 }

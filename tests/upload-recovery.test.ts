@@ -66,3 +66,17 @@ test('server resolves upload destination against the current memo and keeps orig
  const replacement=store.begin({date,kind:'memo',files:[{name:'new-memo.png',size:1,sha256:'d'.repeat(64)}]});store.stored(replacement.files[0].id,'image/png');store.finalize(replacement.id);
  assert.equal(store.view(upload.id).resolvedTaskId,null);assert.equal(store.view(upload.id).files[0].stored,true);
 });
+
+test('manual daily organization recovery can hand off again while automatic retries keep the same scope',async t=>{
+ const dir=mkdtempSync(join(tmpdir(),'organize-recovery-')),store=new HomeworkStore(dir);t.after(()=>{store.close();rmSync(dir,{recursive:true,force:true});});
+ const date='2026-11-20';store.bump(date);const first=store.claim()!;assert.equal(first.kind,'organize');
+ let alternate=0,works=false;
+ const request:typeof fetch=async url=>{if(String(url).endsWith('/input_tokens'))throw new DOMException('test','TimeoutError');alternate++;return works?Response.json({choices:[{finish_reason:'stop',message:{content:'{"value":"ok"}'}}]}):new Response('bad json');};
+ const p=new ReviewPolicy(store,{provider:'openai',model:'gpt-6.1-sol',apiKey:'synthetic'},{OPENAI_API_KEY:'synthetic',DEEPSEEK_API_KEY:'synthetic'},request);
+ store.db.prepare('insert or replace into model_policy values(1,?)').run(JSON.stringify({...p.policy,dailyProvider:'openai',dailyModel:'gpt-6.1-sol',retryFailedTasks:true,dailyQuestions:10,monthlyUsd:5}));
+ const e=new HomeworkExecution(store,()=>p.dailyClient());const run=(job=first)=>e.forJob(job).run('assess_written_completion',z.object({value:z.string()}),{synthetic:true});
+ await assert.rejects(run(),AIRecoveryError);await assert.rejects(run({...first,attempts:2}),AIRecoveryError);assert.equal(alternate,1);
+ store.fail(first,'Stopped',false);store.retryDay(date);assert.throws(()=>store.retryDay(date),/无需重复/);
+ const next=store.claim()!;assert.notEqual(next.id,first.id);assert.ok(next.revision>first.revision);works=true;
+ assert.deepEqual(await run(next),{value:'ok'});assert.equal(alternate,2);assert.deepEqual(await run(next),{value:'ok'});assert.equal(alternate,2);
+});

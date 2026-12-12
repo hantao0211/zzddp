@@ -9,6 +9,10 @@ export function taskUploadReceipt(snapshot: HomeworkSnapshot, task: DailyReport[
   const failed = uploads.filter(u => u.status === "failed");
   const processing = uploads.some(u => ["queued", "converting", "recognizing", "retrying"].includes(u.status));
   const unrecognized = uploads.some(u => u.status !== "processed" && u.status !== "needs_rescan");
-  return { uploads, pages, failed, processing, unrecognized,
+  // Recognition success does not mean this upload has reached the daily report.
+  const awaitingOrganization = uploads.some(u => u.status === "processed" &&
+    (snapshot.report?.organizedUploadIds ? !snapshot.report.organizedUploadIds.includes(u.id)
+      : !snapshot.report?.updatedAt || u.createdAt > snapshot.report.updatedAt));
+  return { uploads, pages, failed, processing, unrecognized, awaitingOrganization,
     fileCount: uploads.reduce((n,u) => n + u.files.filter(f => f.stored).length, 0) };
 }

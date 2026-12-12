@@ -9,7 +9,7 @@ import { isWrittenTask, needsWrittenCompletionUpdate } from "./written-completio
 import { needsReviewTraceUpdate, usesReviewTraces } from "./review-policy";
 
 type State = { text: string; tone: "good" | "attention" | "muted" };
-export type HomeworkSummaryRow = { id: string; title: string; subject: string; photo: State; activity: State; photoDetail: string; activityDetail: string; uploadLabel?: "上传作业" | "选传作业" | "补传照片"; photoCount?: number; recognition?: "failed" | "processing"; failedUploadIds?: string[]; selfTask?: boolean; receiptTask?:boolean; schoolCompletionToken?:string; schoolCompleted?:boolean; completionToken?: string; selfConfirmed?: boolean; updating?: boolean; memoEdited?: boolean; correctionOnly?:boolean; completionOutdated?:boolean; awaitingPhoto?:"upload"|"match"; inferred?:boolean; displayTitle?:string };
+export type HomeworkSummaryRow = { id: string; title: string; subject: string; photo: State; activity: State; photoDetail: string; activityDetail: string; uploadLabel?: "上传作业" | "选传作业" | "补传照片"; photoCount?: number; recognition?: "failed" | "processing" | "organizing" | "organization_failed" | "unmatched"; failedUploadIds?: string[]; selfTask?: boolean; receiptTask?:boolean; schoolCompletionToken?:string; schoolCompleted?:boolean; completionToken?: string; selfConfirmed?: boolean; updating?: boolean; memoEdited?: boolean; correctionOnly?:boolean; completionOutdated?:boolean; awaitingPhoto?:"upload"|"match"; inferred?:boolean; displayTitle?:string };
 export function homeworkSummary(snapshot: HomeworkSnapshot | null) {
   if (!snapshot || (!snapshot.uploads.length && !snapshot.report?.tasks.length)) return null;
   const receipt = (kind: "memo" | "homework") => {
@@ -38,15 +38,26 @@ export function homeworkSummary(snapshot: HomeworkSnapshot | null) {
     }
     const received = taskUploadReceipt(snapshot,task);
     const completionConfirmed = !!task.selfCompletion || task.writtenCompletion?.status === "done" || snapshot.completionFeedback?.[task.id]?.latest?.status === "confirmed";
-    if (received.unrecognized && !completionConfirmed) {
+    if (received.fileCount && !completionConfirmed && (received.unrecognized || received.awaitingOrganization || !task.evidence.length)) {
       const processing = received.processing;
+      const organizing = !received.unrecognized && received.awaitingOrganization && snapshot.pending;
+      const stage: NonNullable<HomeworkSummaryRow["recognition"]> = processing ? "processing"
+        : received.unrecognized ? "failed" : organizing ? "organizing"
+        : received.awaitingOrganization ? "organization_failed" : "unmatched";
       const count = received.pages.length;
       const description = count ? `已收到${count}张照片` : `已收到${received.fileCount}份原件`;
+      const labels = {processing:"识别中",failed:"识别未完成",organizing:"整理检查中",organization_failed:"整理未完成",unmatched:"对应待确认"};
+      const explanations = {
+        processing:`${description}，正在识别。完成后会继续检查作业。`,
+        failed:`${description}，后台识别未成功。原件保留，可直接重试；这不表示孩子没做。`,
+        organizing:`${description}，识别已完成，正在整理并检查这项作业，请稍等，无需重复上传。`,
+        organization_failed:`${description}，识别已完成，但后续整理检查尚未完成。可继续整理已有照片，无需重新上传。`,
+        unmatched:`${description}，尚未确认这些照片与作业要求的对应关系。请先查看已上传照片并核对内容，无需重复上传。`,
+      };
       return {id:task.id,title:task.title,subject:task.subject,photoCount:count,
-        recognition:processing?"processing":"failed",failedUploadIds:received.failed.map(u=>u.id),updating:processing,
-        photo:{text:description,tone:"good"},activity:{text:processing?"识别中":"识别未完成",tone:processing?"muted":"attention"},
-        photoDetail:`${description}，上传时已指定给这项作业，无需重复上传。`,
-        activityDetail:processing?`${description}，正在识别。完成后会继续检查作业。`:`${description}，后台识别未成功。原件保留，可直接重试；这不表示孩子没做。`,
+        recognition:stage,failedUploadIds:received.failed.map(u=>u.id),updating:processing||organizing,
+        photo:{text:description,tone:"good"},activity:{text:labels[stage],tone:processing||organizing?"muted":"attention"},
+        photoDetail:`${description}，上传时已指定给这项作业，无需重复上传。`,activityDetail:explanations[stage],
         receiptTask:taskSubmission(task)==="receipt",completionToken:task.completionToken};
     }
     if(taskSubmission(task)==="receipt") {

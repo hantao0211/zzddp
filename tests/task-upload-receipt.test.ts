@@ -23,3 +23,24 @@ test('success falls through to real completion and confirmed completion is never
  const s=fixture(),task=s.report!.tasks[0];s.uploads[0].status='processed';task.coverage='complete';task.evidence=[{fileId:'p',page:1,excerpt:'written'}];task.writtenCompletion={version:'written-v2',status:'done',parts:[],reason:'已写完'};
  assert.equal(homeworkSummary(s)!.rows[0].activity.text,'已做完');s.uploads[0].status='failed';assert.equal(homeworkSummary(s)!.rows[0].activity.text,'已做完');
 });
+test('receipt survives recognition success while the old daily report is still being organized',()=>{
+ const s=fixture();s.uploads[0].status='processed';s.pending=true;s.status='queued';s.report!.organizedUploadIds=[];
+ const task=s.report!.tasks[0];task.writtenCompletion=null;
+ const row=homeworkSummary(s)!.rows[0];
+ assert.equal(row.photo.text,'已收到1张照片');assert.equal(row.activity.text,'整理检查中');assert.equal(row.recognition,'organizing');
+ assert.equal(row.uploadLabel,undefined);assert.equal(row.awaitingPhoto,undefined);assert.equal(row.updating,true);
+ assert.equal(homeworkTaskDetail(s,task).homework.photos.length,1);
+});
+test('organization failure offers recovery without claiming the already saved photos are missing',()=>{
+ const s=fixture();s.uploads[0].status='processed';s.report!.organizedUploadIds=[];s.status='failed';
+ const row=homeworkSummary(s)!.rows[0];assert.equal(row.recognition,'organization_failed');assert.equal(row.activity.text,'整理未完成');assert.equal(row.photo.tone,'good');assert.equal(row.uploadLabel,undefined);
+ assert.equal(homeworkTaskDetail(s,s.report!.tasks[0]).homework.photos.length,1);
+});
+test('finished organization without a match retains the receipt but does not invent completion',()=>{
+ const s=fixture();s.uploads[0].status='processed';s.report!.organizedUploadIds=['u'];
+ const row=homeworkSummary(s)!.rows[0];assert.equal(row.recognition,'unmatched');assert.equal(row.activity.text,'对应待确认');assert.equal(row.photo.text,'已收到1张照片');assert.notEqual(row.activity.tone,'good');
+});
+test('completed organization preserves a genuine incomplete result and deduplicates targeted photos',()=>{
+ const s=fixture(),task=s.report!.tasks[0];s.uploads[0].status='processed';s.report!.organizedUploadIds=['u'];task.coverage='complete';task.evidence=[{fileId:'p',page:1,excerpt:'matched'}];task.writtenCompletion={version:'written-v2',status:'incomplete',parts:[{label:'one',status:'answered',evidence:task.evidence[0]},{label:'two',status:'blank',evidence:task.evidence[0]}],reason:'one blank'};
+ const row=homeworkSummary(s)!.rows[0];assert.equal(row.recognition,undefined);assert.equal(row.activity.text,'未做完');assert.equal(homeworkTaskDetail(s,task).homework.photos.length,1);
+});
