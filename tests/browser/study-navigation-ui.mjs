@@ -70,6 +70,25 @@ try{const page=await browser.newPage({colorScheme:process.env.SMOKE_COLOR_SCHEME
  assert.equal(await overview.locator('tbody tr').count(),3);
  const garden=page.getByRole('region',{name:/^[春夏秋冬]日花园$/});
  assert.ok(await garden.evaluate(gardenLayersAreSeparate),'Only the landscape should fade into the page');
+ const friend=garden.locator('button[data-art]');
+ const season=await garden.getAttribute('data-season');
+ const expectArt=async art=>{
+  await garden.locator('button[data-art="'+art+'"] img').evaluate(img=>img.decode());
+ };
+ await expectArt(season);
+ await activate(friend);
+ const choices=page.getByRole('group',{name:'选择伙伴'});
+ await activate(choices.getByRole('button',{name:'饼饼'}));
+ const cookie=season==='winter'?'snowcookie':'cookie';
+ await expectArt(cookie);
+ await page.reload({waitUntil:'networkidle'});
+ await expectArt(cookie);
+ await activate(friend);
+ await page.locator('dialog[open] input[type=file]').setInputFiles('public/garden/spring.webp');
+ await expectArt('custom');
+ await activate(friend);
+ await activate(choices.getByRole('button').first());
+ await expectArt(season);
  const decorate=garden.getByRole('button',{name:'装饰我的花盆',exact:true});
  const stickers=garden.getByRole('group',{name:'选择花盆贴纸',exact:true});
  assert.equal(await decorate.getAttribute('aria-expanded'),'false');assert.equal(await stickers.count(),0);

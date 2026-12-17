@@ -5,7 +5,7 @@ export function gardenLayersAreSeparate(garden) {
     return (style.maskImage || style.webkitMaskImage || "none") !== "none";
   });
   const ground = garden.querySelector('svg[viewBox="0 0 800 180"]');
-  const figure = garden.querySelector('svg[viewBox$="230 200"]');
+  const figure = garden.querySelector('button[data-art] img');
   const pot = garden.querySelector(".journal-pot");
   const books = garden.querySelector(".journal-book-stack");
   return Boolean(ground && figure && pot && books && masked.length === 1 &&
