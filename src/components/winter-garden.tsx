@@ -11,7 +11,7 @@ function Fir({x,y,scale=1}:{x:number;y:number;scale?:number}){
 
 function Snowman(){
   return <svg className={css.friend} viewBox="-15 0 230 200" preserveAspectRatio="xMidYMax meet" aria-hidden="true">
-    <Fir x={200} y={162} scale={1.29}/>
+    <Fir x={180} y={162} scale={.98}/>
     <Fir x={53} y={153} scale={.79}/>
     <ellipse cx="121" cy="180" rx="89" ry="10" fill="var(--shadow)"/>
     {/* A waving mitten and two twig arms. */}
@@ -70,19 +70,21 @@ function Cabin(){
   </svg>;
 }
 
-export function WinterScene(){
+export function WinterScene({landscapeClass}:{landscapeClass:string}){
   return <div className={css.winter}>
-    <svg className={css.hills} aria-hidden="true" viewBox="0 0 800 180" preserveAspectRatio="none">
-      <path d="M0 150Q165 182 324 121T590 110T800 88V180H0" fill="var(--hill)"/>
-      <path d="M0 153Q148 173 335 141T608 141T800 123V180H0" fill="var(--drift)"/>
-      <path d="M0 173Q82 149 232 168T490 162T800 161V180H0" fill="var(--frost)" opacity=".63"/>
-    </svg>
+    <div className={landscapeClass}>
+      <svg className={css.hills} aria-hidden="true" viewBox="0 0 800 180" preserveAspectRatio="none">
+        <path d="M0 150Q165 182 324 121T590 110T800 88V180H0" fill="var(--hill)"/>
+        <path d="M0 153Q148 173 335 141T608 141T800 123V180H0" fill="var(--drift)"/>
+        <path d="M0 173Q82 149 232 168T490 162T800 161V180H0" fill="var(--frost)" opacity=".63"/>
+      </svg>
+    </div>
     <Cabin/>
-    <Snowman/>
     <div className={css.snow} aria-hidden="true">
       {[13,31,52,69,86,97,42,63,6,37,55,76,92,21,48,67,81,96].map((left,i)=>
         <i key={i} style={{left:left+"%",animationDelay:-(i*3.7+.5)+"s",animationDuration:(7+i%6)+"s"}}/>)}
     </div>
+    <Snowman/>
     <Snowflake className={css.crystal} aria-hidden="true"/>
     <Snowflake className={css.second} aria-hidden="true"/>
   </div>;

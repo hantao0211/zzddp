@@ -1,5 +1,6 @@
 // Responsive interaction checks with invented records only; no AI or production data.
 import assert from 'node:assert/strict';
+import {gardenLayersAreSeparate} from './garden-layers.mjs';
 import {mkdir} from 'node:fs/promises';
 import {pathToFileURL} from 'node:url';
 const {chromium,webkit}=await import(pathToFileURL(process.env.SMOKE_PLAYWRIGHT_PACKAGE).href);
@@ -67,7 +68,8 @@ try{const page=await browser.newPage({colorScheme:process.env.SMOKE_COLOR_SCHEME
  await status.getByRole('button',{name:'关闭',exact:true}).click();
  await page.getByRole('button',{name:'收起作业',exact:true}).click();
  assert.equal(await overview.locator('tbody tr').count(),3);
- const garden=page.getByRole('region',{name:'手帐花园',exact:true});
+ const garden=page.getByRole('region',{name:/^[春夏秋冬]日花园$/});
+ assert.ok(await garden.evaluate(gardenLayersAreSeparate),'Only the landscape should fade into the page');
  const decorate=garden.getByRole('button',{name:'装饰我的花盆',exact:true});
  const stickers=garden.getByRole('group',{name:'选择花盆贴纸',exact:true});
  assert.equal(await decorate.getAttribute('aria-expanded'),'false');assert.equal(await stickers.count(),0);

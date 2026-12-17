@@ -25,9 +25,9 @@ function Blossom({x,y,r}:{x:number;y:number;r:number}){
 
 function Spring(){
  return <svg className={css.friend} viewBox="0 0 230 200" preserveAspectRatio="xMidYMax meet" aria-hidden="true">
-  <path d="M240 8Q205 45 145 32M194 31L215 61" fill="none" stroke="#98655c" strokeWidth="5" strokeLinecap="round"/>
+  <path d="M221 18Q205 45 145 32M194 31L210 53" fill="none" stroke="#98655c" strokeWidth="5" strokeLinecap="round"/>
   <path d="M135 24q18-6 27 7q-20 5-27-7M194 29q-11 3-13 18q14-4 13-18" fill="#79ad77"/>
-  {[[165,22,1],[188,26,1.36],[209,10,1.2],[217,40,1.36],[200,53,.72],[228,23,1]].map(([x,y,r])=><Blossom key={x} x={x} y={y} r={r}/>)}
+  {[[165,22,1],[188,26,1.36],[203,16,1.08],[208,38,1.22],[198,53,.72],[219,23,.74]].map(([x,y,r])=><Blossom key={x} x={x} y={y} r={r}/>)}
   <ellipse cx="137" cy="180" rx="65" ry="9" fill="#568b6540"/>
   <circle cx="181" cy="153" r="16" fill="#fff8ed"/>
   <ellipse cx="139" cy="139" rx="40" ry="42" fill="#ffe6d4"/>
@@ -62,8 +62,8 @@ function Summer(){
   <circle cx="51" cy="35" r="21" fill="#ffcf61" stroke="#fff3b3" strokeWidth="4"/>
   <path d="M5 54q3-10 16-9q12-23 32 0q21-3 22 9Z" fill="#fffdf3" opacity=".92"/>
   <path d="M84 23q7-3 12 4q4-8 12-7m-1 19q6-3 11 2q5-7 11-5" stroke="#518a99" strokeWidth="2.4" strokeLinecap="round" fill="none"/>
-  <path d="M232 171Q201 96 225 26" stroke="#a47958" strokeWidth="10" fill="none"/>
-  <path d="M223 36Q174-9 145 26Q175 22 177 28L185 23 186 30ZM224 37Q168 19 160 69L184 51 182 46 191 48ZM220 32Q190 47 201 83Q208 61 215 60L212 53 218 55ZM221 31Q213 11 238-9L237 44Z" fill="#49957b"/>
+  <path d="M223 171Q195 96 214 26" stroke="#a47958" strokeWidth="10" strokeLinecap="round" fill="none"/>
+  <path d="M216 36Q174-9 145 26Q175 22 177 28L185 23 186 30ZM217 37Q168 19 160 69L184 51 182 46 191 48ZM215 32Q190 47 201 83Q208 61 215 60L212 53 218 55ZM214 32Q207 18 224 5Q229 28 214 40Z" fill="#49957b"/>
   <ellipse cx="136" cy="181" rx="71" ry="8" fill="#b482474a"/>
   <ellipse cx="137" cy="144" rx="44" ry="40" fill="#c87c46"/>
   <path d="M95 128Q136 111 177 128L184 164Q132 179 91 164Z" fill="#32a6ad"/>
@@ -95,9 +95,9 @@ function Maple(){
 }
 function Autumn(){
  return <svg className={css.friend} viewBox="0 0 230 200" preserveAspectRatio="xMidYMax meet" aria-hidden="true">
-  <path d="M218 165V83m-1 29-17-18" stroke="#9d6954" strokeWidth="6"/>
-  <path d="M217 9Q164 55 180 77C147 124 244 137 248 83L241 33Z" fill="#ee9160"/>
-  <path d="M212 21Q181 54 184 69T194 98Q203 72 235 56Z" fill="#f4ad55"/>
+  <path d="M209 165V83m-1 29-17-18" stroke="#9d6954" strokeWidth="6"/>
+  <path d="M205 9Q161 52 179 78C167 130 224 127 225 85Q231 41 205 9Z" fill="#ee9160"/>
+  <path d="M203 23Q179 54 184 69T194 98Q202 72 218 56Z" fill="#f4ad55"/>
   <ellipse cx="141" cy="181" rx="75" ry="8" fill="#ad61443d"/>
   <path d="M145 167C205 166 151 85 190 79C246 66 242 183 160 180Z" fill="#ba5437"/>
   <path d="M171 170C222 136 146 97 191 80C236 64 245 147 171 170" fill="#e5803e"/>
@@ -153,13 +153,15 @@ function Distance({season}:{season:GardenSeason}){
 export function Scenery({season}:{season:GardenSeason}){
  const summer=season==="summer";
  return <div className={css.scenery} aria-hidden="true">
-  {season==="winter"?<WinterScene/>:<>
-   <svg viewBox="0 0 800 180" preserveAspectRatio="none" className={css.hills}>
-    <path d="M0 150Q166 180 359 115T627 93T800 78V180H0" fill="var(--far)"/>
-    <path d={summer?"M0 155Q240 154 384 114T800 96V180H0":"M0 167Q186 190 380 145T800 115V180H0"} fill="var(--near)"/>
-    {summer&&<path d="M282 152Q354 131 414 138T600 121T800 127" stroke="#fff" opacity=".75" fill="none" strokeWidth="2"/>}
-    <path d="M0 172Q90 151 247 168T545 156T800 149V180H0" fill="var(--front)"/>
-   </svg>
+  {season==="winter"?<WinterScene landscapeClass={css.landscape}/>:<>
+   <div className={css.landscape}>
+    <svg viewBox="0 0 800 180" preserveAspectRatio="none" className={css.hills}>
+     <path d="M0 150Q166 180 359 115T627 93T800 78V180H0" fill="var(--far)"/>
+     <path d={summer?"M0 155Q240 154 384 114T800 96V180H0":"M0 167Q186 190 380 145T800 115V180H0"} fill="var(--near)"/>
+     {summer&&<path d="M282 152Q354 131 414 138T600 121T800 127" stroke="#fff" opacity=".75" fill="none" strokeWidth="2"/>}
+     <path d="M0 172Q90 151 247 168T545 156T800 149V180H0" fill="var(--front)"/>
+    </svg>
+   </div>
    <Distance season={season}/>
    <div className={css.particles}>{[4,22,36,59,77,93,13].map((n,i)=><i key={n} className={css.drift} style={{left:n+"%",top:(i*31+6)%86+"%",animationDelay:-(i*2.17)+"s",animationDuration:(8+i%4)+"s"}}>
     {season==="autumn"&&<svg viewBox="-14 -16 28 28"><Maple/></svg>}

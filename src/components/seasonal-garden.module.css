@@ -18,19 +18,17 @@
 .garden.garden :global(.journal-garden-copy) p{
  margin:10px 0 0;font-size:clamp(12px,2.8cqi,14px);line-height:1.5;color:var(--sub);text-wrap:balance;
 }
-/* Fade the paint into the page without masking text, the pot or its controls. */
-.scenery{
- position:absolute;inset:0;overflow:hidden;pointer-events:none;
+.scenery{position:absolute;inset:0;overflow:hidden;pointer-events:none}
+/* Only the sky and terrain blend into the paper. Figures are painted above this layer. */
+.landscape{
+ position:absolute;inset:0;
+ background:radial-gradient(ellipse 62% 58% at 69% 56%,var(--sky) 18%,var(--paper) 65%,transparent 100%);
  --sides:linear-gradient(to right,transparent,#0003 12%,#000 43%,#000 calc(100% - 22px),transparent);
  --ends:linear-gradient(to bottom,transparent,#000 13%,#000 85%,transparent);
  -webkit-mask-image:var(--sides),var(--ends);
  -webkit-mask-composite:source-in;
  mask-image:var(--sides),var(--ends);
  mask-composite:intersect;
-}
-.scenery::before{
- content:"";position:absolute;inset:0;
- background:radial-gradient(ellipse 62% 58% at 69% 56%,var(--sky) 18%,var(--paper) 65%,transparent 100%);
 }
 .hills,.distance,.friend{position:absolute;pointer-events:none}
 .hills{inset:0;width:100%;height:100%}
@@ -56,7 +54,7 @@
  .garden :global(.journal-quiet-reminder){display:block;opacity:1}
 }
 .garden :global(.journal-garden-picker){top:calc(100% + 5px);right:0;max-width:94cqi}
-.particles{position:absolute;inset:0 0 0 min(49%,252px);overflow:hidden}
+.particles{position:absolute;inset:0 18px 0 min(49%,252px);overflow:hidden}
 .drift{position:absolute;display:block;pointer-events:none}
 .garden[data-season=spring] .drift{width:10px;height:6px;border-radius:95% 0 90% 0;background:#ee8ea4;rotate:-22deg}
 .garden[data-season=summer] .drift{width:6px;height:6px;border-radius:50%;background:#fffdeb;box-shadow:0 0 4px 1px #fff3b4}
