@@ -179,8 +179,8 @@ test("teacher cookie cannot read household data, and worksheet API excludes keys
 });
 
 test("printed worksheet and answer keys encode distinct IDs readable from pixels",()=>{
- const id=randomUUID();
- for(const answers of [false,true]){
+ const ids=[randomUUID(),"b270db7c-5f25-4bc9-ba35-6a60ba887bf2","4c7f5066-530d-4a10-a86f-8c0fef1ec24d","1df42e1f-7c42-41fb-adce-3f532c050143"];
+ for(const id of ids)for(const answers of [false,true]){
   const {n,d}=paperMark(id,answers),side=n*6;
   const pixels=new Uint8ClampedArray(side*side*4).fill(255);
   for(const m of d.matchAll(/M(\d+) (\d+)h/g))for(let y=0;y<6;y++)for(let x=0;x<6;x++){
@@ -190,6 +190,9 @@ test("printed worksheet and answer keys encode distinct IDs readable from pixels
   const html=practiceDocument(paper,"测试", "2026-12-01",answers,id);
   assert.ok(html.includes(d));assert.ok(html.includes(id.toUpperCase()));
  }
+});
+test("a blank square cannot identify a worksheet",()=>{
+ assert.equal(readCode(new Uint8ClampedArray(200*200*4).fill(255),200,200),undefined);
 });
 test("place grading marks only on the matching photo with agreeing coordinates",()=>{
  const a:PracticeAnswer={questionId:"a",verdict:"wrong",expectedAnswer:"2",studentAnswer:"1",explanation:"",confidence:"high",mark:{photo:"p",x:80,y:200},evidenceIds:["p"]};
