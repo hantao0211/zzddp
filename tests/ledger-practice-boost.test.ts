@@ -21,7 +21,7 @@ test("ledger exposes all older rows, pins pages while new entries arrive, and re
 test("empty ledger retains a valid first page",()=>{const f=fixture();try{assert.deepEqual(readingLedgerPage(f.store,{page:1}),{items:[],page:1,pageSize:10,pages:1,total:0,anchor:0});}finally{f.close();}});
 test("practice gifts issue at consecutive day five and ten with subjects and retries deduplicated",()=>{const f=fixture();try{
  for(let i=0;i<10;i++){f.time(addDays("2026-12-10",i));const id=randomUUID();f.complete(id);f.complete(id);f.rewards.credit(randomUUID(),"英语",f.store.today(),viewer.id,{completedAt:f.now()});assert.equal(f.store.boosts.state().available,Math.floor((i+1)/5));}
- assert.equal(f.store.balance(),20);const cards=f.store.boosts.state().cards;assert.equal(cards.length,2);assert.ok(cards.every(c=>c.source==="practice"&&c.hours===5));assert.equal(f.store.db.prepare("SELECT count(*) n FROM boost_practice_days").get()!.n,10);
+ assert.equal(f.store.balance(),30);const cards=f.store.boosts.state().cards;assert.equal(cards.length,2);assert.ok(cards.every(c=>c.source==="practice"&&c.hours===5));assert.equal(f.store.db.prepare("SELECT count(*) n FROM boost_practice_days").get()!.n,10);
  const again=new ReadingStore(f.store.directory,f.now);try{assert.equal(again.boosts.state().available,2);}finally{again.close();}
  const active=f.store.boosts.activate(cards[0].id,viewer);assert.equal(Date.parse(active.expiresAt!)-Date.parse(active.activatedAt!),5*3600000);assert.throws(()=>f.store.boosts.activate(cards[1].id,viewer),/已有/);
  }finally{f.close();}});

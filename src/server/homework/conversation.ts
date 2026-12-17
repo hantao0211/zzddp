@@ -272,7 +272,7 @@ export class HomeworkConversation {
     const data=effectiveMemo(this.store,memo),result={...data.result,assignments:data.result.assignments.filter((_,index)=>!data.excludedIndices.has(index))};
     const uncertain = !result.readable || (!result.assignments.length && !data.excludedIndices.size) || result.assignments.some((a) => !a.subject) || (!!result.date && result.date !== memo.date);
     this.store.db.prepare("UPDATE uploads SET subjects=? WHERE id=?").run(JSON.stringify([...new Set(result.assignments.flatMap((a) => a.subject ? [a.subject] : []))]), memo.id);
-    this.store.setStatus(memo.id, uncertain ? "needs_rescan" : "processed", uncertain ? "已保存家庭说明；备忘录仍有未确定的内容，原文保留。" : membershipOnly?"已从家庭作业移除指定条目，原始备忘录保留。":"已保存家庭说明，正在重新对照当天作业。");
+    this.store.setStatus(memo.id, uncertain ? "needs_rescan" : "processed", result.date&&result.date!==memo.date ? `备忘录写的是 ${result.date}，与所选日期 ${memo.date} 不同，请家长确认。` : uncertain ? "已保存家庭说明；备忘录仍有未确定的内容，原文保留。" : membershipOnly?"已从家庭作业移除指定条目，原始备忘录保留。":"已保存家庭说明，正在重新对照当天作业。");
   }
   receipt(id: string): ClarificationReceipt {
     const row = this.store.db.prepare("SELECT * FROM clarifications WHERE id=?").get(id) as NoteRow;

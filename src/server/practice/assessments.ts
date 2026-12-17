@@ -5,7 +5,7 @@ import { join } from "node:path";
 import type { IncomingMessage } from "node:http";
 import { z } from "zod";
 import { hasExamHandwriting, printedBlankCount, checkRereadEvidence, examCheckMethod, examMethodText, examReread, emptyExam, readExamHints, examMeta, examManifest, markedPage, observation, type ExamMeta, type ExamRecord, type ExamPage, type ExamDetail, type Observation } from "../../domain/assessment";
-import { AIServiceError, type AIImage, type StructuredAI } from "../ai/provider";
+import { AIRecoveryError, AIServiceError, type AIImage, type StructuredAI } from "../ai/provider";
 import { PagePreviews } from "../homework/page-previews";
 import { readFile } from "node:fs/promises";
 import { detectMime } from "../homework/images";
@@ -17,7 +17,12 @@ import { examImage, type ExamView } from "./exam-image";
 
 const digest = (v: string|Buffer) => createHash("sha256").update(v).digest("hex");
 function needsSmallerExamRead(error:unknown){
-  return error instanceof AIServiceError && ["INVALID_RESULT","EXAM_OUTPUT_LIMIT","EXAM_STOP_UNKNOWN","INCOMPLETE_RESPONSE","EXAM_GROUP_MISMATCH"].includes(error.code);
+  if(!(error instanceof AIServiceError))return false;
+  // The fallback client wraps both errors. A truncated reply is still a signal to
+  // reduce the payload, but never split a refused or filtered request.
+  const codes=error instanceof AIRecoveryError?[error.primaryCode,error.secondaryCode]:[error.code];
+  if(codes.some(code=>/FILTER|REFUS|POLICY|BUDGET|QUOTA/.test(code)))return false;
+  return codes.some(code=>["INVALID_RESULT","EXAM_OUTPUT_LIMIT","EXAM_STOP_UNKNOWN","INCOMPLETE_RESPONSE","EXAM_GROUP_MISMATCH"].includes(code));
 }
 type StoredPage = ExamPage & {exam_id:string; sha:string; bytes:number; mime:string; attempts:number};
 function expandedRegion([left,top,right,bottom]:Region):Region {
@@ -195,8 +200,13 @@ export class Assessments {
       const context={subject:meta.subject,readingChecks,uploadNote};
       const key=digest(JSON.stringify(uploadNote?[p.sha,meta.subject,readingChecks,uploadNote]:[p.sha,meta.subject,readingChecks]));
       const legacyProgress=p.attempts>0&&db.prepare("SELECT 1 FROM analysis_cache WHERE key=?").get("marked-groups-v1:"+key+":index");
+      // Older failed whole-page handoffs recorded only AI_RECOVERY_FAILED.
+      // On explicit retry change strategy if no later whole-page read succeeded.
       const cutoff=p.attempts>0&&db.prepare(`SELECT 1 FROM homework_ai_calls WHERE page_id=? AND task='read_marked_exam'
-        AND error_code IN ('INVALID_RESULT','INCOMPLETE_RESPONSE','EXAM_OUTPUT_LIMIT','EXAM_STOP_UNKNOWN') LIMIT 1`).get(p.id);
+        AND (error_code IN ('INVALID_RESULT','INCOMPLETE_RESPONSE','EXAM_OUTPUT_LIMIT','EXAM_STOP_UNKNOWN')
+        OR (error_code='AI_RECOVERY_FAILED' AND NOT EXISTS (
+          SELECT 1 FROM homework_ai_calls a WHERE a.page_id=homework_ai_calls.page_id AND a.task='read_marked_exam' AND a.status='returned'
+        ))) LIMIT 1`).get(p.id);
       let first:z.infer<typeof markedPage>|undefined;
       try{
         first=legacyProgress?await this.readPageInGroups(execution,ai,image,key,context):
@@ -292,7 +302,10 @@ export class Assessments {
       if(!this.store.db.prepare("SELECT 1 FROM analysis_cache WHERE key=?").get(splitKey)){
         try{return await this.transcribeTargets(ai,pageId,context,targets,expand);}
         catch(error){
-          if(!needsSmallerExamRead(error)||targets.length<=1)throw error;
+          // A response timeout on a multi-question crop batch gets one smaller
+          // batch level. Never fan out connection outages or retry one item.
+          const timedOut=error instanceof AIRecoveryError&&error.secondaryCode==="RESPONSE_TIMEOUT"&&!key.includes(":part:");
+          if(targets.length<=1||(!timedOut&&!needsSmallerExamRead(error)))throw error;
           this.store.db.prepare("INSERT OR IGNORE INTO analysis_cache(key,result) VALUES(?,'true')").run(splitKey);
         }
       }

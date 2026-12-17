@@ -50,7 +50,7 @@
 }
 .choices :focus-visible + span { outline: 2px solid var(--accent); outline-offset: 2px; }
 .field { display: grid; gap: var(--form-label-gap); min-width: 0; }
-.field :is(input, textarea) {
+.field :is(input, textarea, select) {
   box-sizing: border-box;
   width: 100%;
   min-width: 0;
@@ -73,10 +73,7 @@
 .extra summary::-webkit-details-marker { display: none; }
 .extra summary svg { margin-left: auto; color: var(--muted); }
 .extra[open] summary svg { transform: rotate(180deg); }
-.fields { display: grid; gap: var(--form-row-gap); padding-block: 4px 14px; }
-@container (min-width: 34rem) {
-  .fields { grid-template-columns: repeat(3, minmax(0, 1fr)); }
-}
+.fields { display: grid; grid-template-columns:minmax(0,1fr); gap: var(--form-row-gap); padding-block: 4px 14px; }
 .actions { justify-content: flex-end; gap: 16px; }
 .panel .actions > button { width: auto; min-height: 44px; min-block-size: 44px; }
 .actions > button:first-child:not(:only-child) { padding-inline: 8px; }

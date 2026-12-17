@@ -1,8 +1,13 @@
+import { gradedAssignmentQuestions } from "../../domain/memo-assignment";
+import { reviewedCompletionQuestion } from "../../domain/homework-task-detail";
+import { isCorrectionSignTask } from "../../domain/submission-policy";
+import {initializeColumnLessons, learnFromColumnCorrection} from "./grading-lessons";
 import { agreedDictationCorrection } from "../../domain/dictation-agreement";
 import type { MistakeSort } from "../../domain/mistake-sort";
 import { isSignatureRecord, signatureRecord, signatureReview } from "../../domain/grading-signature";
 import type { HomeworkRule } from "../../domain/memory";
-import { LearnedMemories } from "./memory";
+import { SubjectSchema } from "../../domain/contracts";
+import { LearnedMemories, rememberCandidates, reviewConvention } from "./memory";
 import { reviewReadings } from "./grading-readings";
 import { mixedCalculationReading, singleCalculation, settleReviewedQuestion } from "../../domain/grading-decision";
 import { dictationPagePairs } from "../../domain/dictation-pages";
@@ -14,10 +19,12 @@ import { resolveUploadTarget } from "./upload-target";
 import { randomUUID, createHash } from "node:crypto";
 import { readFileSync, statSync } from "node:fs";
 import { join } from "node:path";
-import { canAdoptGradingReading, readingStageLabels, type GradingReading, GRADING_VERSION, GradingInspectionSchema, GradingVerificationSchema, GradingResultSchema, emptyCounts, type GradingResult, type GradingSummary, type GradingBatchView, type MistakeView } from "../../domain/grading";
+import { canAdoptGradingReading, readingStageLabels, type GradingReading, GRADING_VERSION, GradingInspectionSchema, GradingVerificationSchema, GradingResultSchema, emptyCounts, type InterruptedGrading, type GradingResult, type GradingSummary, type GradingBatchView, type MistakeView } from "../../domain/grading";
 import type { GradeReview, GradePreview } from "../../domain/grade-review";
 import { HomeworkError, type HomeworkStore } from "./store";
 import type { DailyReport } from "../../domain/homework";
+import { isCorrectionAssignment } from "../../domain/grading-verification";
+
 export function hasCountingDiagram(text: string) {
   return /数一数|图案|分组|圈一圈|圈出|每.{1,4}一份|(?:图形|图中|下图|图上).{0,12}(数量|个数|共有|一共|多少|分数)/u.test(text);
 }
@@ -27,7 +34,8 @@ const digest = (v: unknown) => createHash("sha256").update(JSON.stringify(v)).di
 export class GradingStore {
   private pageHashes = new Map<string, { stamp: string; hash: string }>();
   constructor(readonly store: HomeworkStore) {
-    store.db.exec(`CREATE TABLE IF NOT EXISTS grading_runs(id TEXT PRIMARY KEY,date TEXT NOT NULL,primary_page_id TEXT NOT NULL,source TEXT NOT NULL,active INTEGER NOT NULL DEFAULT 1,status TEXT NOT NULL DEFAULT 'queued',attempts INTEGER NOT NULL DEFAULT 0,next_at INTEGER NOT NULL DEFAULT 0,result TEXT,note TEXT NOT NULL DEFAULT '',created_at TEXT NOT NULL,updated_at TEXT NOT NULL);
+    store.db.exec(`CREATE TABLE IF NOT EXISTS grading_rule_origins(memory_id TEXT PRIMARY KEY,run_id TEXT NOT NULL,question_id TEXT NOT NULL);
+      CREATE TABLE IF NOT EXISTS grading_runs(id TEXT PRIMARY KEY,date TEXT NOT NULL,primary_page_id TEXT NOT NULL,source TEXT NOT NULL,active INTEGER NOT NULL DEFAULT 1,status TEXT NOT NULL DEFAULT 'queued',attempts INTEGER NOT NULL DEFAULT 0,next_at INTEGER NOT NULL DEFAULT 0,result TEXT,note TEXT NOT NULL DEFAULT '',created_at TEXT NOT NULL,updated_at TEXT NOT NULL);
       CREATE TABLE IF NOT EXISTS grading_diagnostics(run_id TEXT PRIMARY KEY REFERENCES grading_runs(id),code TEXT NOT NULL,stage TEXT NOT NULL,attempts INTEGER NOT NULL,failed_at TEXT NOT NULL,source TEXT NOT NULL);
       CREATE TABLE IF NOT EXISTS grading_reviews(id TEXT PRIMARY KEY,run_id TEXT NOT NULL REFERENCES grading_runs(id),question_id TEXT NOT NULL,previous_question TEXT NOT NULL,reason TEXT NOT NULL,created_at TEXT NOT NULL);
       CREATE TABLE IF NOT EXISTS grading_previews(id TEXT PRIMARY KEY,run_id TEXT NOT NULL REFERENCES grading_runs(id),question_id TEXT NOT NULL,base TEXT NOT NULL,payload TEXT NOT NULL,applied INTEGER NOT NULL DEFAULT 0,UNIQUE(run_id,question_id));
@@ -35,6 +43,7 @@ export class GradingStore {
       CREATE INDEX IF NOT EXISTS grading_queue ON grading_runs(active,status,next_at);
       CREATE TABLE IF NOT EXISTS grading_mistakes(id TEXT PRIMARY KEY,first_date TEXT NOT NULL,last_date TEXT NOT NULL,subject TEXT NOT NULL,title TEXT NOT NULL,page_id TEXT NOT NULL,payload TEXT NOT NULL,status TEXT NOT NULL DEFAULT 'verified');
       CREATE TABLE IF NOT EXISTS grading_occurrences(mistake_id TEXT NOT NULL REFERENCES grading_mistakes(id),run_id TEXT NOT NULL REFERENCES grading_runs(id),question_id TEXT NOT NULL,PRIMARY KEY(mistake_id,run_id,question_id));`);
+    store.transaction(() => initializeColumnLessons(store.db));
     store.db.exec("UPDATE grading_runs SET status='queued' WHERE status='running'");
     // Retain the original audit trail. Practice and the mistake book both select verified entries.
     const withdraw = store.db.prepare("UPDATE grading_mistakes SET status='withdrawn' WHERE id=?");
@@ -138,6 +147,32 @@ export class GradingStore {
     this.store.db.prepare("UPDATE grading_runs SET result=?,updated_at=? WHERE id=?").run(JSON.stringify(result),time,runId);
   }
 
+  // Repair only explicitly selected historic questions; cached model observations remain immutable.
+  repairCircleQuestions(runId:string,questionIds:string[]) {
+    return this.store.transaction(()=>{
+      const run=this.store.db.prepare("SELECT * FROM grading_runs WHERE id=? AND active=1 AND status='done'").get(runId) as (GradingRun & {date:string})|undefined;
+      if(!run?.result)throw new HomeworkError(409,"所选批次已更新。");
+      const result=GradingResultSchema.parse(JSON.parse(run.result)),source:GradingSource=JSON.parse(run.source);
+      const readings=reviewReadings(this.store.db,runId,result,true),changed:string[]=[];
+      const time=new Date(this.store.now()).toISOString();
+      for(const id of new Set(questionIds)){
+        const index=result.questions.findIndex(q=>q.id===id),q=result.questions[index];
+        if(q?.drawingAgreement&&q.verdict==="correct"&&!q.familyReview)continue;
+        if(!q||q.familyReview||!["uncertain","passedWithNote"].includes(q.verdict)||this.store.db.prepare("SELECT 1 FROM grading_previews WHERE run_id=? AND question_id=? AND applied=0").get(runId,id))throw new HomeworkError(409,"本题已有家长操作或不再待核对，请查看最新题卡。");
+        const updated=settleReviewedQuestion({...q,verdict:"uncertain"},readings?.[id]??[]);
+        if(!updated.drawingAgreement||updated.verdict!=="correct")throw new HomeworkError(409,"本题各轮尚不能证实数学条件一致。");
+        this.store.db.prepare("INSERT INTO grading_reviews(id,run_id,question_id,previous_question,reason,created_at) VALUES(?,?,?,?,?,?)").run(randomUUID(),runId,id,JSON.stringify(q),JSON.stringify({actor:"system",reason:"各轮圆心及半径或经过点一致，按数学条件合并措辞差异"}),time);
+        result.questions[index]=updated;this.syncMistake(run,source,updated);changed.push(id);
+        if(this.store.db.prepare("SELECT 1 FROM sqlite_master WHERE name='model_reviews' AND type='table'").get())this.store.db.prepare("UPDATE model_reviews SET outcome=? WHERE substr(key,66)=? AND probe=0 AND json_extract(result,'$.questionId')=?").run("数学条件一致，已判正确",runId,id);
+      }
+      if(changed.length){
+        this.store.db.prepare("UPDATE grading_runs SET result=?,updated_at=? WHERE id=?").run(JSON.stringify(GradingResultSchema.parse(result)),time,runId);
+        this.store.db.prepare("INSERT INTO task_completion_versions(date,revision) VALUES(?,1) ON CONFLICT(date) DO UPDATE SET revision=revision+1").run(run.date);
+      }
+      return changed;
+    });
+  }
+
   reuseCompleted(run: GradingRun): GradingResult | null {
     const source = JSON.parse(run.source) as GradingSource;
     if (!source.pages?.some(page => page.id === source.primaryPageId)) return null;
@@ -179,7 +214,7 @@ export class GradingStore {
       return retired;
     });
   }
-  queueDay(date: string, report: DailyReport | null) {
+  queueDay(date: string, report: DailyReport | null, onlyPage?:string) {
     if (!this.store.autoGradingEnabled) return;
     const scoped = this.selectedScope(report); report = scoped.report;
     const pages = this.store.uploads(date).filter(u => u.kind === "homework" && u.result).flatMap(u => (JSON.parse(u.result!).pages as { fileId: string; subject: string | null; book: string | null; printedPage?: string | null; dictationRole?: "wordList"|"answers"|"mixed"|"unknown"; content?: string }[]).map(p => {
@@ -197,10 +232,10 @@ export class GradingStore {
       if (run.status === "done" && run.result && JSON.parse(run.result).version !== GRADING_VERSION) return false;
       return source.pages?.some(p => p.id === source.primaryPageId);
     }).map(run => [this.contentKey(JSON.parse(run.source)), run]));
-    this.store.db.prepare("UPDATE grading_runs SET active=0 WHERE date=?").run(date);
+    this.store.db.prepare("UPDATE grading_runs SET active=0 WHERE date=? AND (? IS NULL OR primary_page_id=?)").run(date,onlyPage??null,onlyPage??null);
     const time = new Date(this.store.now()).toISOString();
     for (let index = 0; index < pages.length; index++) {
-      const primary = pages[index]; if (!primary.page || !primary.subject) continue;
+      const primary = pages[index]; if (onlyPage && primary.fileId!==onlyPage) continue; if (!primary.page || !primary.subject) continue;
       if (scoped.excluded.has(primary.fileId)) continue;
       const related = report?.tasks.filter(t => t.evidence.some(e => e.fileId === primary.fileId)) || [];
       const written = related.filter(task => isWrittenTask(task) && !Array.from(dictationPairs.get(task.id)?.values() ?? []).some(refs=>refs.has(primary.fileId)));
@@ -214,8 +249,9 @@ export class GradingStore {
       if (candidates.every(p => sheet(p) !== null)) candidates.sort((a, b) => Number(sheet(a)) - Number(sheet(b)));
       const position = candidates.findIndex(p => p.fileId === primary.fileId);
       const referenceIds = new Set(written.flatMap(task => [...(dictationPairs.get(task.id)?.get(primary.fileId) ?? [])]));
-      const neighbors = candidates.slice(Math.max(0, position - 1), position + 2);
-      const context = candidates.filter(p=>neighbors.includes(p) || referenceIds.has(p.fileId));
+      const correctionSet = written.length === 1 && isCorrectionAssignment(written[0].title, [written[0].requirement]);
+      const neighbors = correctionSet && candidates.length <= 6 ? candidates : candidates.slice(Math.max(0, position - 1), position + 2);
+      const context = [...neighbors, ...pages.filter(p=>p.page && referenceIds.has(p.fileId) && !neighbors.includes(p))];
       const source: GradingSource = { date, title: written.map(t => t.title).join("、") || primary.book || "已上传作业", subject: primary.subject, assigned: !!written.length, requirements: written.map(t => t.inferredScope ? `${t.requirement}；${t.inferredMeaning?.description||""}检查范围根据已传作业推断：${t.inferredScope.description}；${t.inferredScope.note}` : t.requirement), taskIds: written.map(t => t.id), primaryPageId: primary.fileId, pages: context.map(p => p.page!), expectedLabels: written.flatMap(t => t.writtenCompletion?.parts.filter(p => p.evidence.fileId === primary.fileId).map(p => p.label) || []) };
       if (referenceIds.size) source.dictationReferenceIds = [...referenceIds];
       if (primary.subject === "数学" && hasCountingDiagram([primary.content, ...source.expectedLabels].join(" "))) source.countDiagram = true;
@@ -270,6 +306,7 @@ export class GradingStore {
   save(run: GradingRun, result: GradingResult) {
     this.store.transaction(() => {
       const source = JSON.parse(run.source) as GradingSource;
+      result = { ...result, questions: gradedAssignmentQuestions(result.questions, source.requirements) };
       const reviews = reviewReadings(this.store.db, run.id, result);
       if (reviews) result = { ...result, questions: result.questions.map(q => settleReviewedQuestion(q, reviews[q.id] || [])) };
       result = {...result, questions:result.questions.map(q => isSignatureRecord(q) ? signatureRecord(q) : q)};
@@ -307,12 +344,17 @@ export class GradingStore {
     if(singleCalculation(q.question)&&mixedCalculationReading(reading))throw new HomeworkError(409,"本轮混入其他题的数值，不能作为这道题的正式结果。");
     return this.proposeReview(runId,questionId,base,{verdict:reading.verdict as "correct"|"wrong"|"blank"|"feedback",original:reading.studentAnswer,expected:reading.expectedAnswer,correction:"",evidence:reading.explanation||`家长采用「${readingStageLabels[stage]}」保存的结果。`,adoptedStage:stage,readingFingerprint:digest(reading)});
   }
-  proposeReview(runId: string, questionId: string, base: string, review: GradeReview): GradePreview {
-    const run = this.store.db.prepare("SELECT result FROM grading_runs WHERE id=? AND active=1 AND status='done'").get(runId) as {result:string} | undefined;
+  proposeReview(runId: string, questionId: string, base: string, review: GradeReview, parentWroteReason = false): GradePreview {
+    const run = this.store.db.prepare("SELECT result,source FROM grading_runs WHERE id=? AND active=1 AND status='done'").get(runId) as {result:string;source:string} | undefined;
     const current = run && GradingResultSchema.parse(JSON.parse(run.result)).questions.find(q => q.id === questionId);
     if (!current || digest(current) !== base) throw new HomeworkError(409,"这题的批改已更新，请打开最新题卡。");
     if (isSignatureRecord(current)) review = signatureReview(review);
     else if (review.verdict === "record") throw new HomeworkError(400,"请按孩子实际写下的答案核对本题。");
+    if (parentWroteReason && !isSignatureRecord(current)) {
+      const source:GradingSource = JSON.parse(run!.source);
+      const trigger=reviewConvention(source.subject,source.title,review.evidence);
+      if(trigger) review={...review,familyRuleTrigger:trigger};
+    }
     const id = randomUUID();
     this.store.db.prepare("INSERT INTO grading_previews(id,run_id,question_id,base,payload) VALUES(?,?,?,?,?) ON CONFLICT(run_id,question_id) DO UPDATE SET id=excluded.id,base=excluded.base,payload=excluded.payload,applied=0").run(id,runId,questionId,base,JSON.stringify(review));
     return { ...review, id, label: current.label, applied:false };
@@ -335,12 +377,32 @@ export class GradingStore {
         if(readings.length!==1||!canAdoptGradingReading(readings[0])||digest(readings[0])!==review.readingFingerprint)throw new HomeworkError(409,"本轮记录已更新，请重新预览后采用。");
       }
       const time = new Date(this.store.now()).toISOString();
+      if (review.familyRuleTrigger) {
+        const source:GradingSource = JSON.parse(run.source);
+        const trigger = reviewConvention(source.subject,source.title,review.evidence);
+        if(trigger && trigger === review.familyRuleTrigger) {
+          const existing=this.store.db.prepare("SELECT status,summary FROM learned_memories WHERE kind='homework_grading' AND subject=? AND trigger_key=? ORDER BY rowid DESC LIMIT 1").get(source.subject,trigger);
+          if(existing?.status === "revoked") receipt.memoryNotice="这类约定已停用，本次只更新题目。";
+          else {
+            // confirmReview already owns the write transaction.
+            const context={db:this.store.db,now:this.store.now,transaction:<T>(fn:()=>T)=>fn()};
+            const learned=rememberCandidates(context,[{kind:"homework_grading",subject:SubjectSchema.parse(source.subject),trigger,summary:review.evidence,evidenceQuote:review.evidence,confirmationQuote:null,replacesMemoryId:null}],review.evidence,run.date,[],true);
+            if(learned.saved[0]) this.store.db.prepare("INSERT INTO grading_rule_origins(memory_id,run_id,question_id) VALUES(?,?,?)").run(learned.saved[0].id,run.id,q.id);
+            receipt.memoryNotice=learned.saved.length || existing?.summary===review.evidence
+              ? `已记住，用于${source.subject}${trigger}。` : learned.notices[0] || "本次只更新题目。";
+          }
+          this.store.db.prepare("UPDATE grading_previews SET payload=? WHERE id=?").run(JSON.stringify({...review,memoryNotice:receipt.memoryNotice}),id);
+        }
+      }
       this.store.db.prepare("INSERT INTO grading_reviews(id,run_id,question_id,previous_question,reason,created_at) VALUES(?,?,?,?,?,?)").run(id,run.id,q.id,JSON.stringify(q),JSON.stringify({actor,review}),time);
       delete q.dictationCorrection;
+      delete q.drawingAgreement;
+      delete q.columnLocationUnconfirmed;
       Object.assign(q,{ studentAnswer:review.original,expectedAnswer:review.expected,explanation:review.evidence,verdict:review.verdict,verification:review.verdict==="feedback"?"subjective":"agreed",confidence:"high",familyReview:{correction:review.correction,evidence:review.evidence,...(review.adoptedStage?{adoptedStage:review.adoptedStage}:{})},cause:"原因待确认",causeExplanation:"",nextStep:"" });
       if(review.adoptedStage&&review.verdict==="feedback")q.kind="subjective";
       if (signature) Object.assign(q,signatureRecord(q));
       this.store.db.prepare("UPDATE grading_runs SET result=?,updated_at=? WHERE id=?").run(JSON.stringify(result),time,run.id);
+      if(!review.adoptedStage)learnFromColumnCorrection(this.store.db,id,run.id,JSON.parse(run.source),result,q);
       this.syncMistake(run,JSON.parse(run.source),q);
       this.store.db.prepare("UPDATE grading_previews SET applied=1,base=? WHERE id=?").run(digest(GradingResultSchema.parse(result).questions.find(item => item.id === q.id)),id);
       this.store.db.prepare("INSERT INTO task_completion_versions(date,revision) VALUES(?,1) ON CONFLICT(date) DO UPDATE SET revision=revision+1").run(run.date);
@@ -357,10 +419,34 @@ export class GradingStore {
       this.store.db.prepare("INSERT INTO grading_diagnostics(run_id,code,stage,attempts,failed_at,source) VALUES(?,?,?,?,?,'runtime') ON CONFLICT(run_id) DO UPDATE SET code=excluded.code,stage=excluded.stage,attempts=excluded.attempts,failed_at=excluded.failed_at,source=excluded.source").run(run.id, info.code, info.stage, run.attempts, failedAt);
     });
   }
+  private retryLimit(runId:string) {
+    const failure=this.store.db.prepare("SELECT stage,code FROM grading_diagnostics WHERE run_id=?").get(runId);
+    return failure && ["verification","recheck"].includes(String(failure.stage)) &&
+      ["INVALID_ENVELOPE","INVALID_RESULT","INCOMPLETE_RESPONSE","INVALID_GRADING_VERIFICATION","INVALID_GRADING_FOCUS"].includes(String(failure.code)) ? 7 : 6;
+  }
   retry(date: string, runId?: string) {
     if (!this.store.autoGradingEnabled) return 0;
     this.reconcileSelectedScope(date);
-    return Number(this.store.db.prepare("UPDATE grading_runs SET status='queued',next_at=0,note='' WHERE active=1 AND date=? AND status='failed' AND attempts<6 AND (? IS NULL OR id=?)").run(date, runId ?? null, runId ?? null).changes);
+    return this.store.transaction(()=>{
+      const failed=this.store.db.prepare("SELECT id,attempts,source FROM grading_runs WHERE date=? AND active=1 AND status='failed' AND (? IS NULL OR id=?)").all(date,runId??null,runId??null);
+      const retry=this.store.db.prepare("UPDATE grading_runs SET status='queued',next_at=0,note='' WHERE id=? AND status='failed'");
+      const saved = this.store.db.prepare("SELECT report FROM days WHERE date=?").get(date);
+      const report: DailyReport | null = saved?.report ? JSON.parse(String(saved.report)) : null;
+      let count = 0;
+      for (const row of failed) {
+        if (Number(row.attempts) >= this.retryLimit(String(row.id))) continue;
+        const source = JSON.parse(String(row.source)) as GradingSource;
+        if (report && isCorrectionAssignment(source.title, source.requirements) && report.tasks.some(task =>
+          source.taskIds.includes(task.id) && task.evidence.some(e => e.fileId === source.primaryPageId) &&
+          task.evidence.some(e => !source.pages.some(p => p.id === e.fileId)))) {
+          this.queueDay(date,report,source.primaryPageId);
+          const latest = this.store.db.prepare("SELECT id,status FROM grading_runs WHERE date=? AND primary_page_id=? AND active=1").get(date,source.primaryPageId);
+          if (latest?.id !== row.id) { if (latest?.status === "queued") count++; continue; }
+        }
+        count += Number(retry.run(row.id).changes);
+      }
+      return count;
+    });
   }
   summary(date: string): GradingSummary {
     const summary: GradingSummary = { ...emptyCounts(), enabled: this.store.autoGradingEnabled, pending: 0, failed: 0, pages: 0, finished: 0, incomplete: 0, tasks: {} };
@@ -368,7 +454,7 @@ export class GradingStore {
     for (const run of this.store.db.prepare("SELECT * FROM grading_runs WHERE date=? AND active=1 ORDER BY rowid").all(date) as (GradingRun & { active: number })[]) {
       const source = JSON.parse(run.source) as GradingSource; summary.pages++;
       const counts = emptyCounts(); let pending = 0, failed = 0, incomplete = 0;
-      if (run.status === "done" && run.result) { summary.finished++; const result = GradingResultSchema.parse(JSON.parse(run.result)); for (const q of result.questions) counts[isSignatureRecord(q) ? "feedback" : q.verdict]++; incomplete = result.scopeComplete ? 0 : 1; }
+      if (run.status === "done" && run.result) { summary.finished++; const result = GradingResultSchema.parse(JSON.parse(run.result)); for (const q of gradedAssignmentQuestions(result.questions, source.requirements)) counts[isSignatureRecord(q) ? "feedback" : q.verdict]++; incomplete = result.scopeComplete ? 0 : 1; }
       else if (run.status === "failed") failed++; else pending++;
       for (const key of Object.keys(counts) as (keyof typeof counts)[]) summary[key] = (summary[key] ?? 0) + counts[key];
       summary.pending += pending; summary.failed += failed; summary.incomplete += incomplete;
@@ -381,10 +467,51 @@ export class GradingStore {
     }
     return summary;
   }
-  results(date: string, taskId?: string): { summary: GradingSummary; batches: GradingBatchView[] } {
+  applyReviewedCompletion(date:string, task:DailyReport["tasks"][number]) {
+    const completion=task.writtenCompletion;
+    if (!isCorrectionSignTask(task) || task.coverage!=="complete" || task.missing.length ||
+        completion?.status!=="unclear" || !completion.parts.some(p=>p.status==="answered" && /签字|签名/.test(p.label))) return;
+    const outstanding=completion.parts.filter(p=>p.status!=="answered");
+    const [part]=outstanding;
+    if(outstanding.length!==1 || part.status!=="unclear" || !/红叉|勾叉|红笔|划改/.test(part.label) ||
+        /签字|签名|漏抄|缺页|漏写|未重写|未订正/.test(part.label) ||
+        !task.evidence.some(e=>e.fileId===part.evidence.fileId)) return;
+
+    const rows=this.store.db.prepare(`SELECT r.primary_page_id page,r.result,
+      (SELECT json_group_array(p.question_id) FROM grading_previews p WHERE p.run_id=r.id AND p.applied=1) reviewedIds
+      FROM grading_runs r
+      WHERE r.date=? AND r.active=1 AND r.status='done' AND r.primary_page_id=?
+      AND json_extract(r.source,'$.subject')=? AND EXISTS(SELECT 1 FROM json_each(r.source,'$.taskIds') WHERE value=?)
+`).all(date,part.evidence.fileId,task.subject,task.id);
+    const batches=rows.map(r=>({status:"done",primaryPageId:String(r.page),result:GradingResultSchema.parse(JSON.parse(String(r.result)))}));
+    const q=reviewedCompletionQuestion(part,batches);
+    if(!q || !rows.some(r=>(JSON.parse(String(r.reviewedIds)) as string[]).includes(q.id)))return;
+    const issue=part.label.normalize("NFKC").replace(/[\s“”「」]/gu,"");
+    const word=q.expectedAnswer.trim();
+    const tail=issue.replace(/^(?:第)?\d+(?:项|题|词)?[、.:：]?/u,"");
+    if(!word || !tail.startsWith(word) || !/^(?:处|旁|右侧|左侧|的)?(?:红叉|红笔|勾叉|划改)/u.test(tail.slice(word.length)))return;
+    task.writtenCompletion={...completion,status:"done",reason:`家长已确认「${q.label}」原答正确，签字已记录，其余项目均已完成。`,
+      parts:completion.parts.map(p=>p===part?{...p,status:"answered" as const}:p)};
+  }
+  archivedPages(date:string) {
+    const row=this.store.db.prepare("SELECT report FROM days WHERE date=?").get(date);
+    if(!row?.report) return [];
+    const {report}=this.selectedScope(JSON.parse(String(row.report)));
+    const archived=this.store.db.prepare(`SELECT g.primary_page_id AS pageId FROM grading_runs g
+      JOIN pages p ON p.id=g.primary_page_id WHERE g.date=? AND g.active=0 AND g.status='done' AND g.result IS NOT NULL
+      AND NOT EXISTS(SELECT 1 FROM grading_runs a WHERE a.date=g.date AND a.primary_page_id=g.primary_page_id AND a.active=1)
+      AND NOT EXISTS(SELECT 1 FROM homework_page_withdrawals w WHERE w.page_id=g.primary_page_id)
+      GROUP BY g.primary_page_id ORDER BY max(g.rowid) DESC`).all(date);
+    return archived.flatMap(row=>{
+      const task=report?.tasks.find(t=>isWrittenTask(t) && t.evidence.some(e=>e.fileId===row.pageId));
+      return task ? [{pageId:String(row.pageId),title:task.title,subject:task.subject}] : [];
+    });
+  }
+  results(date: string, taskId?: string, showFamilyRules=false): { summary: GradingSummary; batches: GradingBatchView[]; archivedPages?:ReturnType<GradingStore["archivedPages"]> } {
     const scope = taskId === undefined ? "" : " AND EXISTS (SELECT 1 FROM json_each(grading_runs.source, '$.taskIds') WHERE value=?)";
-    return { summary: this.summary(date), batches: (this.store.db.prepare("SELECT * FROM grading_runs WHERE date=? AND active=1" + scope + " ORDER BY rowid").all(date, ...(taskId === undefined ? [] : [taskId])) as (GradingRun & { primary_page_id: string })[]).map(run => { const source = JSON.parse(run.source) as GradingSource;
+    return { ...(showFamilyRules && !taskId ? {archivedPages:this.archivedPages(date)} : {}), summary: this.summary(date), batches: (this.store.db.prepare("SELECT * FROM grading_runs WHERE date=? AND active=1" + scope + " ORDER BY rowid").all(date, ...(taskId === undefined ? [] : [taskId])) as (GradingRun & { primary_page_id: string })[]).map(run => { const source = JSON.parse(run.source) as GradingSource;
       const result = run.result ? GradingResultSchema.parse(JSON.parse(run.result)) : null;
+      if (result) result.questions = gradedAssignmentQuestions(result.questions, source.requirements);
       const readings = reviewReadings(this.store.db, run.id, result, true);
       const reviewVersions = Object.fromEntries((result?.questions || []).map(q => [q.id,digest(q)]));
       for (const question of result?.questions || []) {
@@ -407,7 +534,21 @@ export class GradingStore {
         const q = result?.questions.find(item => item.id === row.question_id);
         if (q && reviewVersions[q.id] === row.base) previews[q.id] = {...(isSignatureRecord(q) ? signatureReview(JSON.parse(row.payload)) : JSON.parse(row.payload)),id:row.id,label:q.label,applied:false};
       }
-      return { taskIds: source.taskIds, rulesChanged: run.status === "done" && this.changedRules(source) !== null, reviewVersions, previews, readings, attempts: run.attempts, retryAllowed: run.status === "failed" && run.attempts < 6, failure: run.status === "done" ? null : this.failure(run.id), id: run.id, subject: source.subject, title: source.title, status: run.status, note: run.note, primaryPageId: run.primary_page_id, result }; }) };
+      const ruleUses = showFamilyRules && result ? new LearnedMemories(this.store).gradingUses(run.id).map(rule=>({
+        id:rule.id,trigger:rule.trigger,quote:rule.quote,sourceDate:rule.sourceDate
+      })) : [];
+      const interrupted = showFamilyRules && run.status === "failed" && !result ? this.interrupted(run.id, source.requirements) : undefined;
+      return { ...(interrupted ? {interrupted} : {}), ...(ruleUses.length ? {ruleUses} : {}), taskIds: source.taskIds, rulesChanged: run.status === "done" && this.changedRules(source) !== null, reviewVersions, previews, readings, attempts: run.attempts, retryAllowed: run.status === "failed" && run.attempts < this.retryLimit(run.id), failure: run.status === "done" ? null : this.failure(run.id), id: run.id, subject: source.subject, title: source.title, status: run.status, note: run.note, primaryPageId: run.primary_page_id, result }; }) };
+  }
+  private interrupted(runId: string, requirements: string[]): InterruptedGrading {
+    const cached = this.store.db.prepare("SELECT result FROM analysis_cache WHERE key=? AND json_valid(result)").get(`grade-first:${GRADING_VERSION}:${runId}`);
+    const inspection = cached && GradingInspectionSchema.safeParse(JSON.parse(String(cached.result))).data;
+    const rows = this.store.db.prepare("SELECT attempt,phase,status,error_code FROM homework_ai_calls WHERE run_id=? ORDER BY id").all(runId) as
+      (Omit<InterruptedGrading["calls"][number], "reason"> & {error_code: string})[];
+    return {
+      questions: gradedAssignmentQuestions(inspection?.questions ?? [], requirements).map(({label, studentAnswer, verdict, explanation}) => ({label, studentAnswer, verdict, explanation})),
+      calls: rows.map(({attempt, phase, status, error_code}) => ({attempt, phase, status, reason: status === "failed" ? gradingFailureText(error_code).reason : ""})),
+    };
   }
   private failure(runId: string): GradingFailure | null {
     const row = this.store.db.prepare("SELECT code,stage,failed_at,source FROM grading_diagnostics WHERE run_id=?").get(runId) as { code: string; stage: GradingStage; failed_at: string; source: GradingFailure["source"] } | undefined;

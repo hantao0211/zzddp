@@ -2,8 +2,9 @@
 import {useEffect,useState} from "react";
 import {accountRequest} from "./account-login";
 import {RewardNavBadge,useRewardInbox} from "./reward-inbox-context";
-import { Archive, ArrowRight, BookOpen, CircleAlert, ClipboardList, Pencil } from "lucide-react";
+import { Footprints, Archive, ArrowRight, BookOpen, CircleAlert, ClipboardList, Pencil } from "lucide-react";
 import type { HomeworkSnapshot } from "@/domain/homework";
+import {practiceRateLabel,type PracticeRates} from "@/domain/practice-room";
 import {EarningAmount} from "./earning-amount";
 import {StepAmount} from "./growth-tokens";
 type HomeStudyView = "grading" | "mistakes" | "practice" | "materials";
@@ -16,8 +17,8 @@ export function HomeStudyTools({ grading, homeworkReward, onNavigate, date }: {
 }) {
   const inbox=useRewardInbox();
   const claimable=inbox.data?.items.find(item=>item.kind==="practice"&&item.status==="claimable");
-  const [practicePoints,setPracticePoints]=useState<number|null>(null);
-  useEffect(()=>{let live=true;const load=()=>{accountRequest("reading/practice-reward-rules",undefined,"GET").then(r=>{if(live)setPracticePoints(r.dailyPoints);}).catch(()=>{if(live)setPracticePoints(null);});};load();window.addEventListener("xiaobu:reward-settings-updated",load);return()=>{live=false;window.removeEventListener("xiaobu:reward-settings-updated",load);};},[]);
+  const [practiceRules,setPracticeRules]=useState<PracticeRates|null>(null);
+  useEffect(()=>{let live=true;const load=()=>{accountRequest("reading/practice-reward-rules",undefined,"GET").then(r=>{if(live)setPracticeRules(r);}).catch(()=>{if(live)setPracticeRules(null);});};load();window.addEventListener("xiaobu:reward-settings-updated",load);return()=>{live=false;window.removeEventListener("xiaobu:reward-settings-updated",load);};},[]);
   const checked = grading && grading.correct + (grading.passedWithNote ?? 0) + grading.wrong + grading.blank + grading.uncertain + grading.feedback;
   const gradingNote = grading?.failed
     ? `${grading.failed}页批改未完成${grading.pending ? ` · ${grading.pending}页待批改` : ""}`
@@ -48,7 +49,7 @@ export function HomeStudyTools({ grading, homeworkReward, onNavigate, date }: {
         </button>)}
     </div>
     <div className="home-study-rewards" aria-label="小脚步奖励">
-      {practicePoints!==null&&<p><span>小练习三科合计每天最多攒</span> <EarningAmount value={practicePoints} date={date}/></p>}
+      {practiceRules&&<p><span><Footprints size={15} aria-hidden="true" style={{verticalAlign:"middle"}}/> 小练习{practiceRateLabel(practiceRules)}</span></p>}
       {homeworkReward?.eligible && <p className="study-homework-reward" role="status">
         <span>{homeworkReward.earned ? "作业完成奖励已到账" : "当天作业全部做完，攒"}</span>
         {homeworkReward.earned ? <StepAmount value={homeworkReward.points} signed/> : <EarningAmount value={homeworkReward.points} date={date}/>}

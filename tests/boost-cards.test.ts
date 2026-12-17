@@ -54,7 +54,9 @@ test("activity approvals keep original completion eligibility and limits, includ
 }finally{f.close();}});
 
 test("homework and practice receipts include the bonus without loosening daily caps",()=>{const f=fixture();try{f.enable();f.earn();f.s.enableHomeworkRewards();f.s.boosts.activate(f.s.boosts.state().cards[0].id,child);const timing={completedAt:f.now()};assert.equal(f.s.creditHomework(f.s.today(),1,timing),2);assert.equal(f.s.homeworkRewardStatus(f.s.today()).points,2);assert.equal(f.s.creditHomework(f.s.today(),2,timing),0);
- const practice=new PracticeRewards(f.s),id=randomUUID();assert.equal(practice.credit(id,"语文",f.s.today(),child.id,timing),4);assert.equal(practice.credit(id,"语文",f.s.today(),child.id,timing),4);assert.equal(practice.eligible("语文",f.s.today()),false);assert.equal(practice.credit(randomUUID(),"语文",f.s.today(),child.id,timing),0);
+ const practice=new PracticeRewards(f.s),id=randomUUID();assert.equal(practice.credit(id,"语文",f.s.today(),child.id,timing),4);assert.equal(practice.credit(id,"语文",f.s.today(),child.id,timing),4);assert.equal(practice.eligible("语文",f.s.today()),true);
+ for(let i=0;i<3;i++)assert.equal(practice.credit(randomUUID(),"英语",f.s.today(),child.id,timing),2);
+ assert.equal(practice.eligible("语文",f.s.today()),false);assert.equal(practice.credit(randomUUID(),"语文",f.s.today(),child.id,timing),0);
 }finally{f.close();}});
 
 test("card hours are frozen at issuance and parent permissions protect gift rules",()=>{const f=fixture();try{assert.throws(()=>f.s.boosts.setRules({enabled:true,readingDays:3,hours:2},child),/家长/);f.enable();const card=f.earn();f.s.boosts.setRules({enabled:false,readingDays:4,hours:1},parent);assert.equal(f.s.boosts.activate(card.id,child).hours,2);assert.equal(f.s.boosts.state().active?.hours,2);}finally{f.close();}});

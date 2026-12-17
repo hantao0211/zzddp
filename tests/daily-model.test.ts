@@ -62,10 +62,9 @@ test("a changed selection during input counting cannot dispatch the stale OpenAI
  const f=setup(t);await f.openai();f.state.holdCount=async()=>{f.set({dailyProvider:"deepseek",dailyModel:"deepseek-flash"});};const n=f.calls.filter(c=>c.url.endsWith("/responses")).length;
  await assert.rejects(f.policy.dailyClient().run("extract_homework",value,{}),/设置已更新/);assert.equal(f.calls.filter(c=>c.url.endsWith("/responses")).length,n);
 });
-test("OpenAI routine errors do not retry OpenAI again",async t=>{
+test("OpenAI routine errors retry DeepSeek once without repeating OpenAI",async t=>{
  const f=setup(t);await f.openai();f.set({dailyQuestions:3});const n=f.calls.length;
- f.state.failGeneration=true;await assert.rejects(f.policy.dailyClient().run("extract_homework",value,{}),/503/);assert.equal(f.calls.length,n+2);assert.equal(f.policy.overview().recent[0].status,"failed");
- assert.ok(f.calls.every(c=>c.url.includes("openai.com")));
+ f.state.failGeneration=true;assert.deepEqual(await f.policy.dailyClient().run("extract_homework",value,{}),{value:"done"});assert.equal(f.calls.length,n+3);assert.equal(f.policy.overview().recent[0].status,"done");assert.equal(f.policy.overview().recent[0].provider,"deepseek");
 });
 test("switching back to DeepSeek restores its endpoint without spending OpenAI routine budget",async t=>{
  const f=setup(t);await f.openai();await f.policy.save({...f.policy.policy,dailyProvider:"deepseek",dailyModel:"deepseek-flash",dailyQuestions:0});

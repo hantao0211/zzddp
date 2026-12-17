@@ -54,7 +54,7 @@ try {
       return json({summary:{...summary(),feedback:1,wrong:0},batches:[{id:"signature-run",title:"模拟作业",subject:"语文",status:"done",primaryPageId:"synthetic-page",
         reviewVersions:{[signature.id]:"c".repeat(64)},result:{version:"grading-v2",scopeComplete:true,note:"",questions:[signature]}}]});
     }
-    if (path.endsWith("/learning/grading")) return json({ summary: summary(), batches: [{ id: "synthetic-run", title: "数学练习", subject: "数学", attempts: failed ? 3 : 1, retryAllowed: failed, failure: failed ? { code: "INVALID_ENVELOPE", stage: "verification", failedAt: "2026-11-21T14:58:51.833Z", source: "runtime", reason: "AI返回的内容未能正常解析，没能读到可用的批改回复。", nextStep: "原件已保存，不用重新上传。可以请家长重试。" } : null, status: pending ? "queued" : failed ? "failed" : "done", note: pending && quotaPaused ? "今天的AI额度已用完，批改会在明天继续，原件已保存。" : failed ? "批改未完成，原件保留。" : "", primaryPageId: "synthetic-page", reviewVersions: {"synthetic-question-4":"b".repeat(64)}, readings: { "synthetic-question-4": ["verification","focusOne","focusTwo"].map((stage,i)=>({stage,studentAnswer:i===0?"甲":"乙",expectedAnswer:"乙",confidence:i===1?"medium":"high",verdict:"correct",explanation:"模拟观察记录"})) }, result: pending || failed ? null : { version: "grading-v1", scopeComplete: !partial, note: "", questions: currentQuestions() } }, { id: "synthetic-english", title: "英语练习", subject: "英语", status: "done", note: "", primaryPageId: "synthetic-english-page", result: { version: "grading-v1", scopeComplete: true, note: "", questions: [q("correct", 7)] } }] });
+    if (path.endsWith("/learning/grading")) return json({ summary: summary(), batches: [{ id: "synthetic-run", title: "数学练习", subject: "数学", attempts: failed ? 3 : 1, interrupted: failed && !child ? { questions:[q("uncertain",1)], calls:[1,2,3].map(attempt=>({attempt,phase:"verification",status:"failed",reason:"模拟解析失败"})) } : undefined, retryAllowed: failed, failure: failed ? { code: "INVALID_ENVELOPE", stage: "verification", failedAt: "2026-11-21T14:58:51.833Z", source: "runtime", reason: "AI返回的内容未能正常解析，没能读到可用的批改回复。", nextStep: "原件已保存，不用重新上传。可以请家长重试。" } : null, status: pending ? "queued" : failed ? "failed" : "done", note: pending && quotaPaused ? "今天的AI额度已用完，批改会在明天继续，原件已保存。" : failed ? "批改未完成，原件保留。" : "", primaryPageId: "synthetic-page", reviewVersions: {"synthetic-question-4":"b".repeat(64)}, readings: { "synthetic-question-4": ["verification","focusOne","focusTwo"].map((stage,i)=>({stage,studentAnswer:i===0?"甲":"乙",expectedAnswer:"乙",confidence:i===1?"medium":"high",verdict:"correct",explanation:"模拟观察记录"})) }, result: pending || failed ? null : { version: "grading-v1", scopeComplete: !partial, note: "", questions: currentQuestions() } }, { id: "synthetic-english", title: "英语练习", subject: "英语", status: "done", note: "", primaryPageId: "synthetic-english-page", result: { version: "grading-v1", scopeComplete: true, note: "", questions: [q("correct", 7)] } }] });
     if (path.endsWith("/learning/mistakes")) {
       const subject = url.searchParams.get("subject");
       const offset = Number(url.searchParams.get("offset"));
@@ -85,7 +85,7 @@ try {
       assert.equal(route.request().postDataJSON().id,reviewPreview.id);
       return json({...reviewPreview,applied:true});
     }
-    if (path.endsWith("/learning/grading/retry")) { failed = false; pending = true; return json({ queued: 1 }); }
+    if (path.endsWith("/learning/grading/retry-page")) { assert.deepEqual(route.request().postDataJSON(),{date:selectedDate,runId:"synthetic-run"}); failed = false; pending = true; return json({ queued: 1 }); }
     if (path.includes("/learning/pages/")) { photos++; return route.fulfill({ contentType: "image/png", body: Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+jA5sAAAAASUVORK5CYII=", "base64") }); }
     throw new Error("Unexpected simulated endpoint: " + path);
   });
@@ -475,7 +475,11 @@ try {
   await (await reveal("未批改")).click(); await rows.first().click();
   const failures = detail.getByRole("region",{name:"本页批改情况"});
   await failures.getByText("AI返回的内容未能正常解析，没能读到可用的批改回复。",{exact:true}).waitFor();
-  assert.match(await failures.innerText(),/已尝试3次.*独立复核/);
+  assert.match(await failures.innerText(),/独立复核时中断 · 已尝试 3 次/);
+  await failures.getByText("查看已保存的初批 · 1 题（待复核）").click();
+  await failures.getByText("第1题 · 初判无法判定").waitFor();
+  await failures.getByText("查看各次尝试").click();
+  for (const attempt of [1,2,3]) await failures.getByText(`第 ${attempt} 次 · 独立复核 · 失败`).waitFor();
   await failures.getByRole("button",{name:"和小步聊这页"}).click();
   assert.equal(await page.getByLabel("想问小步的问题").inputValue(),"");
   await page.getByRole("button",{name:"帮我看看这页原图"}).click();
@@ -483,7 +487,7 @@ try {
   await page.getByRole("button",{name:"关闭小助手"}).click();
   await failures.getByRole("button",{name:"查看原题照片"}).click();
   await failures.locator("img").waitFor();
-  await failures.getByRole("button",{name:"重试当天失败页"}).click();
+  await failures.getByRole("button",{name:"重试这页批改"}).click();
   await failures.getByRole("heading",{name:"等待批改"}).waitFor();
   quotaPaused=true;
   await failures.getByText("今天的AI额度已用完，批改会在明天继续，原件已保存。",{exact:true}).waitFor();
@@ -491,8 +495,8 @@ try {
   await page.goto(base,{waitUntil:"networkidle"});
   await page.getByRole("button",{name:"查看未完成原因",exact:true}).click();
   await rows.first().click();
-  assert.equal(await failures.getByRole("button",{name:"重试当天失败页"}).count(),0);
-  await failures.getByText("请家长处理重试，已有结果仍可查看。").waitFor();
+  assert.equal(await failures.getByRole("button",{name:"重试这页批改"}).count(),0);
+  await failures.getByText("原图已保存，家长可以重试这一页。").waitFor();
   await failures.getByRole("button",{name:"和小步聊这页"}).click();
   await page.getByRole("button",{name:"这页批改到哪一步了？"}).waitFor();
   await page.getByRole("button",{name:"关闭小助手"}).click();

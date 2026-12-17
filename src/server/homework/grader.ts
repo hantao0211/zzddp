@@ -1,18 +1,22 @@
+import { circleDrawingAgreement } from "../../domain/circle-agreement";
+import { COPY_COLUMN_CHECK, copiedWord, isChineseCopying, possibleColumnMixups, readsWholeColumn, unresolvedColumn } from "../../domain/copy-column-check";
 import { agreedWordCopies } from "../../domain/copy-agreement";
 import { agreedDictationCorrection } from "../../domain/dictation-agreement";
 import type { ReviewPolicy } from "../ai/review-policy";
 import { record } from "../diagnostics/events";
-import { assignmentRequirement, isMemoTrackingPart } from "../../domain/memo-assignment";
-import { blindGradingQuestions, reconcileFocusedQuestion, verificationPages } from "../../domain/grading-verification";
+import { isParentSigningPart } from "../../domain/grading-signature";
+import { assignmentRequirement, gradedAssignmentQuestions, isMemoTrackingPart } from "../../domain/memo-assignment";
+import { agreedRewrite, isCorrectionAssignment, blindGradingQuestions, reconcileFocusedQuestion, verificationPages } from "../../domain/grading-verification";
 import type { GradingStage } from "../../domain/grading-failure";
 import { mapParallel } from "../work/concurrency";
 import { HomeworkExecution } from "./execution";
 import { createHash } from "node:crypto";
-import { GradingInspectionSchema, GradingVerificationSchema, GRADING_VERSION, equivalentAnswer, printedUnitAgreement, reconcileQuestion, type GradingResult } from "../../domain/grading";
+import { GradingInspectionSchema, GradingVerificationSchema, GRADING_VERSION, equivalentAnswer, printedUnitAgreement, wordProblemAgreement, reconcileQuestion, type GradingResult } from "../../domain/grading";
 import { AIServiceError, type StructuredAI } from "../ai/provider";
 import { HomeworkError, type HomeworkStore } from "./store";
 import type { ImagePipeline } from "./images";
 import { hasCountingDiagram, type GradingSource } from "./grading-store";
+import { automaticAttemptLimit } from "../../domain/homework-usage";
 export class HomeworkGrader {
   private execution: HomeworkExecution;
   constructor(private store: HomeworkStore, ai: () => StructuredAI, private images: Pick<ImagePipeline, "images" | "countDetails">, execution?: HomeworkExecution, private modelPolicy?: ReviewPolicy) { this.execution = execution || new HomeworkExecution(store, ai); }
@@ -29,27 +33,53 @@ export class HomeworkGrader {
         const current = this.store.db.prepare("SELECT active FROM grading_runs WHERE id=?").get(run.id) as { active: number };
         if (!current.active) throw new HomeworkError(409, "这页的作业要求已更新，使用新的批改任务继续。");
       }, { date: source.date, title: source.title, runId: run.id, pageId: source.primaryPageId, attempt: run.attempts });
-      const expectedLabels = source.expectedLabels.filter(label => !source.requirements.some(req => isMemoTrackingPart(label, req)));
+      const expectedLabels = source.expectedLabels.filter(label => !isParentSigningPart(label) && !source.requirements.some(req => isMemoTrackingPart(label, req)));
       const { regradesRunId: _previousRun, ...assignment } = source;
       const inputSource = { ...assignment, expectedLabels, requirements: source.requirements.map(assignmentRequirement), pages: source.pages.map(p => ({ fileId: p.id, page: p.number })) };
       const { expectedLabels: _expectedLabels, taskIds: _taskIds, ...verificationSource } = inputSource;
+      const correctionTask = isCorrectionAssignment(source.title, inputSource.requirements);
       const primary = source.pages.find(p => p.id === source.primaryPageId)!;
       let details = source.countDiagram && this.images.countDetails ? await this.images.countDetails(primary) : [];
       const verificationImages = () => [...images(), ...details];
       const first = await this.cached(`grade-first:${GRADING_VERSION}:${run.id}`, async () => {
-        const value = await ai.run("grade_homework", GradingInspectionSchema, inputSource, verificationImages);
-        for (const q of value.questions) {
-          if (!q.evidence.some(e => e.fileId === source.primaryPageId) || q.evidence.some(e => !source.pages.some(p => p.id === e.fileId && (e.page === null || e.page === p.number)))) throw new AIServiceError("INVALID_GRADING_EVIDENCE", true, "批改题目没有对应原图。");
-        }
-        if (new Set(value.questions.map(q => q.label)).size !== value.questions.length) throw new AIServiceError("DUPLICATE_GRADING_QUESTION", true, "批改题号重复。");
-        return value;
+        const checked = GradingInspectionSchema.superRefine(value => {
+          for (const q of value.questions) {
+            if (!q.evidence.some(e => e.fileId === source.primaryPageId) || q.evidence.some(e => !source.pages.some(p => p.id === e.fileId && (e.page === null || e.page === p.number)))) throw new AIServiceError("INVALID_GRADING_EVIDENCE", true, "批改题目没有对应原图。");
+          }
+          if (new Set(value.questions.map(q => q.label)).size !== value.questions.length) throw new AIServiceError("DUPLICATE_GRADING_QUESTION", true, "批改题号重复。");
+        });
+        return ai.run("grade_homework", checked, inputSource, verificationImages);
       });
-      const questions = first.questions.map(q => ({ ...q, id: createHash("sha256").update(run.id + ":" + q.label).digest("hex") }));
+      const questions = gradedAssignmentQuestions(first.questions, source.requirements).map(q => ({ ...q, id: createHash("sha256").update(run.id + ":" + q.label).digest("hex") }));
       const locationVersion = source.pages.length > 1 ? "v3" : "v2";
-      const verify = (selected: Pick<typeof questions[number], "id" | "label" | "evidence">[], focus = false) => {
-        const pages = verificationPages(source.pages, source.primaryPageId, selected);
+      let suspectColumns = new Set<string>();
+      const verifyGroup = (selected: Pick<typeof questions[number], "id" | "label" | "evidence">[], round?: string) => {
+        const focus = !!round;
+        const columnOnly = focus && selected.every(q => suspectColumns.has(q.id));
+        const pages = columnOnly ? [primary] : verificationPages(source.pages, source.primaryPageId, selected, correctionTask);
         const metadata = { source: { ...verificationSource, pages: pages.map(p => ({ fileId:p.id, page:p.number })), focus }, questions: blindGradingQuestions(questions, selected) };
-        return ai.run("verify_homework_grading", GradingVerificationSchema, metadata, () => [...this.images.images(pages), ...details]);
+        const ids = new Set(selected.map(q => q.id));
+        const checked = GradingVerificationSchema.superRefine(value => {
+          if (value.checks.length !== ids.size || new Set(value.checks.map(q => q.questionId)).size !== ids.size || value.checks.some(q => !ids.has(q.questionId)))
+            throw new AIServiceError(focus ? "INVALID_GRADING_FOCUS" : "INVALID_GRADING_VERIFICATION", true, "复核结果没有逐题对应。");
+        });
+        return ai.run("verify_homework_grading", checked, metadata, () => [...this.images.images(pages), ...details], {round});
+      };
+      const lastFailure = run.attempts>1 ? this.store.db.prepare("SELECT stage,code FROM grading_diagnostics WHERE run_id=?").get(run.id) : null;
+      const verify = async (items: Parameters<typeof verifyGroup>[0], round?:string) => {
+        const retryStage = round ? "recheck" : "verification";
+        if (items.length<=4 || lastFailure?.stage!==retryStage ||
+          !["INVALID_RESULT","INVALID_ENVELOPE","INCOMPLETE_RESPONSE","INVALID_GRADING_VERIFICATION","INVALID_GRADING_FOCUS"].includes(String(lastFailure.code))) return verifyGroup(items,round);
+        const combined: Awaited<ReturnType<typeof verifyGroup>> = {scopeComplete:true,omittedLabels:[],checks:[]};
+        for(let i=0;i<items.length;i+=4){
+          const group=items.slice(i,i+4);
+          const key=["grade-part-v1",run.id,round??"verification",...group.map(q=>q.id)].join(":");
+          const part=await this.cached(key,()=>verifyGroup(group,round));
+          combined.checks.push(...part.checks);
+          combined.scopeComplete &&= part.scopeComplete;
+          combined.omittedLabels=[...new Set([...combined.omittedLabels,...part.omittedLabels])];
+        }
+        return combined;
       };
       let result: GradingResult = { version: GRADING_VERSION, scopeComplete: first.scopeComplete && !expectedLabels.length, note: first.note, questions: [] };
       const agreedReadings = new Set<string>();
@@ -61,31 +91,41 @@ export class HomeworkGrader {
         stage = "verification";
         const second = await this.cached(`grade-verify-blind-${locationVersion}:${GRADING_VERSION}:${run.id}`, async () => {
           // No first verdict or proposed reference answer is sent to the second solver.
-          const value = await verify(questions);
-          if (value.checks.length !== questions.length || new Set(value.checks.map(q => q.questionId)).size !== questions.length || value.checks.some(c => !questions.some(q => q.id === c.questionId))) throw new AIServiceError("INVALID_GRADING_VERIFICATION", true, "批改复核题目未完整对应。");
-          return value;
+          return verify(questions);
         });
-        result = { version: GRADING_VERSION, scopeComplete: first.scopeComplete && second.scopeComplete && !second.omittedLabels.length, note: [...new Set([first.note, ...second.omittedLabels.map(l => `尚未完整识别：${l}`)].filter(Boolean))].join("；"), questions: questions.map(q => {
+        if (isChineseCopying(source.subject, source.title) && source.familyRules?.some(rule => rule.convention === COPY_COLUMN_CHECK)) {
+          suspectColumns = possibleColumnMixups(source.primaryPageId, questions, second.checks);
+        }
+        if (isChineseCopying(source.subject, source.title)) {
+          for (const q of questions) {
+            const check = second.checks.find(c => c.questionId === q.id)!;
+            if (readsWholeColumn(q, check)) suspectColumns.add(q.id);
+          }
+        }
+        const omittedQuestions = second.omittedLabels.filter(label => !isParentSigningPart(label) && !source.requirements.some(req=>isMemoTrackingPart(label,req)));
+        result = { version: GRADING_VERSION, scopeComplete: first.scopeComplete && second.scopeComplete && !omittedQuestions.length, note: [...new Set([first.note, ...omittedQuestions.map(l => `尚未完整识别：${l}`)].filter(Boolean))].join("；"), questions: questions.map(q => {
           const check = second.checks.find(c => c.questionId === q.id)!;
-          const agreed = agreedDictationCorrection(source.subject, source.primaryPageId, q, check)
+          if (suspectColumns.has(q.id)) return unresolvedColumn(q);
+          const agreed = agreedRewrite(correctionTask, q, check) ?? agreedDictationCorrection(source.subject, source.primaryPageId, q, check)
             ?? agreedWordCopies(source.subject, source.primaryPageId, q, check);
           if (agreed) agreedReadings.add(q.id);
           return agreed ?? reconcileQuestion(q.id, q, check);
         }) };
 
         const policy=this.modelPolicy;
-        const recovered=policy?.recoveredGradingRound(run.id);
+        const recovered = policy?.recoveredGradingRound(run.id);
         if(policy && policy.policy.dailyQuestions>0){
           const crossChecks: typeof second.checks = [];
           for(const [i, graded] of result.questions.entries()){
-            if(graded.kind!=="objective" || agreedReadings.has(graded.id)) continue;
+            if(graded.kind!=="objective" || agreedReadings.has(graded.id) || suspectColumns.has(graded.id)) continue;
             const original=questions[i], blind=second.checks.find(c=>c.questionId===original.id)!;
             const opposed=[original.verdict,blind.verdict].includes("correct") && [original.verdict,blind.verdict].some(v=>v==="wrong" || v==="blank");
-            const distinct=!printedUnitAgreement(original,blind) && original.studentAnswer.trim()!==blind.studentAnswer.trim() && !equivalentAnswer(original.studentAnswer,blind.studentAnswer);
+            const wordingAgrees = graded.verification === "agreed" && (wordProblemAgreement(source.subject,original,blind) || circleDrawingAgreement(original.question,original,blind));
+            const distinct=!wordingAgrees && !printedUnitAgreement(original,blind) && original.studentAnswer.trim()!==blind.studentAnswer.trim() && !equivalentAnswer(original.studentAnswer,blind.studentAnswer);
             if(!opposed && !distinct) continue;
             routed.add(original.id);
             const evidenceIds=new Set([...original.evidence.map(e=>e.fileId), ...(source.dictationReferenceIds ?? [])]);
-            const pages=verificationPages(source.pages, source.primaryPageId, [original]).filter(p=>evidenceIds.has(p.id));
+            const pages=verificationPages(source.pages, source.primaryPageId, [original], correctionTask).filter(p=>correctionTask || evidenceIds.has(p.id));
             const target=blindGradingQuestions(questions,[original]);
             const photo=[...this.images.images(pages), ...(isFigureCount(original) ? details : [])];
             const identity=[pages.map((p)=>[this.store.file(p.file_id)?.sha256 ?? p.id,p.number]),source.subject,source.title,source.assigned,verificationSource.requirements,source.familyRules,original.label,i,...(locationVersion==="v3" ? [locationVersion] : [])];
@@ -98,7 +138,7 @@ export class HomeworkGrader {
             crossChecks.push(review.check);
             const a=reconcileFocusedQuestion(original,{...original,questionId:original.id},review.check,source.subject);
             const b=reconcileFocusedQuestion(original,blind,review.check,source.subject);
-            const chosen=[a,b].find((q,index)=>q.verification==="agreed" && (!distinct || equivalentAnswer((index===0?original:blind).studentAnswer,review.check.studentAnswer) || (index===0?original:blind).studentAnswer.trim()===review.check.studentAnswer.trim()));
+            const chosen=[a,b].find((q,index)=>q.verification==="agreed" && (!distinct || circleDrawingAgreement(original.question,index===0?original:blind,review.check) || equivalentAnswer((index===0?original:blind).studentAnswer,review.check.studentAnswer) || (index===0?original:blind).studentAnswer.trim()===review.check.studentAnswer.trim()));
             result.questions[i]=chosen ?? {...graded,verdict:"uncertain",confidence:"low",verification:"uncertain",explanation:"独立复核仍有分歧，留待确认。"};
             const verdict=result.questions[i].verdict;
             policy.outcome(review.key,verdict==="uncertain"?"仍待确认":verdict===original.verdict?"与初判一致":"已修正初判");
@@ -111,15 +151,30 @@ export class HomeworkGrader {
       if (pending.length) {
         stage = "recheck";
         const recheck = async (stage: string) => this.cached(`grade-focus-blind-${locationVersion}-${stage}:${GRADING_VERSION}:${run.id}`, async () => {
-          const value = await verify(pending, true);
-          if (value.checks.length !== pending.length || new Set(value.checks.map(q => q.questionId)).size !== pending.length || value.checks.some(c => !pending.some(q => q.id === c.questionId))) throw new AIServiceError("INVALID_GRADING_FOCUS", true, "自动复查未完整对应题目。");
-          return value;
+          return verify(pending, stage);
         });
-        const [one, two] = await mapParallel(["one", "two"], 2, recheck);
+        const failures: NonNullable<GradingResult["questions"][number]["recheckFailures"]> = [];
+        const checkedRecheck = async (round: string) => {
+          try { return await recheck(round); }
+          catch (error) {
+            if (!(error instanceof AIServiceError) || !error.retryable || run.attempts < automaticAttemptLimit(error.code)) throw error;
+            failures.push({round:round === "one" ? "focusOne" : "focusTwo",code:error.code});
+            return null;
+          }
+        };
+        const [one, two] = await mapParallel(["one", "two"], 2, checkedRecheck);
+        if (failures.length) result.note += (result.note ? "；" : "") + pending.length + "题的补充复查未完成，已保留初批和独立核对，需逐题确认。";
         result.questions = result.questions.map(q => {
           if (q.verdict !== "uncertain" || routed.has(q.id)) return q;
+          if (!one || !two) return {...q,recheckFailures:failures,
+            explanation:"初批和独立核对尚未判清这题，补充复查因服务中断未完成。请对照原图和已保存依据核对。"};
           const a = one.checks.find(c => c.questionId === q.id)!, b = two.checks.find(c => c.questionId === q.id)!;
-          return reconcileFocusedQuestion(questions.find(original => original.id === q.id)!, a, b, source.subject);
+          const original = questions.find(item => item.id === q.id)!;
+          if (suspectColumns.has(q.id)) {
+            const word = copiedWord(original.studentAnswer);
+            if (![a, b].every(check => copiedWord(check.studentAnswer) === word)) return unresolvedColumn(original);
+          }
+          return agreedRewrite(correctionTask, {...original,...a}, b) ?? reconcileFocusedQuestion(original, a, b, source.subject);
         });
       }
       const covered = new Set(first.questions.flatMap(q => q.sourcePartLabels));

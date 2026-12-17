@@ -1,4 +1,13 @@
+import { circleDrawingAgreement, isCircleDrawingQuestion } from "./circle-agreement";
 import type { GradedQuestion, GradingReading } from "./grading";
+
+export function sameChoice(label: string, a: string, b: string) {
+  if (!/选择|单选|辨音|选出/.test(label)) return false;
+  const parse=(v:string)=>/^([A-D])(?:\s*\(([^()]+)\))?$/i.exec(v.normalize("NFKC").trim());
+  const x=parse(a), y=parse(b);
+  return !!x && !!y && x[1].toUpperCase()===y[1].toUpperCase() &&
+    (!x[2] || !y[2] || x[2].trim().toLowerCase()===y[2].trim().toLowerCase());
+}
 
 export function numericSlots(text: string): string[] | undefined {
   const parts = text.normalize("NFKC").trim().split(/\s*[,、]\s*/);
@@ -47,7 +56,9 @@ function quote(text: string) {
 
 /** Settle completed objective reviews from the two independent, question-specific observations. */
 export function settleReviewedQuestion(q: GradedQuestion, readings: GradingReading[]): GradedQuestion {
-  if (q.kind !== "objective" || q.verdict !== "uncertain") return q;
+  if (q.kind !== "objective" || q.verdict !== "uncertain" || q.columnLocationUnconfirmed) return q;
+  if (!q.familyReview && new Set(readings.map(r=>r.stage)).size===readings.length && circleDrawingAgreement(q.question,...readings)) return {...q,verdict:"correct",verification:"agreed",confidence:"high",drawingAgreement:true,explanation:"各轮核对的圆心及半径（或圆经过的点）一致，符合题目要求。",cause:"原因待确认",causeExplanation:"",nextStep:""};
+  if (isCircleDrawingQuestion(q.question)) return q;
   if (singleCalculation(q.question) && readings.some(mixedCalculationReading)) {
     const scoped = readings.filter(r => !mixedCalculationReading(r));
     const [first, second] = scoped;
@@ -78,7 +89,7 @@ export function settleReviewedQuestion(q: GradedQuestion, readings: GradingReadi
   else if (x !== y) points.push("两次读到的作答分别为" + quote(x || "未读到作答") + "和" + quote(y || "未读到作答") + "。");
   if ([u, v].some(value => /(?:未提供|没有提供|无|缺少)(?:听写|目标|原始)?(?:词表|拼音)/u.test(value))) points.push("复核记录提到缺少听写词表或拼音。");
   else if (!readable(u) || !readable(v)) points.push("未取得可核对的参考答案。");
-  else if (u !== v && !(x === u && y === v)) points.push("两次复核给出的参考答案分别为" + quote(u) + "和" + quote(v) + "。");
+  else if (u !== v && !sameChoice(q.label+" "+q.question,u,v) && !(x === u && y === v)) points.push("两次复核给出的参考答案分别为" + quote(u) + "和" + quote(v) + "。");
   else if (u === v && x === y && x !== u && readable(x)) points.push("识读作答为" + quote(x) + "，参考答案为" + quote(u) + "，复核未能证实这处差异是作答错误。");
 
   if (a.verdict === "wrong" && b.verdict === "wrong" && q.studentAnswer !== "手写字暂未辨清") {

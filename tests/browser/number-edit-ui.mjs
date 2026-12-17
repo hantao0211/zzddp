@@ -24,7 +24,7 @@ for (const engine of [chromium, webkit]) {
     });
     await page.goto(new URL("/admin/", base).href);
     await page.getByRole("button", { name:"家庭设置", exact:true }).click();
-    const limit = page.getByLabel("每日自动复核上限（题）");
+    const limit = page.getByLabel("每日自动复核上限（次）");
     const budget = page.getByLabel("每月 OpenAI 预算（美元）");
     const save = page.getByRole("button", {name:"保存模型设置"});
     assert.equal(await limit.inputValue(), "0");

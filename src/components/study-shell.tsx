@@ -10,13 +10,17 @@ import { ProfileAvatarPicker } from "./profile-avatar-picker";
 import { avatarOption, defaultAvatar } from "@/domain/avatars";
 import type { Viewer } from "@/domain/accounts";
 import {RefreshLearningButton} from "./app-interactions";
+import {RequestCount,useParentRequests} from "./parent-requests";
+import {requestTotal} from "@/domain/parent-requests";
 import {useStudyNavigation} from "./study-navigation";
 export type StudyPage="home"|"reading"|"growth"|"mall"|"manage";
-type Props={viewer?:Pick<Viewer,"id"|"avatar"|"legacy">|null;page:StudyPage;children:ReactNode;className?:string;name?:string;roleLabel?:string;date?:string;parent?:boolean;pendingWishes?:number;onNavigate?:(page:"reading"|"growth"|"mall"|"manage")=>void;onLogout?:()=>Promise<void>};
+type Props={viewer?:Pick<Viewer,"id"|"avatar"|"legacy">|null;page:StudyPage;children:ReactNode;className?:string;name?:string;roleLabel?:string;date?:string;parent?:boolean;onNavigate?:(page:"reading"|"growth"|"mall"|"manage")=>void;onLogout?:()=>Promise<void>};
 /** Shared navigation is identical across the child's work, reading and reward spaces. */
-export function StudyShell({viewer,page,children,className="",name,roleLabel,date,parent=false,pendingWishes=0,onNavigate,onLogout}:Props){
+export function StudyShell({viewer,page,children,className="",name,roleLabel,date,parent=false,onNavigate,onLogout}:Props){
  useRewardInboxViewer(viewer?.id);
  const workspace=useStudyNavigation();
+ const {counts}=useParentRequests(parent&&(!workspace||workspace.page===page)?viewer?.id:undefined);
+ const total=requestTotal(counts);
  const nav=useRef<HTMLElement>(null);
  useEffect(()=>{
    const bar=nav.current, viewport=window.visualViewport;
@@ -72,6 +76,15 @@ export function StudyShell({viewer,page,children,className="",name,roleLabel,dat
  function routeClick(event:MouseEvent<HTMLAnchorElement>,next:StudyPage){if(!workspace||event.button!==0||event.metaKey||event.ctrlKey||event.shiftKey||event.altKey)return;event.preventDefault();workspace.navigate(next);}
  function navigate(event:MouseEvent<HTMLButtonElement>,next:"reading"|"growth"|"mall"|"manage"){event.currentTarget.closest("details")?.removeAttribute("open");if(workspace)workspace.navigate(next);else onNavigate?.(next);}
  function navigation(){return <><a href={home} onClick={homeClick} style={{position:"relative"}} className={`study-nav-item ${page==="home"?"active":""}`} aria-current={page==="home"?"page":undefined}><House aria-hidden="true"/><span>课业</span><RewardNavBadge scope="practice"/></a>{onNavigate?<><button style={{position:"relative"}} className={`study-nav-item ${page==="reading"?"active":""}`} aria-label="课外阅读" aria-current={page==="reading"?"page":undefined} onClick={e=>navigate(e,"reading")}><BookOpen aria-hidden="true"/><span>阅读</span><RewardNavBadge scope="reading"/></button><button style={{position:"relative"}} className={`study-nav-item ${page==="growth"?"active":""}`} aria-label="成长与奖励" aria-current={page==="growth"?"page":undefined} onClick={e=>navigate(e,"growth")}><Footprints aria-hidden="true"/><span>成长</span><RewardNavBadge scope="growth"/></button></>:<><a style={{position:"relative"}} className="study-nav-item" href={reading} onClick={event=>routeClick(event,"reading")} aria-label="课外阅读"><BookOpen aria-hidden="true"/><span>阅读</span><RewardNavBadge scope="reading"/></a><a className="study-nav-item" href={growth} onClick={event=>routeClick(event,"growth")} style={{position:"relative"}} aria-label="成长与奖励"><Footprints aria-hidden="true"/><span>成长</span><RewardNavBadge scope="growth"/></a></>}{onNavigate?<button style={{position:"relative"}} className={`study-nav-item ${page==="mall"?"active":""}`} aria-label="心愿商城" aria-current={page==="mall"?"page":undefined} onClick={e=>navigate(e,"mall")}><ShoppingBag aria-hidden="true"/><span>商城</span></button>:<a className="study-nav-item" href={`/reading/?view=mall${query?`&${query}`:""}`} onClick={event=>routeClick(event,"mall")} aria-label="心愿商城"><ShoppingBag aria-hidden="true"/><span>商城</span></a>}</>;}
- function manage(mobile=false){return parent&&onNavigate?<button className={`study-parent-link ${mobile?"study-parent-mobile":"study-parent-desktop"} ${page==="manage"?"active":""}`} aria-label="家长设置" onClick={e=>navigate(e,"manage")}><Settings2 aria-hidden="true"/><span>家长设置</span>{pendingWishes>0&&<small aria-label={`${pendingWishes}个待审批心愿`}>{pendingWishes}</small>}</button>:<a className={`study-parent-link ${mobile?"study-parent-mobile":"study-parent-desktop"}`} aria-label={parent?"家长管理":"家长入口"} href="/admin/"><Settings2 aria-hidden="true"/><span>{parent?"家长管理":"家长入口"}</span></a>;}
+ function manage(mobile=false){
+   const settings=parent&&onNavigate;
+   const label=settings?"家长设置":parent?"家长管理":"家长入口";
+   const props={
+     className:"study-parent-link "+(mobile?"study-parent-mobile":"study-parent-desktop")+(page==="manage"?" active":""),
+     "aria-label":total?label+"，"+total+" 项申请待处理":label
+   };
+   const content=<><Settings2 aria-hidden="true"/><span>{label}</span><RequestCount total={total}/></>;
+   return settings?<button {...props} onClick={e=>navigate(e,"manage")}>{content}</button>:<a {...props} href="/admin/">{content}</a>;
+ }
  return <div className={`study-shell ${className}`}>{avatarEditing&&canChooseAvatar&&<ProfileAvatarPicker key={viewer!.id} name={name||"我"} initial={avatar.id} close={()=>setAvatarEditing(false)}/>}<aside className="study-sidebar"><a className="study-brand" href={home} onClick={homeClick}><span><Sprout aria-hidden="true"/></span>小步学习</a><nav aria-label="主要学习导航">{navigation()}</nav><div className="study-sidebar-bottom">{manage()}<p>让每一步，<br/>都被看见。</p></div></aside><div className="study-workspace"><header className="study-topbar"><a className="study-brand study-brand-mobile" href={home} onClick={homeClick}><Sprout aria-hidden="true"/>小步学习</a><span className="study-tagline">属于我的，成长小手帐</span><div className="study-topbar-actions"><button className="study-chat-button" onClick={assistant} title="问问小步" aria-label="问问小步" aria-haspopup="dialog"><span className="study-chat-avatar" aria-hidden="true"><XiaobuMascot/><span className="study-chat-mark"><MessageCircleMore/></span></span><span>问问小步</span></button><TutorialButton key={page} topic={page==="manage"?"growth":page}/><RefreshLearningButton/>{name?<details className="study-account"><summary aria-label={`${name}${roleLabel?` · ${roleLabel}`:""}的账号菜单`}><span className="study-profile-icon study-journal-avatar" role="img" aria-label={`头像：${avatar.label}`}><JournalAvatar id={avatar.id} /></span><span className="study-profile-name">{name}</span><ChevronDown aria-hidden="true"/></summary><div className="study-account-popover"><strong>{name}</strong>{roleLabel&&<p>{roleLabel}</p>}{canChooseAvatar&&<button onClick={e=>{e.currentTarget.closest("details")?.removeAttribute("open");setAvatarEditing(true);}}><Smile size={17} aria-hidden="true"/>换个表情</button>}{onLogout&&<button onClick={async e=>{e.currentTarget.closest("details")?.removeAttribute("open");await onLogout();}}><LogOut size={17} aria-hidden="true"/>退出账号</button>}</div></details>:<span className="study-login-caption">我的学习空间</span>}{manage(true)}</div></header><BoostStatusStrip/>{children}</div><nav ref={nav} className="study-bottom-nav" aria-label="底部学习导航">{navigation()}</nav></div>;
 }

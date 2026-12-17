@@ -5,7 +5,9 @@ export const practiceSheetCSS = `
 .practice-document-sheet,.practice-document-sheet * { box-sizing:border-box; }
 .practice-document-sheet { max-width:180mm; margin:0 auto; color:#222; background:#fff; font:15px/1.55 "Songti SC","SimSun","WenQuanYi Zen Hei",serif; overflow-wrap:anywhere; }
 body.practice-document-sheet { margin:20px auto; padding:0 12px; }
-.practice-document-heading { border-bottom:1px solid #444; padding-bottom:8px; }
+.practice-document-heading .xb-paper-code { float:right; display:block; width:25mm; height:25mm; margin:0 0 2mm 2mm; background:white; shape-rendering:crispEdges; }
+.practice-document-heading .xb-paper-id { font:11px/1.4 monospace; color:#333; }
+.practice-document-heading { min-height:28mm; border-bottom:1px solid #444; padding-bottom:8px; }
 .practice-document-heading p { margin:3px 0; font-size:12px; }
 .practice-document-heading :is(h1,h2) { display:block; margin:0 0 5px; font-size:22px; line-height:1.3; }
 .practice-document-sheet article { break-inside:avoid; margin-top:14px; }

@@ -342,6 +342,7 @@ export class ReviewPolicy {
 const probeImage:AIImage={fileId:"model-test",mimeType:"image/png",base64:"iVBORw0KGgoAAAANSUhEUgAAAEgAAABICAIAAADajyQQAAAAdUlEQVR4nO3PgQ3DMADDsPz/9PZEh8kpDR1gns+lO/8+8KuBrQ1sbWBrA1vbi2Hn5AIDiwQGFgkMLBIYWCQwsEhgYJHAwCKBgUUCA4sEBhYJDCwSGFgkMLBIYGCRwMAigYFFegY2OrC1ga0NbG1gawNb27WwL3ta1mozrQ5qAAAAAElFTkSuQmCC"};
 
 const retryTitles: Record<AITask,string> = {
+  season_plan:"假期计划整理",season_check:"假期作业完成检查",
   transcribe_essay:"作文原文整理",
   recognize_memo:"备忘录识别", extract_homework:"作业识别", organize_homework:"作业整理",
   inspect_study_traces:"预习复习检查", assess_written_completion:"作业完成检查", recheck_written_parts:"作答位置核对",

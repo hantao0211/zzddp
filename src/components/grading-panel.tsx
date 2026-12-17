@@ -11,13 +11,14 @@ import { HomeworkPhoto } from "./homework-photo";
 import { PhotoPreviewButton } from "./photo-preview";
 import { pagePhotoUrl } from "@/services/homework-photo";
 import { gradingDisplayQuestion, gradingTakeaway, mistakeQuestionSummary } from "@/domain/grading-display";
-import { GRADING_STAGE_LABELS } from "@/domain/grading-failure";
 import { gradingProgressText } from "@/domain/grading-progress";
-import { useEffect, useRef, useState } from "react";
+import { MistakeReview } from "./mistake-review";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { homeworkPost, homeworkRequest } from "@/services/homework-gateway";
 import { readingStageLabels, gradingReadingTitle } from "@/domain/grading";
+import { FailedPage, GradingRuleEvidence, GradingRecheckFailures } from "./task-grading-review";
 import type { GradedQuestion, GradingReading, GradingBatchView, GradingSummary, MistakeView } from "@/domain/grading";
-import { Image, ChevronLeft, ChevronRight, ChevronUp, MessageCircle, PencilLine, Lightbulb, X } from "lucide-react";
+import { BookOpen, Image, ChevronLeft, ChevronRight, ChevronUp, MessageCircle, PencilLine, Lightbulb, X } from "lucide-react";
 import type { MistakeSort } from "@/domain/mistake-sort";
 import { isSignatureRecord } from "@/domain/grading-signature";
 import { MistakeSortControls } from "./mistake-sort-controls";
@@ -47,6 +48,9 @@ function Explanation({detailMode,label,children}: {detailMode:boolean;label:stri
 }
 export function QuestionCard({ showChat = true, question, date, subject, title, pageId, imageUrl, displayLabel, preview, runId, version, canConfirm = false, detailMode = false, readings = [] }: { showChat?: boolean; detailMode?: boolean; runId?: string; version?: string; preview?: GradePreview; canConfirm?: boolean; readings?: GradingReading[]; question: GradedQuestion; date: string; subject: string; title?: string; pageId: string; imageUrl?: string; displayLabel?: string }) {
   const q = gradingDisplayQuestion(question);
+  const editorRef=useRef<import("./grade-review-preview").FamilyGradeReviewHandle>(null);
+  const [usingReading,setUsingReading]=useState(false);
+  useEffect(()=>setUsingReading(false),[version,question.id]);
   const signature = isSignatureRecord(q);
   const takeaway = signature ? "" : gradingTakeaway(q, readings);
   const [tab,setTab] = useState<"result"|"photo"|"review">("result");
@@ -60,10 +64,11 @@ export function QuestionCard({ showChat = true, question, date, subject, title, 
       <button type="button" aria-pressed={tab === "photo"} onClick={() => setTab("photo")}>原题照片</button>
       {(preview || (canConfirm && version)) && <button type="button" aria-pressed={tab === "review"} onClick={() => setTab("review")}>{preview ? "更正建议" : "家长核对"}</button>}
     </div>}
-    {preview && !preview.adoptedStage && (!detailMode || tab === "review") && <GradeReviewPreview key={preview.id} preview={preview} canConfirm={canConfirm} />}
+    {preview && !usingReading && !preview.adoptedStage && (!detailMode || tab === "review") && <GradeReviewPreview key={preview.id} preview={preview} canConfirm={canConfirm} />}
     {(!detailMode || tab === "result") && <Explanation detailMode={detailMode} label={(q.verdict === "uncertain" || q.verdict === "passedWithNote") && readings.length ? "查看复核记录" : "查看详情"}>
       {!detailMode && <p className="grade-source">{date} · {subject}{title && ` · ${title}`}</p>}
       <p className="grade-stem">{q.question}</p>
+      <GradingRecheckFailures question={q}/>
       <dl className="grade-answers">
         <div><dt><PencilLine aria-hidden="true" />{signature ? "签名及日期" : q.verdict === "uncertain" ? "AI 读到的作答" : "识别到的作答"}</dt><dd>{q.studentAnswer || "未填写或未识别清楚"}</dd></div>
         {q.expectedAnswer && q.verdict !== "uncertain" && q.verdict !== "passedWithNote" && <div><dt><Lightbulb aria-hidden="true" />{q.verdict === "feedback" ? "参考思路" : "参考答案"}</dt><dd>{q.expectedAnswer}</dd></div>}
@@ -71,7 +76,7 @@ export function QuestionCard({ showChat = true, question, date, subject, title, 
       {readings.map(r => <div key={r.stage} className="grade-reading"><strong>{gradingReadingTitle(r)}</strong>
         <p>AI 读到：{r.studentAnswer || "未辨清"} · {filterLabels[r.verdict]} · 把握{{ high: "高", medium: "中", low: "低" }[r.confidence]}</p>
         {r.explanation && <p>{r.explanation}</p>}
-        {!signature && canConfirm && runId && version && <GradingRoundAdoption runId={runId} questionId={q.id} version={version} reading={r} adoptedStage={q.familyReview?.adoptedStage}/>}
+        {!signature && canConfirm && runId && version && <GradingRoundAdoption runId={runId} questionId={q.id} version={version} reading={r} adoptedStage={q.familyReview?.adoptedStage} questionLabel={q.label} onUseForReview={reading=>{setTab("review");editorRef.current?.fillFromReading(reading);}}/>}
       </div>)}
       {q.explanation && q.explanation !== takeaway && !(q.verdict === "uncertain" && q.explanation === "两次识别或独立解答未取得一致结果，尚未判对错。") && <p>{q.explanation}</p>}
       {q.verdict === "wrong" && <div className="grade-cause"><strong>可能的错因 · {q.cause}</strong><p>{q.causeExplanation || "仅凭这一次作答还不能确定原因。"}</p>{q.nextStep && <><strong>下一步怎么做</strong><p>{q.nextStep}</p></>}</div>}
@@ -79,7 +84,7 @@ export function QuestionCard({ showChat = true, question, date, subject, title, 
     </Explanation>}
     {detailMode ? <>{tab === "photo" && <Photo id={pageId} url={imageUrl} alwaysOpen />}{tab === "result" && chat}</> :
       <div className="grade-question-actions"><Photo id={pageId} url={imageUrl} />{chat}</div>}
-    {canConfirm && version && runId && <div hidden={detailMode && tab !== "review"}><FamilyGradeReview signature={signature} initiallyOpen={detailMode && !preview} key={version + (preview?.id || "")} runId={runId} questionId={question.id} version={version} initial={{original:q.studentAnswer,expected:q.expectedAnswer,correction:q.familyReview?.correction || ""}} /></div>}
+    {canConfirm && version && runId && <div hidden={detailMode && tab !== "review"}><FamilyGradeReview onImportReading={()=>setUsingReading(true)} editorRef={editorRef} questionLabel={q.label} decisionReadings={readings.length?readings:undefined} signature={signature} initiallyOpen={detailMode && !preview} key={version + (preview?.id || "")} runId={runId} questionId={question.id} version={version} initial={{original:q.studentAnswer,expected:q.expectedAnswer,correction:q.familyReview?.correction || ""}} /></div>}
   </article>;
 }
 function pageStatus(batch: GradingBatchView) {
@@ -118,7 +123,7 @@ export function GradingPanel({ date, canManage = true, focusFailures = false }: 
   const [selected, setSelected] = useState<RowId | null>(null);
   const navigation = useRef<RowId[]>([]);
   const opener = useRef<HTMLButtonElement | null>(null);
-  const [data, setData] = useState<{ summary: GradingSummary; batches: GradingBatchView[] } | null>(null), [error, setError] = useState("");
+  const [data, setData] = useState<{ summary: GradingSummary; batches: GradingBatchView[]; archivedPages?:{pageId:string;title:string;subject:string}[] } | null>(null), [error, setError] = useState("");
   const [filter, setFilter] = useState<GradingFilter>(focusFailures ? "ungraded" : "attention"), [retrying, setRetrying] = useState(false);
   useEffect(() => {
     let live = true; setData(null); setError("");
@@ -134,6 +139,18 @@ export function GradingPanel({ date, canManage = true, focusFailures = false }: 
     setFilter(current => current === next ? "all" : next);
     setPage(0);
   }
+  const openedFromMemory=useRef("");
+  useEffect(()=>{
+    const query=new URLSearchParams(location.search);
+    const id=query.get("gradingRun");
+    if(!data || !id || query.get("studyDate")!==date || openedFromMemory.current===id) return;
+    openedFromMemory.current=id;
+    const batch=data.batches.find(b=>b.id===id);
+    if(!batch){setError("这次批改已更新，请查看当天最新题卡。");return;}
+    const items=batch.result?.questions.map(q=>({batchId:id,questionId:q.id})) || [];
+    navigation.current=items.length ? items : [{batchId:id}];
+    setSelected(navigation.current.find(item=>item.questionId===query.get("question")) ?? navigation.current[0]);
+  },[data,date]);
   const batches = data?.batches ?? [];
   const ungradedPages = batches.filter(batch => batch.status !== "done" || !batch.result?.scopeComplete);
   const isCategory = filter !== "all" && filter !== "attention" && filter !== "ungraded";
@@ -180,6 +197,14 @@ export function GradingPanel({ date, canManage = true, focusFailures = false }: 
     {error && <p role="alert" className="form-error">{error}</p>}
     {!data ? <p>正在读取批改记录…</p> : !data.summary.enabled ? <p>自动批改尚未启用。</p> : <>
       <GradingFilters value={filter} onChange={chooseFilter} summary={data.summary} ungraded={ungradedPages.length} />
+      {canManage && data.archivedPages?.map(p=><article key={p.pageId}>
+        <strong>{p.subject} · {p.title}</strong><p>这页有历史批改，当前清单里还没有题卡。</p>
+        <PhotoPreviewButton src={pagePhotoUrl(p.pageId,"full")} alt={p.title+"原图"}>查看原图</PhotoPreviewButton>
+        <button type="button" className="button secondary" disabled={retrying} onClick={async()=>{
+          setRetrying(true);try{await homeworkPost("/grading/restore-page",{date,pageId:p.pageId});setData(await homeworkRequest(`/grading?date=${date}`));setError("");}
+          catch(e){setError(e instanceof Error?e.message:"暂时无法恢复这页批改");}finally{setRetrying(false);}
+        }}>按当前要求恢复本页批改</button>
+      </article>)}
       {!data.batches.length && <div><p>还没有批改记录。新上传的书面作业会自动处理；已上传的作业可以直接开始，无需重新上传。</p>{canManage && <button className="button primary" disabled={retrying} onClick={async () => { setRetrying(true); try { await homeworkPost("/grading/start", { date }); setError(""); } catch (e) { setError(e instanceof Error ? e.message : "暂时无法开始批改"); } finally { setRetrying(false); } }}>批改这一天的作业</button>}</div>}
       {!!batches.length && <h3 ref={listHeading} tabIndex={-1} className="grade-list-caption">{filter === "ungraded" ? `未批改 · ${ungradedPages.length}页` : isCategory ? `只看${filterLabels[filter]} · ${shownCount}题` : `${filter === "all" ? "全部题目" : "需要留意"} · ${shownCount}题`}</h3>}
       {!!batches.length && !rows.length && <p className="grade-filter-empty">{filter === "ungraded" ? "暂无未批改的页面。" : filter === "feedback" ? "暂无点评。" : isCategory ? `暂无${filterLabels[filter]}的题目。` : "当前没有需要留意的题。"}</p>}
@@ -207,6 +232,7 @@ export function GradingPanel({ date, canManage = true, focusFailures = false }: 
       }} position={selectedIndex} count={navigation.current.length} move={index => setSelected(navigation.current[index])} itemKey={JSON.stringify(selected)}>
         {selectedBatch && (selectedQuestion || !selected.questionId) ? <>
           <p className="grade-detail-source">{date.replaceAll("-","/")} · {selectedBatch.subject} · {selectedBatch.title}</p>
+          <GradingRuleEvidence rules={selectedBatch.ruleUses}/>
           {selectedBatch.rulesChanged && <div className="grade-explanation">
             <small>这页批改后，家庭约定有更新。</small>
             {canManage && <button type="button" className="text-button" disabled={retrying} onClick={async () => {
@@ -223,26 +249,14 @@ export function GradingPanel({ date, canManage = true, focusFailures = false }: 
           {selectedQuestion ? <QuestionCard detailMode key={JSON.stringify(selected)} question={selectedQuestion} preview={selectedBatch.previews?.[selectedQuestion.id]} runId={selectedBatch.id} version={selectedBatch.reviewVersions?.[selectedQuestion.id]} canConfirm={canManage} readings={selectedBatch.readings?.[selectedQuestion.id]} date={date} subject={selectedBatch.subject} title={selectedBatch.title} pageId={selectedBatch.primaryPageId} /> :
             <section className="grade-page-detail" aria-label="本页批改情况">
               <h3>{pageStatus(selectedBatch)}</h3>
-              {selectedBatch.status === "failed" ? <>
-                <p>{selectedBatch.failure?.reason || "这份旧记录没有保存具体失败原因。"}</p>
-                <p>{selectedBatch.failure?.nextStep || "原件已保存，可请家长重试。"}</p>
-                {selectedBatch.attempts !== undefined && <small>已尝试{selectedBatch.attempts}次{selectedBatch.failure && ` · ${GRADING_STAGE_LABELS[selectedBatch.failure.stage]}`}</small>}
-                {selectedBatch.retryAllowed === false && <p>本页已达到重试上限。</p>}
-                {canManage && batches.some(b => b.status === "failed" && b.retryAllowed !== false) && <button type="button" className="button primary compact" disabled={retrying} onClick={async () => {
-                  setRetrying(true);
-                  try { await homeworkPost("/grading/retry",{date}); setError(""); }
-                  catch(e) { setError(e instanceof Error ? e.message : "暂时不能重试"); }
-                  finally { setRetrying(false); }
-                }}>重试当天失败页</button>}
-                {!canManage && <p>请家长处理重试，已有结果仍可查看。</p>}
-              </> : <p>{selectedBatch.note || (selectedBatch.status === "done" ? selectedBatch.result?.scopeComplete ? "本页已完成批改。" : "本页已有部分结果，可在全部题目中查看。" : progressText)}</p>}
+              {selectedBatch.status === "failed" ? <FailedPage key={selectedBatch.id} date={date} batch={selectedBatch} canManage={canManage} showPhoto={false} label=""/> : <p>{selectedBatch.note || (selectedBatch.status === "done" ? selectedBatch.result?.scopeComplete ? "本页已完成批改。" : "本页已有部分结果，可在全部题目中查看。" : progressText)}</p>}
               {error && <p role="alert">{error}</p>}
               <button className="text-button" type="button" onClick={() => window.dispatchEvent(new CustomEvent("xiaobu:ask-homework", { detail: {
                 date, gradingTopic: { batchId: selectedBatch.id, pageId: selectedBatch.primaryPageId, label: `${selectedBatch.subject} · ${selectedBatch.title}`.slice(0,400), stem: pageStatus(selectedBatch) },
               } }))}><MessageCircle size={17} aria-hidden="true" />和小步聊这页</button>
               <Photo key={selectedBatch.id} id={selectedBatch.primaryPageId} />
             </section>}
-          {(selectedBatch.note || selectedBatch.result?.note) && <details className="grade-batch-note"><summary>查看这页的批改说明</summary><p>{selectedBatch.result?.note || selectedBatch.note}</p></details>}
+          {selectedBatch.status !== "failed" && (selectedBatch.note || selectedBatch.result?.note) && <details className="grade-batch-note"><summary>查看这页的批改说明</summary><p>{selectedBatch.result?.note || selectedBatch.note}</p></details>}
         </> : <p>这条记录已经更新，请返回列表查看。</p>}
       </GradeDetail>}
     </>}
@@ -261,8 +275,8 @@ function mistakeSourceLabel(item: MistakeView, compact = false) {
 }
 type MistakeFilters = { subject: PracticeSubject | ""; scope: LearningScope | ""; sort: MistakeSort; more?:Selections };
 
-function readMistakes(filters: MistakeFilters, offset: number, signal: AbortSignal) {
-  const query = new URLSearchParams({ offset: String(offset), limit: String(MISTAKE_PAGE_SIZE), sort: filters.sort });
+function readMistakes(filters: MistakeFilters, offset: number, signal: AbortSignal, limit=MISTAKE_PAGE_SIZE) {
+  const query = new URLSearchParams({ offset: String(offset), limit: String(limit), sort: filters.sort });
   if (filters.subject) query.set("subject", filters.subject);
   if (filters.scope) query.set("scope", filters.scope);
   if(filters.more){
@@ -335,9 +349,11 @@ function MistakeScopeEditor({ item, close, saved }: {
   </dialog>;
 }
 
-export function MistakeBook({ canManage = false }: { canManage?: boolean }) {
+export function MistakeBook({ canManage = false, initialReview = false }: { canManage?: boolean; initialReview?: boolean }) {
   const [filters, setFilters] = useState<MistakeFilters>({ subject: "", scope: "", sort:"newest" });
   const [data, setData] = useState<MistakePage | null>(null);
+  const [review,setReview]=useState(initialReview);
+  const readReview=useCallback((offset:number,signal:AbortSignal)=>readMistakes(filters,offset,signal,30),[filters]);
   const [error, setError] = useState("");
   const [revision, setRevision] = useState(0);
   const [editing, setEditing] = useState<MistakeView | null>(null);
@@ -350,6 +366,7 @@ export function MistakeBook({ canManage = false }: { canManage?: boolean }) {
   openIdRef.current = openId;
 
   useEffect(() => {
+    if(review)return;
     const controller = new AbortController();
     const { signal } = controller;
     requests.current = controller;
@@ -385,7 +402,7 @@ export function MistakeBook({ canManage = false }: { canManage?: boolean }) {
       controller.abort();
       clearInterval(timer);
     };
-  }, [filters, page, revision]);
+  }, [filters, page, revision, review]);
 
   function resetResults() {
     requests.current?.abort();
@@ -412,8 +429,12 @@ export function MistakeBook({ canManage = false }: { canManage?: boolean }) {
   const selected = data?.items[index];
   const sortField = filters.sort === "oldest" || filters.sort === "newest" ? "date" : "occurrences";
   const pageCount = Math.ceil((data?.total ?? 0) / MISTAKE_PAGE_SIZE);
+  if(review)return <MistakeReview read={readReview} filtered={!!(filters.subject||filters.scope||filters.more?.from||filters.more?.to||dimensions.some(d=>filters.more?.[d]?.length))}
+    close={()=>{setReview(false);requestAnimationFrame(()=>heading.current?.focus());}}/>;
   return <section className="card grade-panel mistake-book" aria-label="错题本">
-    <h2 ref={heading} tabIndex={-1}>我的错题本{data ? ` · ${data.total}题` : ""}</h2>
+    <div className="mistake-heading"><h2 ref={heading} tabIndex={-1}>我的错题本{data ? ` · ${data.total}题` : ""}</h2>
+      <button type="button" className="text-button" onClick={()=>setReview(true)}><BookOpen size={17}/>专项复习本</button>
+    </div>
     <div className="mistake-toolbar" role="group" aria-label="错题筛选与排序">
       <MistakeFilterMenu<PracticeSubject | ""> name="科目" caption={filters.subject || "科目"} value={filters.subject} active={!!filters.subject}
         choices={[{value:"",label:"全部科目"}, ...PracticeSubjectSchema.options.map(value=>({value,label:value}))]}

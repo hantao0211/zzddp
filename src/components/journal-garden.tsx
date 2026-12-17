@@ -1,8 +1,11 @@
 "use client";
 
 import { useCallback, useEffect, useId, useMemo, useRef, useState } from "react";
-import { Flower2, Pencil, Star, Sun } from "lucide-react";
+import { Flower2, Star, Sun } from "lucide-react";
 
+import { Scenery } from "./seasonal-garden";
+import type { GardenSeason } from "@/domain/garden-season";
+import css from "./seasonal-garden.module.css";
 import type { GardenProgress } from "@/domain/homework";
 import { useIllustrationMotion } from "./use-illustration-motion";
 
@@ -12,6 +15,31 @@ const stickers = [
   { id: "star", label: "星星", Icon: Star },
 ] as const;
 export type JournalSticker = typeof stickers[number]["id"];
+
+const plants = [
+  { id: "blossom", label: "小粉花" },
+  { id: "sunflower", label: "向日葵" },
+  { id: "tulip", label: "郁金香" },
+] as const;
+type GardenPlant = typeof plants[number]["id"];
+
+function PlantBloom({ plant }: { plant: GardenPlant }) {
+  return <svg className="journal-plant-bloom" viewBox="0 0 100 100" aria-hidden="true" focusable="false">
+    {plant === "tulip" ? <>
+      <path fill="#a782bc" d="M18 41Q20 21 29 11L42 28Q45 14 52 6Q63 16 66 29L81 14Q88 34 84 55Q80 81 52 88Q20 80 18 41Z" />
+      <path fill="#d7b6dc" d="M15 24Q38 28 52 48Q65 30 87 22Q90 52 77 69Q68 82 52 86Q20 79 16 53Q14 39 15 24Z" />
+      <path fill="none" stroke="#bb98c4" strokeWidth="2" strokeLinecap="round" d="M21 49Q25 65 36 71M79 48Q75 62 69 68"/>
+    </> : plant === "sunflower" ? <>
+      {Array.from({length:14}, (_,i) => <path key={i} transform={`rotate(${i * 360 / 14} 50 50)`}
+        fill={i % 2 ? "#f6c35d" : "#e9a947"} d="M50 2Q65 16 57 33Q52 40 49 42Q39 33 40 23Q41 13 50 2Z" />)}
+      <circle cx="50" cy="50" r="30" fill="#b47b49"/><circle cx="50" cy="50" r="24" fill="#efc389"/>
+      {[[-14,-18],[-6,-22],[4,-22],[14,-18]].map(([x,y])=><circle key={x} cx={50+x} cy={50+y} r="1.4" fill="#b78358"/>)}
+    </> : <>
+      {[0,72,144,216,288].map(angle=><ellipse key={angle} cx="50" cy="30" rx="16" ry="23" transform={`rotate(${angle} 50 50)`} fill="#dfa5b6"/>)}
+      <circle cx="50" cy="49" r="13" fill="#e8ca8d"/>
+    </>}
+  </svg>;
+}
 
 const expressions = ["blink", "doubleBlink", "wink"] as const;
 type Expression = typeof expressions[number];
@@ -213,17 +241,24 @@ function chooseFlowerExpression(flower: SVGSVGElement) {
 /** A small, optional decoration. It never represents a reward or task progress. */
 export function useJournalDecoration(viewerKey: string) {
   const [sticker, setSticker] = useState<JournalSticker>("flower");
+  const [plant, setPlant] = useState<GardenPlant>("blossom");
   const storageKey = `xiaobu:journal-decoration:${viewerKey}`;
   useEffect(() => {
     let saved: string | null = null;
-    try { saved = localStorage.getItem(storageKey); } catch { /* Decoration also works without storage. */ }
+    let savedPlant: string | null = null;
+    try { saved = localStorage.getItem(storageKey); savedPlant = localStorage.getItem(storageKey + ":plant"); } catch { /* Decoration also works without storage. */ }
+    setPlant(plants.find(item => item.id === savedPlant)?.id ?? "blossom");
     setSticker(stickers.find(item => item.id === saved)?.id ?? "flower");
   }, [storageKey]);
   function choose(next: JournalSticker) {
     setSticker(next);
     try { localStorage.setItem(storageKey, next); } catch { /* Keep the current choice for this visit. */ }
   }
-  return { sticker, choose };
+  function choosePlant(next: GardenPlant) {
+    setPlant(next);
+    try { localStorage.setItem(storageKey + ":plant", next); } catch { /* Keep the choice for this visit. */ }
+  }
+  return { sticker, choose, plant, choosePlant };
 }
 
 function JournalStickerPicker({ sticker, onChoose }: { sticker: JournalSticker; onChoose: (next: JournalSticker) => void }) {
@@ -238,7 +273,8 @@ const mottoLines = [
   [["开", 5, "open"], ["出", -4, "open"], ["自", -7, "own"], ["己", 8, "own"], ["的", -3, "own"], ["花", 13, "flower"]],
 ] as const;
 
-export function JournalGarden({ hint, sticker, onChoose, allowReadingReminder, remindUpload, progress }: { progress?: GardenProgress; allowReadingReminder: boolean; remindUpload: boolean; hint: string; sticker: JournalSticker; onChoose: (next: JournalSticker) => void }) {
+const gardenNames = {spring:"春日花园",summer:"夏日花园",autumn:"秋日花园",winter:"冬日花园"};
+export function JournalGarden({ season, hint, sticker, onChoose, plant, choosePlant, allowReadingReminder, remindUpload, progress }: { season: GardenSeason; plant: GardenPlant; choosePlant: (next: GardenPlant) => void; progress?: GardenProgress; allowReadingReminder: boolean; remindUpload: boolean; hint: string; sticker: JournalSticker; onChoose: (next: JournalSticker) => void }) {
   const [open, setOpen] = useState(false);
   const [speakingReminder, setSpeakingReminder] = useState(false);
   const tools = useRef<HTMLDivElement>(null);
@@ -262,8 +298,9 @@ export function JournalGarden({ hint, sticker, onChoose, allowReadingReminder, r
   }, [open]);
   const selected = stickers.find(item => item.id === sticker)!;
   const Icon = selected.Icon;
-  return <section className="journal-garden" aria-label="手帐花园">
-    <span className="journal-tape-label">今天也在长大</span>
+  function closePicker() { setOpen(false); trigger.current?.focus(); }
+  return <section className={`journal-garden ${css.garden}`} data-season={season} aria-label={gardenNames[season]}>
+    <Scenery season={season}/>
     <div className="journal-garden-copy">
       <h2 className="journal-motto" aria-label="让小小的努力，开出自己的花">
         {mottoLines.map(line => <span key={line[0][0]} className="journal-motto-line" aria-hidden="true">
@@ -280,13 +317,15 @@ export function JournalGarden({ hint, sticker, onChoose, allowReadingReminder, r
     }}>
       <button type="button" className="journal-garden-trigger" ref={trigger} aria-label="装饰我的花盆" title="装饰我的花盆" aria-expanded={open} aria-controls={pickerId} onClick={() => setOpen(!open)}>
         <span className="journal-garden-decoration" role="img" aria-label={`花盆贴着${selected.label}贴纸`}>
-          <span ref={flower} className="journal-flower" aria-hidden="true">
+          <FlowerSpeech progress={progress} allowReadingReminder={allowReadingReminder} remindUpload={remindUpload} onReminderSpeech={setSpeakingReminder}/>
+          <span ref={flower} className="journal-flower" data-plant={plant} aria-hidden="true">
             <span className="journal-ground" />
-            <FlowerSpeech progress={progress} allowReadingReminder={allowReadingReminder} remindUpload={remindUpload} onReminderSpeech={setSpeakingReminder}/>
             <span className="journal-flower-stalk">
               <span className="journal-stem" />
-              {[1, 2, 3, 4, 5].map(n => <span className={`journal-petal p${n}`} key={n} />)}
-              <span className="journal-flower-center" />
+              {plant === "blossom" ? <>
+                {[1, 2, 3, 4, 5].map(n => <span className={`journal-petal p${n}`} key={n} />)}
+                <span className="journal-flower-center" />
+              </> : <PlantBloom plant={plant} />}
               <FlowerFace reminder={remindUpload ? (speakingReminder ? "speaking" : "waiting") : undefined} />
               <span className="journal-leaf"><span className="journal-leaf-blade" /></span>
               <span className="journal-leaf l2"><span className="journal-leaf-blade" /></span>
@@ -295,11 +334,15 @@ export function JournalGarden({ hint, sticker, onChoose, allowReadingReminder, r
             <span className="journal-pot" /><span className="journal-pot-label"><Icon size={16} /></span>
           </span>
         </span>
-        <Pencil className="journal-garden-edit" size={13} aria-hidden="true" />
       </button>
       <div id={pickerId} className="journal-garden-picker" hidden={!open}>
-        <p>装饰我的花盆</p>
-        <JournalStickerPicker sticker={sticker} onChoose={next => { onChoose(next); setOpen(false); trigger.current?.focus(); }} />
+        <p>换植物</p>
+        <div role="group" aria-label="选择植物" className="journal-plant-options">
+          {plants.map(item => <button key={item.id} type="button" aria-pressed={item.id === plant}
+            onClick={() => { choosePlant(item.id); closePicker(); }}><PlantBloom plant={item.id}/>{item.label}</button>)}
+        </div>
+        <p>花盆贴纸</p>
+        <JournalStickerPicker sticker={sticker} onChoose={next => { onChoose(next); closePicker(); }} />
       </div>
     </div>
   </section>;

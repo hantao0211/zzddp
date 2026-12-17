@@ -36,11 +36,14 @@ export function HomeworkDeadlineSettings(){
         <label>{r.kind==="dates"?"作业结束日期":"规则结束日期（可选）"}<input type="date" value={r.endsOn??""} required={r.kind==="dates"} min={r.startsOn} onChange={e=>update(r.id,{endsOn:e.target.value||null})}/></label></div>
         {r.kind==="dates"&&<p className="reading-muted">一整份假期作业只填它所属的那一天；按天布置时可选日期范围，每天分别结算。指定日期规则优先于每周规则，不叠加。</p>}
         {r.tiers.map((t,n)=><div className={styles.tier} key={n}>
-          <strong>第 {n+1} 档</strong><div className={styles.pair}>
-          <label>作业日后第几天<NumberInput value={t.dayOffset} min={0} max={60} required onValueChange={v=>update(r.id,{tiers:r.tiers.map((x,j)=>j===n?{...x,dayOffset:v}:x)})}/></label>
-          <label>几点之前<input type="time" value={t.time} required onChange={e=>update(r.id,{tiers:r.tiers.map((x,j)=>j===n?{...x,time:e.target.value}:x)})}/></label></div>
-          <label>额外小脚步<NumberInput value={t.points} min={1} max={100} required onValueChange={v=>update(r.id,{tiers:r.tiers.map((x,j)=>j===n?{...x,points:v}:x)})}/></label>
-          <button type="button" className="text-button" disabled={r.tiers.length===1} onClick={()=>update(r.id,{tiers:r.tiers.filter((_,j)=>j!==n)})}>移除此档</button>
+          <div className={styles.tierHead}><strong>第 {n+1} 档</strong>
+            <button type="button" className="text-button" disabled={r.tiers.length===1} onClick={()=>update(r.id,{tiers:r.tiers.filter((_,j)=>j!==n)})}>移除此档</button>
+          </div>
+          <div className={styles.tierFields}>
+            <label>第几天<NumberInput aria-label="作业日后第几天" value={t.dayOffset} min={0} max={60} required onValueChange={v=>update(r.id,{tiers:r.tiers.map((x,j)=>j===n?{...x,dayOffset:v}:x)})}/></label>
+            <label>几点之前<input type="time" value={t.time} required onChange={e=>update(r.id,{tiers:r.tiers.map((x,j)=>j===n?{...x,time:e.target.value}:x)})}/></label>
+            <label>小脚步<NumberInput aria-label="额外小脚步" value={t.points} min={1} max={100} required onValueChange={v=>update(r.id,{tiers:r.tiers.map((x,j)=>j===n?{...x,points:v}:x)})}/></label>
+          </div>
         </div>)}
         <p className="reading-muted">0 表示作业当天，1 表示次日。按截止时间先后排列，越早完成奖励越多。</p>
         <div className={styles.actions}><button type="button" className="button secondary" disabled={r.tiers.length>=5} onClick={()=>update(r.id,{tiers:[...r.tiers,{dayOffset:r.tiers.at(-1)!.dayOffset+1,time:r.tiers.at(-1)!.time,points:r.tiers.at(-1)!.points}]})}><Plus size={16}/>增加一档</button>

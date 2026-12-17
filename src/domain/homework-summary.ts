@@ -104,7 +104,11 @@ export function homeworkSummary(snapshot: HomeworkSnapshot | null) {
   });
   for(const row of rows)row.schoolCompletionToken=snapshot.report?.tasks.find(t=>t.id===row.id)?.schoolCompletionToken;
   for (const [index, task] of (snapshot.report?.unclassified || []).entries()) rows.push({ id: `unclassified-${index}`, title: task.title, subject: "待识别", photo: { text: "未对应好", tone: "attention" }, activity: { text: "先确认科目", tone: "muted" }, photoDetail: "这项备忘录的科目还没识别清楚，因此还没对应照片。可以直接修改科目和作业要求。", activityDetail: "先把这项作业的科目和要求说清楚，系统才能对应照片并检查。" });
-  return { memo: receipt("memo"), homework: receipt("homework"), rows, empty: snapshot.pending ? "AI正在整理，完成后会显示每项作业。" : !snapshot.uploads.some(u => u.kind === "memo") ? "补一张备忘录，就能列出各项作业。" : "AI还没整理出清单，已上传的照片会保留。" };
+  const check=snapshot.memoCheck;
+  const empty=check?.conflict ? `备忘录写的是 ${check.conflict}，当前选择的是 ${snapshot.date}。` :
+    check?.removed&&check.removed===check.total ? `已移除全部 ${check.removed} 项作业，可在「修改清单」中恢复。` :
+    snapshot.pending ? "AI正在整理，完成后会显示每项作业。" : !snapshot.uploads.some(u => u.kind === "memo") ? "补一张备忘录，就能列出各项作业。" : "AI还没整理出清单，已上传的照片会保留。";
+  return { memo: receipt("memo"), homework: receipt("homework"), rows, empty };
 }
 
 /** The badge summarizes completed activities across the full list, including collapsed rows. */
@@ -112,6 +116,8 @@ export function homeworkProgress(snapshot: HomeworkSnapshot | null, summary: Ret
   if (!snapshot) return null;
   if (!summary && noHomework) return { kind: "neutral", text: "无作业日" } as const;
   if (snapshot.pending) return { kind: "pending", text: "正在整理" } as const;
+  if (snapshot.memoCheck?.conflict) return {kind:"in-progress",text:"日期待确认"} as const;
+  if (snapshot.memoCheck?.removed && snapshot.memoCheck.removed===snapshot.memoCheck.total) return {kind:"neutral",text:"清单已清空"} as const;
   if (snapshot.status === "failed") return { kind: "in-progress", text: "整理待重试" } as const;
   const hasHomework = snapshot.uploads.some(u => u.kind === "homework" && u.files.some(f => f.stored));
   const rows = summary?.rows ?? [];

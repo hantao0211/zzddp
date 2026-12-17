@@ -1,9 +1,12 @@
+import {tryPagePreview} from "../private-photo";
 import {ReadingStageSchema} from "../../domain/grading";
 import { EssayQuerySchema,essayDocument } from "../../domain/essay";
+import {seasonMode,seasonForDay} from "../../domain/season";
 import { renderPracticePdf } from "../practice/pdf";
 import { withdrawHomeworkPage } from "./withdraw-page";
 import { MistakeSortSchema } from "../../domain/mistake-sort";
 import { noteFailure } from "../diagnostics/events";
+import { LearnedMemories } from "./memory";
 import { GradeReviewSchema } from "../../domain/grade-review";
 import { ConventionInput, FeedbackInput } from "./completion-feedback";
 import type {PracticeHTTP} from "../practice/http";
@@ -36,11 +39,20 @@ export class HomeworkHTTP {
     const url = new URL(req.url!, "http://internal"), path = url.pathname.replace("/assistant-api/learning", "");
     try {
       if(path.startsWith("/practice/")&&this.practice){if(!viewer)throw new HomeworkError(403,"请先登录家庭账号。");await this.practice.handle(req,res,viewer);return;}
+      if(path==="/memo/confirm-date"&&req.method==="POST"){
+        if(!viewer||!isParent(viewer))throw new HomeworkError(403,"请家长确认备忘录日期。");
+        const parsed=z.object({uploadId:z.string().uuid(),date:DaySchema,revision:z.number().int().nonnegative(),detected:DaySchema}).strict().safeParse(await input(req));
+        if(!parsed.success)throw new HomeworkError(400,"请核对备忘录日期。");
+        const {uploadId,date,revision,detected}=parsed.data;
+        this.store.confirmMemoDate(uploadId,date,revision,detected,viewer.id);
+        json(res,{queued:true});return;
+      }
       if (path === "/state" && req.method === "GET") {
         const date = DaySchema.safeParse(url.searchParams.get("date"));
         if (!date.success) throw new HomeworkError(400, "请选择有效的作业日期。");
         const snapshot = this.store.snapshot(date.data);
-        json(res, { ...snapshot, ...(this.rewards ? { homeworkReward: this.rewards.status(date.data,snapshot), gardenProgress: this.rewards.gardenProgress(snapshot) } : {}) }); return;
+        const season=viewer&&this.practice&&seasonForDay(this.practice.seasons.list(),date.data);
+        json(res, { ...snapshot,...(season?{vacationName:"我的"+season.calendar.kind+"手账",vacationMode:season.off.includes(date.data)?"休息日":seasonMode(season.calendar,date.data)+"日"}:{}), ...(this.rewards ? { vacation:this.rewards.vacation(date.data), homeworkReward: this.rewards.status(date.data,snapshot), gardenProgress: this.rewards.gardenProgress(snapshot) } : {}) }); return;
       }
       if (path === "/completion-feedback/convention" && req.method === "POST") {
         if (!viewer || !isParent(viewer)) throw new HomeworkError(403,"请家长保存家庭约定。");
@@ -96,7 +108,13 @@ export class HomeworkHTTP {
       if (path === "/grading" && req.method === "GET") {
         const date = DaySchema.safeParse(url.searchParams.get("date"));
         if (!date.success) throw new HomeworkError(400, "请选择有效的作业日期。");
-        json(res, this.store.grading.results(date.data, url.searchParams.get("taskId") ?? undefined)); return;
+        json(res, this.store.grading.results(date.data, url.searchParams.get("taskId") ?? undefined,!!viewer && isParent(viewer))); return;
+      }
+      if (path === "/grading/revise-rule" && req.method === "POST") {
+        if (!viewer || !isParent(viewer)) throw new HomeworkError(403,"请家长修改家庭约定。");
+        const value=z.object({id:z.string().uuid(),quote:z.string().trim().min(8).max(600)}).strict().safeParse(await input(req));
+        if(!value.success) throw new HomeworkError(400,"请用 8 至 600 字说明今后的检查方法。");
+        json(res,new LearnedMemories(this.store).reviseGradingRule(value.data.id,value.data.quote));return;
       }
       if(path==="/grading/adopt-reading"&&req.method==="POST"){
         if(!viewer||!isParent(viewer))throw new HomeworkError(403,"请家长选择并确认本题结果。");
@@ -106,10 +124,10 @@ export class HomeworkHTTP {
       }
       if (path === "/grading/review" && req.method === "POST") {
         if (!viewer || !isParent(viewer)) throw new HomeworkError(403,"请家长核对本题。");
-        const value = z.object({runId:z.string().min(1).max(200),questionId:z.string().min(1).max(200),base:z.string().regex(/^[a-f0-9]{64}$/),review:GradeReviewSchema}).strict().safeParse(await input(req));
+        const value = z.object({runId:z.string().min(1).max(200),questionId:z.string().min(1).max(200),base:z.string().regex(/^[a-f0-9]{64}$/),review:GradeReviewSchema,parentWroteReason:z.boolean().optional()}).strict().safeParse(await input(req));
         if (!value.success) throw new HomeworkError(400,"请选择结论，写下一句核对依据。");
         const {runId,questionId,base,review} = value.data;
-        json(res,this.store.grading.proposeReview(runId,questionId,base,review)); return;
+        json(res,this.store.grading.proposeReview(runId,questionId,base,review,value.data.parentWroteReason)); return;
       }
       if (path === "/grading/confirm" && req.method === "POST") {
         if (!viewer || !isParent(viewer)) throw new HomeworkError(403,"请家长确认本题的批改更正。");
@@ -125,6 +143,19 @@ export class HomeworkHTTP {
         if (snapshot.pending) throw new HomeworkError(409, "资料正在整理，完成后会自动批改。");
         this.store.transaction(() => this.store.grading.queueDay(date.data, snapshot.report));
         json(res, this.store.grading.summary(date.data)); return;
+      }
+      if(path==="/grading/restore-page" && req.method==="POST"){
+        if(!isParent(viewer)) throw new HomeworkError(403,"请家长核对这页作业。");
+        const request=z.object({date:DaySchema,pageId:z.string().min(1).max(160)}).strict().parse(await input(req));
+        const {date,pageId}=request;
+        this.store.transaction(()=>{
+          const snapshot=this.store.snapshot(date);
+          if (snapshot.pending || !this.store.grading.archivedPages(date).some(p=>p.pageId===pageId)) throw new HomeworkError(409,"本页归属已变化，请刷新作业清单。");
+          this.store.grading.queueDay(date,snapshot.report,pageId);
+          if (!this.store.db.prepare("SELECT 1 FROM grading_runs WHERE active=1 AND date=? AND primary_page_id=?").get(date,pageId))
+            throw new HomeworkError(409,"当前清单没有能与这页匹配的书面要求，请先核对作业归属。");
+        });
+        json(res,{saved:true});return;
       }
       if (path === "/grading/regrade" && req.method === "POST") {
         if (!isParent(viewer)) throw new HomeworkError(403, "请家长发起重新批改。");
@@ -212,6 +243,7 @@ export class HomeworkHTTP {
           const etag = 'W/"' + createHash("sha256").update(`${filePath}:${size}:${info.mtimeMs}`).digest("hex") + '"';
           res.setHeader("Cache-Control", "private, no-cache"); res.setHeader("ETag", etag); res.setHeader("Vary", "Cookie");
           if (req.headers["if-none-match"]?.split(",").some(tag => tag.trim() === "*" || tag.trim().replace(/^W\//, "") === etag.replace(/^W\//, ""))) { res.writeHead(304); res.end(); return; }
+          if (await tryPagePreview(res,this.store.db,url,page.id,this.store.directory,filePath,size,etag)) return;
         }
         res.writeHead(200, { "Content-Type": page ? "image/jpeg" : file.mime || "application/octet-stream", "Content-Length": size, "Content-Disposition": `${page && url.searchParams.get("download") !== "1" ? "inline" : "attachment"}; filename*=UTF-8''${encodeURIComponent(name).replace(/['()*]/g, (c) => '%' + c.charCodeAt(0).toString(16))}`, "Content-Security-Policy": "default-src 'none'; sandbox", "Cross-Origin-Resource-Policy": "same-origin" });
         const stream = createReadStream(filePath); stream.on("error", () => res.destroy()); res.on("close", () => stream.destroy()); stream.pipe(res); return;

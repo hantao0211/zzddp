@@ -1,3 +1,6 @@
+import { examMethodText, examReread } from "../../domain/assessment";
+import { columnLessonCatalog } from "./grading-lessons";
+import { COPY_COLUMN_CHECK, isChineseCopying } from "../../domain/copy-column-check";
 import { createHash, randomUUID } from "node:crypto";
 import { isHomeworkRule, type HomeworkRuleKind, type HomeworkRule, MemoryCandidateSchema, type LearnedMemory, type MemoryCandidate, type KnowledgeCatalog, type ConfirmedKnowledgeExample } from "../../domain/memory";
 import { ClarificationActionSchema } from "../../domain/clarifications";
@@ -40,6 +43,33 @@ const tokens = (text: string) => {
   return [...result].slice(0, 100);
 };
 
+// Named conventions apply to the matching assignment; other subject-wide rules keep their scope.
+export function gradingRuleApplies(trigger: string, context: string) {
+  if (/家默|家庭默写/.test(trigger)) {
+    const requirements=context.replace(/(?:不要求|不用|不必|无需|不需要)(?:按|对照|比对|核对)(?:指定|给定|原)?(?:词表|原词|拼音)/g,"");
+    return /家默|家庭默写/.test(context) && !/(?:按|对照|比对|核对)(?:指定|给定|原)?(?:词表|原词|拼音)|看拼音写词/.test(requirements);
+  }
+  if (/抄写|誊写/.test(trigger)) return /抄写|誊写/.test(context);
+  if (["单词默写","短语翻译","竖式计算","应用题"].includes(trigger)) return context.includes(trigger);
+  return true;
+}
+
+export function reviewConvention(subject: string, title: string, quote: string) {
+  if(!statesConvention(quote,quote) || !isReusableMemoryEvidence(quote) || /不要记|不用记|不必记|这道题|这个词|这张图|这次/.test(quote)) return;
+  if(/以后|今后|每次|我们家|通常/.test(quote) && /检查|核对|区分|对照|辨认/.test(quote)) {
+    const scopes = subject==="英语" ? ["单词默写","短语翻译"] : subject==="数学" ? ["竖式计算","应用题"] : [];
+    const matched=scopes.filter(scope=>title.includes(scope) && quote.includes(scope));
+    if(matched.length===1 && !/[“”「」]|第[一二三四五六七八九十\d]+[题项词]/.test(quote)) return matched[0];
+  }
+  if (subject !== "语文" ||
+      !/错别字|字形|词语写法|字词写法/.test(quote) ||
+      !/以后|今后|每次|我们家|这[种类]|主要[查看]|只(?:判定|判断|检查|查|核对)/.test(quote) ||
+      /不要记|不必记|不用记|这个词|这道题|第[一二三四五六七八九十\d]+[题项词]/.test(quote)) return;
+  const trigger = /家默|家庭默写/.test(title) && /家默|家庭默写/.test(quote) ? "家默" :
+    /抄写|誊写/.test(title) && /抄写|誊写/.test(quote) ? "抄写" : undefined;
+  return trigger && gradingRuleApplies(trigger,title) ? trigger : undefined;
+}
+
 // A model may quote just the affirmative words inside a question or a denial.
 function statesConvention(message: string, quote: string) {
   const start = message.indexOf(quote);
@@ -66,7 +96,7 @@ export function rememberCandidates(store: Pick<HomeworkStore, "db" | "transactio
         if (!canTeachJudgment) { notices.push("跨作业的判定约定由家长确认。"); continue; }
         const quote = candidate.evidenceQuote;
         if (/[?？]|是不是|能不能|是否|为什么|例如|比如|假设|假如|举例|可能是|好像/u.test(quote) ||
-            !/^(?:(?:这类|这种|语文|词语)?抄写)(?:的要求)?.{0,25}(?:主要|只)(?:查|检查|核对)(?:错别字|字形|字词写法)|这(?:种|类)(?:语文)?(?:家默|家庭默写|听写|默写)[，,：:\s]*只(?:判定|判断|检查|查|核对)|以后|今后|每次|每逢|惯例|我们(?:家|班)(?:的)?.{0,16}(?:用|按|看)|通常|一般|一直|一律|平时|习惯|默认|表示|代表|约定|凡是|统一|只要|只用于|只记录|都用|总是|按.+为准/u.test(quote)) {
+            !/^(?:(?:这类|这种|语文|词语)?抄写)(?:的要求)?.{0,25}(?:主要|只)(?:查|检查|核对)(?:错别字|字形|字词写法)|这(?:种|类)(?:语文)?(?:家默|家庭默写|听写|默写)[，,：:\s]*只(?:判定|判断|检查|查|核对)|(?:我们家(?:的)?|这[种类])(?:语文)?(?:家默|家庭默写|抄写).{0,12}(?:主要|只)(?:查|看|检查|核对)|以后|今后|每次|每逢|惯例|我们(?:家|班)(?:的)?.{0,16}(?:用|按|看)|通常|一般|一直|一律|平时|习惯|默认|表示|代表|约定|凡是|统一|只要|只用于|只记录|都用|总是|按.+为准/u.test(quote)) {
           notices.push("这段说明仅供本次讨论，尚未保存为跨作业的判定约定。"); continue;
         }
         // Only the confirmed convention itself can reach a later review.
@@ -110,10 +140,34 @@ export class LearnedMemories {
     const active = this.store.db.prepare("SELECT * FROM learned_memories WHERE status='active' ORDER BY rowid DESC").all() as MemoryRow[];
     const archived = this.store.db.prepare("SELECT * FROM learned_memories WHERE status!='active' ORDER BY rowid DESC LIMIT 500").all() as MemoryRow[];
 
-    const photoChecks = this.store.feedback.lessons.catalog();
+    const hasUses=this.store.db.prepare("SELECT 1 FROM sqlite_master WHERE type='table' AND name='exam_reading_uses'").get();
+    const countUses=hasUses ? this.store.db.prepare(`SELECT count(DISTINCT p.exam_id) n FROM exam_reading_uses u
+      JOIN exam_pages p ON u.page_id=p.id WHERE u.explanation_id=? AND u.method=?`) : null;
+    const examChecks = this.hasExamFeedback() ? this.store.db.prepare(`
+      SELECT f.id,f.learned_subject subject,f.note,f.result,p.number page
+      FROM exam_explanations f JOIN exam_questions q ON q.id=f.question_id
+      JOIN exam_pages p ON p.id=q.page_id WHERE f.learned_subject IS NOT NULL
+      ORDER BY f.rowid DESC`).all().flatMap(row => {
+        const parsed = examReread.safeParse(JSON.parse(String(row.result)));
+        if (!parsed.success || !parsed.data.located || !parsed.data.check || !parsed.data.evidence) return [];
+        const {check, evidence} = parsed.data;
+        const method=examMethodText(check,evidence,parsed.data.proposedMethod);
+        return [{id:String(row.id), subject:String(row.subject), page:Number(row.page), subsequentExams:Number(countUses?.get(row.id,method)?.n ?? 0), note:String(row.note),
+          method, evidence}];
+      }) : [];
+    const uses = this.gradingUses();
+    const origins=new Map(this.store.db.prepare("SELECT memory_id,run_id,question_id FROM grading_rule_origins").all().map(row=>[String(row.memory_id),{runId:String(row.run_id),questionId:String(row.question_id)}]));
+    const photoChecks = [...this.store.feedback.lessons.catalog(),...columnLessonCatalog(this.store.db)];
     return {
+      ...(examChecks.length ? {examChecks} : {}),
       ...(photoChecks.length ? {photoChecks} : {}),
-      rules: active.map(view).filter(reusable),
+      rules: active.map(view).filter(reusable).map(rule => {
+        if(rule.kind !== "homework_grading") return rule;
+        const days=new Map<string,{date:string;title:string;runId:string}>();
+        for(const use of uses) if(use.id===rule.id && use.date>rule.sourceDate)
+          days.set(JSON.stringify([use.date,use.title]),{date:use.date,title:use.title,runId:use.runId});
+        return {...rule,gradingOrigin:origins.get(rule.id),gradingUses:[...days.values()]};
+      }),
       corrections: this.corrections(),
       history: [...active.filter(r => !reusable(view(r))), ...archived].map(r => {
         const memory = view(r);
@@ -135,8 +189,13 @@ export class LearnedMemories {
   remember(candidates: MemoryCandidate[], question: string, date: string, history: ChatInput["history"] = [], canTeachJudgment = false) {
     return rememberCandidates(this.store, candidates, question, date, history, canTeachJudgment);
   }
+  private hasExamFeedback() {
+    return !!this.store.db.prepare("SELECT 1 FROM sqlite_master WHERE type='table' AND name='exam_explanations'").get();
+  }
   revoke(id: string) {
     const memory = this.store.db.prepare("SELECT id FROM learned_memories WHERE id=?").get(id);
+    if (!memory && this.hasExamFeedback() && this.store.db.prepare("UPDATE exam_explanations SET learned_subject=NULL WHERE id=? AND learned_subject IS NOT NULL").run(id).changes) return {revoked:true};
+    if (!memory && this.store.db.prepare("UPDATE grading_column_lessons SET disabled=1 WHERE id=? AND disabled=0").run(id).changes) return {revoked:true};
     if (!memory && this.store.feedback.lessons.revoke(id)) return {revoked:true};
     if (!memory) throw new HomeworkError(404, "没有找到这条记忆。");
     this.store.db.prepare("UPDATE learned_memories SET status='revoked',updated_at=? WHERE id=?").run(new Date(this.store.now()).toISOString(), id);
@@ -161,11 +220,51 @@ export class LearnedMemories {
   forJudgment(kind: HomeworkRuleKind, subjects: readonly string[], context = ""): HomeworkRule[] {
     const rows = this.store.db.prepare("SELECT * FROM learned_memories WHERE status='active' AND kind=? ORDER BY rowid DESC").all(kind) as MemoryRow[];
     const text = key(context);
-    return rows.filter(row => (row.subject === null || subjects.includes(row.subject)) && reusable(view(row)))
+    const rules = rows.filter(row => (row.subject === null || subjects.includes(row.subject)) && reusable(view(row)) && (kind !== "homework_grading" || gradingRuleApplies(row.trigger_text,context)))
       .map(row => ({ row, relevance: text.includes(row.trigger_key) ? 2 : tokens(row.trigger_text).some(token => text.includes(token)) ? 1 : 0 }))
       .sort((a, b) => b.relevance - a.relevance)
       .slice(0, 20)
       .map(({row}) => ({ subject: row.subject, convention: row.summary }));
+    if (kind === "homework_grading" && subjects.some(subject => isChineseCopying(subject, context)) &&
+        this.store.db.prepare("SELECT 1 FROM grading_column_lessons WHERE subject='语文' AND disabled=0").get()) {
+      rules.push({subject:"语文",convention:COPY_COLUMN_CHECK});
+    }
+    return rules;
+  }
+  // Resolve frozen text against the version active when the run was created.
+  gradingUses(runId?:string) {
+    const rows = this.store.db.prepare(`SELECT DISTINCT m.id,m.source_quote quote,m.trigger_text trigger,m.source_date sourceDate,
+      r.id runId,r.date,json_extract(r.source,'$.title') title,
+      json_extract(r.source,'$.requirements') requirements
+      FROM grading_runs r JOIN json_each(r.source,'$.familyRules') f
+      JOIN learned_memories m ON m.kind='homework_grading' AND m.summary=json_extract(f.value,'$.convention')
+      AND m.subject IS json_extract(f.value,'$.subject') AND (m.subject IS NULL OR m.subject=json_extract(r.source,'$.subject'))
+      AND m.created_at<=r.created_at AND (m.status='active' OR r.created_at<m.updated_at)
+      WHERE r.active=1 AND r.status='done' AND r.result IS NOT NULL
+      AND json_array_length(r.result,'$.questions')>0 ${runId ? 'AND r.id=?' : ''}
+      ORDER BY r.date DESC,r.rowid DESC`).all(...runId ? [runId] : []) as {
+        id:string; quote:string;trigger:string;sourceDate:string;runId:string;date:string;title:string;requirements:string|null
+      }[];
+    const scoped=rows.filter(r=>gradingRuleApplies(r.trigger,[r.title,...JSON.parse(r.requirements || "[]")].join(" ")));
+    const matches=new Map<string,number>();
+    const identity=(row:typeof rows[number])=>JSON.stringify([row.runId,row.quote]);
+    for (const row of scoped) matches.set(identity(row),(matches.get(identity(row)) ?? 0)+1);
+    return scoped.filter(row=>matches.get(identity(row))===1);
+  }
+
+  reviseGradingRule(id:string, quote:string) {
+    if(!isReusableMemoryEvidence(quote)) throw new HomeworkError(400,"这段说明指向当次作业，请写明以后适用的检查方法。");
+    return this.store.transaction(() => {
+      const row=this.store.db.prepare("SELECT * FROM learned_memories WHERE id=? AND status='active' AND kind='homework_grading'").get(id) as MemoryRow|undefined;
+      if(!row) throw new HomeworkError(409,"约定已更新，请刷新后再编辑。");
+      if(key(row.summary)===key(quote)) return {saved:true};
+      const now=new Date(this.store.now());
+      const date=new Intl.DateTimeFormat("en-CA",{timeZone:"Asia/Shanghai"}).format(now);
+      this.store.db.prepare("UPDATE learned_memories SET status='superseded',updated_at=? WHERE id=?").run(now.toISOString(),id);
+      this.store.db.prepare(`INSERT INTO learned_memories(id,kind,trigger_text,trigger_key,subject,summary,source_quote,source_date,replaces_id,created_at,updated_at)
+        VALUES(?,?,?,?,?,?,?,?,?,?,?)`).run(randomUUID(),row.kind,row.trigger_text,row.trigger_key,row.subject,quote,quote,date,id,now.toISOString(),now.toISOString());
+      return {saved:true};
+    });
   }
   forRecognition() {
     const rules = this.list().filter((m) => m.kind === "memo_abbreviation" && reusable(m)).slice(0, 20), corrections = this.corrections();

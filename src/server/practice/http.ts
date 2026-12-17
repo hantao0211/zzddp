@@ -1,3 +1,8 @@
+import {openTripPreviews,studyPreview} from "../trip-preview-cache";
+import {sendPrivatePhoto} from "../private-photo";
+import {SeasonStore} from "./season";
+import type {StructuredAI} from "../ai/provider";
+import {paperContent} from "./paper-content";
 import {practiceRewardRules} from "../reading/reward-settings";
 import {rewardInbox} from "./reward-inbox";
 import { recapRange } from "../../domain/growth-recap";
@@ -25,11 +30,13 @@ function namedSource(title?: string): title is string {
 }
 
 export class PracticeHTTP{
+ private readonly tripPreviews: ReturnType<typeof openTripPreviews>;
  readonly materials:CurriculumStore;
  private cachedMistakes=new Map<string,{stamp:string;page:ReturnType<PracticeHTTP["mistakePage"]>}>();
  private stamp(){const db=this.store.db;return String(db.prepare("SELECT total_changes() n").get()!.n)+":"+String(db.prepare("PRAGMA data_version").get()!.data_version);}
 
- constructor(readonly store:PracticeStore){this.materials=new CurriculumStore(store);}
+ readonly seasons:SeasonStore;
+ constructor(readonly store:PracticeStore,ai?:()=>StructuredAI){this.seasons=new SeasonStore(store,ai);this.tripPreviews=openTripPreviews(store.reading.db,store.db);this.materials=new CurriculumStore(store);}
  private homeworkProvenance(item: PracticeCandidate, pageId: string, date: string): MistakeProvenance {
   if (namedSource(item.assignmentTitle)) return { kind: "assignment", title: item.assignmentTitle.trim() };
   // A named historical assignment is still useful after the daily checklist changes.
@@ -59,8 +66,9 @@ export class PracticeHTTP{
   const result=this.store.analysis.query(this.store.candidates(subject),params,subject,scope);
   const order = MistakeSortSchema.parse(params.get("sort") ?? "newest");
   const items=result.list.sort((a,b)=>compareMistakes(a,b,order));
-  return {total:items.length,options:result.options,analysis:result.analysis,indexing:result.indexing,items:items.slice(offset,offset+limit).map(item=>{
-    const edits=result.edits.get(item.id);return {...this.mistakeView(item),tags:result.byId.get(item.id)?.tags,tagRevision:edits?.revision??0,manualTags:edits?.tags??{}};
+  const page=items.slice(offset,offset+limit),reviews=this.store.reviewStates(page);
+  return {total:items.length,options:result.options,analysis:result.analysis,indexing:result.indexing,items:page.map(item=>{
+    const edits=result.edits.get(item.id);return {...this.mistakeView(item),...reviews.get(item.id)!.view,tags:result.byId.get(item.id)?.tags,tagRevision:edits?.revision??0,manualTags:edits?.tags??{}};
   })};
  }
 
@@ -100,7 +108,22 @@ export class PracticeHTTP{
  }
 
  async handle(req:IncomingMessage,res:ServerResponse,viewer:Viewer){const url=new URL(req.url!,"http://internal"),path=url.pathname.replace("/assistant-api/learning/practice","");try{
+ if(path==="/journal"&&(req.method==="GET"||req.method==="POST")){
+  res.setHeader("Cache-Control","private, no-store");
+  send(res,req.method==="GET"?this.seasons.journal.view(DaySchema.parse(url.searchParams.get("day"))):this.seasons.journal.change(await body(req),viewer));
+  return;
+ }
+ if(path==="/season"&&req.method==="GET"){send(res,this.seasons.view(DaySchema.parse(url.searchParams.get("day")||this.store.today()),url.searchParams.get("area")==="exams",url.searchParams.get("area")==="settings"));return;}
+ if(path==="/season"&&req.method==="POST"){send(res,await this.seasons.change(await body(req),viewer));void this.tripPreviews?.collect();return;}
+ if(path.startsWith("/season-photo/")&&req.method==="GET"){
+  const id=z.string().uuid().parse(path.slice("/season-photo/".length));
+  const photo=this.seasons.photo(id);
+  const trip=this.tripPreviews && url.searchParams.get("delivery")==="trip" && !url.searchParams.has("download")
+    ? {cache:this.tripPreviews,id} : studyPreview(this.store.reading.db,url,"season",id);
+  await sendPrivatePhoto(req,res,{mime:"image/jpeg",bytes:photo},url.searchParams.get("size"),trip);return;
+ }
  if(path==="/claimable-rewards"&&req.method==="GET"){send(res,rewardInbox(this.store));return;}
+ if(path==="/mistake-review"&&req.method==="POST"){send(res,this.store.markReviewed(await body(req),viewer));return;}
  if(path==="/achievements"&&req.method==="GET"){send(res,this.store.achievements.state(DaySchema.parse(url.searchParams.get("day"))));return;}
  if(path==="/achievements/claim"&&req.method==="POST"){send(res,this.store.achievements.claim(await body(req),viewer));return;}
  if(path==="/growth-recap" && req.method==="GET"){
@@ -123,7 +146,11 @@ export class PracticeHTTP{
  if(exam&&req.method==="GET"){send(res,this.store.exams.detail(exam[1]));return;}
  const examPage=path.match(/^\/exam-pages\/([a-f0-9-]{36})\/(photo|retry|review|explain|learn)$/);
  if(examPage&&examPage[2]==="photo"&&req.method==="GET"){
-   const photo=url.searchParams.get("size")==="screen"?await this.store.exams.screenPhoto(examPage[1]):this.store.exams.photo(examPage[1]);res.writeHead(200,{"Content-Type":photo.mime,"Content-Length":photo.bytes.length,"Cache-Control":"private, no-store","X-Content-Type-Options":"nosniff"});res.end(photo.bytes);return;
+   const delivery=studyPreview(this.store.db,url,"exam",examPage[1]);
+   if(delivery){
+    await sendPrivatePhoto(req,res,this.store.exams.photo(examPage[1]),url.searchParams.get("size"),delivery);return;
+   }
+   const photo=url.searchParams.get("size")==="screen"?await this.store.exams.screenPhoto(examPage[1]):this.store.exams.photo(examPage[1]);await sendPrivatePhoto(req,res,photo,null);return;
  }
  if(path==="/exams"&&req.method==="POST"){send(res,this.store.exams.reserve(await body(req)));return;}
  if(examPage&&examPage[2]==="photo"&&req.method==="PUT"){send(res,await this.store.exams.receive(examPage[1],req));return;}
@@ -135,6 +162,8 @@ export class PracticeHTTP{
  if (path === "/state" && req.method === "GET") {
   const today = this.store.today();
   const candidates = this.store.candidates();
+  const items=this.store.list();
+  const nextPoints=this.store.rewards.next(today);
   const subjects = PracticeSubjectSchema.options.map(subject => {
     const mistakes = candidates.filter(item => item.subject === subject);
     const pending = mistakes.filter(item => item.scope === "unknown");
@@ -142,15 +171,15 @@ export class PracticeHTTP{
     const pendingSources = [...new Map(sources.map(source => [source.id, source])).values()].slice(0, 10);
     return { subject, curricular: mistakes.filter(item => item.scope === "curricular").length,
       extracurricular: mistakes.filter(item => item.scope === "extracurricular").length, unknown: pending.length,
-      ...(pendingSources.length ? { pendingSources } : {}), rewardEligible: this.store.rewards.eligible(subject, today) };
+      ...(pendingSources.length ? { pendingSources } : {}), rewardEligible: nextPoints>0 };
   });
-  send(res, { today, rewardRules:practiceRewardRules(this.store.reading), viewer: { id: viewer.id, role: viewer.role }, profile: studentProfile(this.store.reading), subjects, items: this.store.list() });
+  send(res, { today, rewardRules:practiceRewardRules(this.store.reading), viewer: { id: viewer.id, role: viewer.role }, profile: studentProfile(this.store.reading), subjects, items, nextPoints, offer:this.store.rewards.offer(today,nextPoints) });
   return;
  }
  if(path==="/generate"&&req.method==="POST"){const v=z.object({subject:PracticeSubjectSchema}).strict().parse(await body(req));send(res,this.store.create(v.subject,viewer));return;}
  if(path==="/materials"&&req.method==="GET"){send(res,{items:this.materials.list()});return;}
  const indexed=path.match(/^\/materials\/([a-f0-9-]{36})\/pages$/);if(indexed&&req.method==="GET"){const offset=Number(url.searchParams.get("offset")||0);if(!Number.isSafeInteger(offset)||offset<0||offset>10000)throw new HomeworkError(400,"分页位置无效。");send(res,this.materials.pages(indexed[1],offset));return;}
- const photo=path.match(/^\/photos\/([a-f0-9-]{36})$/);if(photo&&req.method==="GET"){const p=this.store.photo(photo[1]);res.writeHead(200,{"Content-Type":"image/jpeg","Content-Length":p.bytes.length,"Cache-Control":"private, no-cache","Content-Security-Policy":"default-src 'none'; sandbox","Cross-Origin-Resource-Policy":"same-origin"});res.end(p.bytes);return;}
+ const photo=path.match(/^\/photos\/([a-f0-9-]{36})$/);if(photo&&req.method==="GET"){const p=this.store.photo(photo[1]);await sendPrivatePhoto(req,res,{mime:"image/jpeg",bytes:p.bytes},url.searchParams.get("size"),studyPreview(this.store.db,url,"practice",photo[1]));return;}
  const file=path.match(/^\/files\/([a-f0-9-]{36})$/);if(file&&req.method==="GET"){const f=this.materials.file(file[1]);if(!f.stored)throw new HomeworkError(404,"原件尚未完整保存。");res.writeHead(200,{"Content-Type":f.mime,"Content-Length":f.bytes,"Content-Disposition":"attachment; filename*=UTF-8''"+encodeURIComponent(f.name).replace(/['()*]/g,c=>"%"+c.charCodeAt(0).toString(16)),"Content-Security-Policy":"default-src 'none'; sandbox","Cross-Origin-Resource-Policy":"same-origin"});const stream=createReadStream(this.materials.path(f.id));stream.on("error",()=>res.destroy());res.on("close",()=>stream.destroy());stream.pipe(res);return;}
  const item=path.match(/^\/items\/([a-f0-9-]{36})(?:\/(submit|retry|document|complete|answers)(?:\/([^/]+))?)?$/);
  if(item){const id=item[1],action=item[2];if(!action&&req.method==="GET"){send(res,this.store.view(id));return;}
@@ -160,17 +189,11 @@ export class PracticeHTTP{
   if(answers&&!isParent(viewer))throw new HomeworkError(403,"参考答案仅供家长查看。");
   const row=this.store.row(id);
   if(!row.paper)throw new HomeworkError(409,"练习尚未通过校验，请稍等。");
-  const paper=JSON.parse(row.paper) as PracticePaper;
-  if(answers&&row.result){
-   const result=JSON.parse(row.result) as PracticeGrade;
-   paper.questions=paper.questions.map(question=>{
-    const correction=result.answers.find(answer=>answer.questionId===question.id&&answer.explanation.startsWith("家长核对：")&&answer.expectedAnswer.trim());
-    return correction?{...question,answer:correction.expectedAnswer,explanation:correction.explanation}:question;
-   });
-  }
+  this.store.requireActive(row);
+  const paper=paperContent(row,answers);
   res.setHeader("Cache-Control","private, no-store");
   if(answers&&url.searchParams.get("format")==="json"){send(res,paper);return;}
-  const html=practiceDocument(paper,this.store.view(id).profileLabel,row.date,answers);
+  const html=practiceDocument(paper,this.store.view(id).profileLabel,row.date,answers,row.id,false,practiceRewardRules(this.store.reading),row.status==="ready"?this.store.rewards.offer():undefined);
   if(url.searchParams.get("format")==="pdf"){
     const pdf=await renderPracticePdf(html);
     const name=`小步学习-${paper.subject}-${row.date}-${answers?"参考答案":"练习题单"}.pdf`;

@@ -71,11 +71,11 @@ export function ModelRoutingSettings({data,refresh}:{data:ModelOverview;refresh:
         ? <label>复核模型 · OpenAI<select value={draft.reviewModel} onChange={e=>setDraft({...draft,reviewModel:e.target.value})}>{reviewModels.map(m=><option key={m}>{m}</option>)}</select></label>
         : <label>复核模型 · DeepSeek<input required pattern="[A-Za-z0-9][A-Za-z0-9._:\-]{0,99}" value={draft.reviewModel} onChange={e=>setDraft({...draft,reviewModel:e.target.value})}/></label>}
       <small>{dailyProvider===reviewProvider && draft.dailyModel===draft.reviewModel ? "与日常使用同一模型时，会另起一次独立复核；这不属于跨模型验证。" : "日常与复核分别调用各自选定的模型。"}</small>
-      <label>每月 OpenAI 预算（美元）<NumberInput min="0" max="1000" step="0.01" required value={draft.monthlyUsd} onValueChange={value=>setDraft({...draft,monthlyUsd:value})}/></label>
-      <label>每日自动复核上限（次）<NumberInput min="0" max="100" required value={draft.dailyQuestions} onValueChange={value=>setDraft({...draft,dailyQuestions:value})}/></label>
-      <label className="reading-checkbox"><input type="checkbox" disabled={dailyProvider==="openai"} checked={!!draft.retryFailedTasks} onChange={e=>setDraft({...draft,retryFailedTasks:e.target.checked})}/> DeepSeek 调用中断时，允许将本步骤的文字和图片交给 OpenAI 复测一次</label>
+      <div className="admin-pair"><label>OpenAI 月预算（美元）<NumberInput aria-label="每月 OpenAI 预算（美元）" min="0" max="1000" step="0.01" required value={draft.monthlyUsd} onValueChange={value=>setDraft({...draft,monthlyUsd:value})}/></label>
+      <label>每日自动复核上限（次）<NumberInput aria-label="每日自动复核上限（次）" min="0" max="100" required value={draft.dailyQuestions} onValueChange={value=>setDraft({...draft,dailyQuestions:value})}/></label></div>
+      <label className="reading-checkbox"><input type="checkbox" checked={!!draft.retryFailedTasks} onChange={e=>setDraft({...draft,retryFailedTasks:e.target.checked})}/> 日常模型调用中断时，允许将本步骤的文字和图片交给另一家服务复测一次（{dailyProvider==="openai"?"OpenAI → DeepSeek":"DeepSeek → OpenAI"}）</label>
       {dailyProvider==="deepseek" && reviewProvider==="deepseek" && draft.retryFailedTasks && <label>中断复测模型 · OpenAI<select value={retryModelFor(draft)} onChange={e=>setDraft({...draft,retryModel:e.target.value as typeof reviewModels[number]})}>{reviewModels.map(m=><option key={m}>{m}</option>)}</select></label>}
-      <small>所有 OpenAI 调用共用月预算；预算不足（含设为 0）时，日常任务、复核和中断复测自动使用 DeepSeek 继续处理。DeepSeek 按其服务计费，不计入 OpenAI 预算。两家服务的额外复核与中断复测共用每日上限，日常调用不占此上限。更换启用的模型先用模拟图验证，通过后才保存；验证预算不足时保留原设置，不用其他模型冒充验证。</small>
+      <small>每个失败步骤最多接替一次；接替失败就停止，不会切回原服务。所有 OpenAI 调用共用月预算；预算不足（含设为 0）时，日常任务和复核自动使用 DeepSeek 继续处理；若这一步已经接替过，则停止并保留中断状态。DeepSeek 按其服务计费，不计入 OpenAI 预算。两家服务的额外复核与中断复测共用每日上限，日常调用不占此上限。更换启用的模型先用模拟图验证，通过后才保存；验证预算不足时保留原设置，不用其他模型冒充验证。</small>
       <button className="button primary" disabled={busy}>{busy?"正在保存…":"保存模型设置"}</button>
       {message && <p role="status">{message}</p>}
     </form>

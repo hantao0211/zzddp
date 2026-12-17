@@ -1,3 +1,5 @@
+import {annualSummer,summerDay,seasonCards,planDay,type Season} from "../../domain/season";
+import {addDays} from "../../domain/growth-economy";
 import {practiceRewardRules} from "./reward-settings";
 import {randomUUID} from "node:crypto";
 import {z} from "zod";
@@ -26,7 +28,19 @@ export class CardWallet {
   types.push({key:"reading-repair",kind:"reading_repair",title:"阅读补卡",description:(repairCards.find(c=>c.month===month&&!c.usedOn)?.countRewards??rules?.countRewards)?"计入连续奖励和赠卡，不补发当天普通阅读小脚步。":"修复连续天数，不补发当天普通阅读小脚步。",source:rules?.enabled?`每月免费${rules.monthlyCount}张，当月使用，月底作废`:"每月赠送规则尚未启用",available:repairCards.filter(c=>c.month===month&&!c.usedOn&&Date.parse(c.expiresAt)>s.now()).length,expiresAt:repairMonthExpiry(month),enabled:!!rules?.enabled});
   const practiceRepairCards=s.db.prepare("SELECT * FROM practice_repair_cards WHERE month=? OR used_on IS NOT NULL ORDER BY month DESC LIMIT 100").all(month).map(r=>this.practiceCard(r));
   types.push({key:"practice-repair",kind:"practice_repair",title:"小练习补卡",description:"消耗一张后，所选日期计入连续练习，按当前赠卡规则累计。不增加答题数，不补发当天小脚步。",source:practice.repairEnabled?"每月免费1张，当月使用，月底作废":"每月赠送已暂停；已发卡仍可使用",available:practiceRepairCards.filter(c=>c.month===month&&!c.usedOn&&Date.parse(c.expiresAt)>s.now()).length,expiresAt:repairMonthExpiry(month),enabled:practice.repairEnabled});
-  return{serverNow:s.time(),types,practiceRepairCards,practiceRepairDays:s.db.prepare("SELECT date FROM practice_repair_days ORDER BY date DESC").all().map(r=>String(r.date)),repairRules:rules,repairCards,repairDays:(s.db.prepare("SELECT date FROM reading_repair_days ORDER BY date DESC").all() as {date:string}[]).map(r=>r.date)};
+  const seasonRepairDays:string[]=[];
+  const row=s.db.prepare("SELECT 1 FROM sqlite_master WHERE name='school_seasons'").get()
+   ?s.db.prepare("SELECT body FROM school_seasons WHERE json_extract(body,'$.calendar.start')<=? AND json_extract(body,'$.calendar.end')>=?").get(s.today(),s.today()):undefined;
+  const season=row?JSON.parse(String(row.body)) as Season:summerDay(s.today())?annualSummer(Number(s.today().slice(0,4))):undefined;
+  if(season){
+    const {available,total}=seasonCards(season,s.today());
+    for(const d of new Set(season.tasks.map(planDay))){
+     if(d<s.today()&&!season.repairs?.[d]&&season.tasks.every(t=>planDay(t)!==d||t.done)&&Number(s.db.prepare("SELECT points FROM ledger WHERE event_key=?").get("homework:"+d)?.points??0)<season.calendar.daily)seasonRepairDays.push(d);
+    }
+    seasonRepairDays.sort().reverse();
+    types.push({key:"season:"+season.id,kind:"season_repair",title:"补作业卡",description:season.calendar.kind+"作业和提升任务都补完后，回到那天的课业补足按时日奖。每张补一天，不改变阶段奖。",source:season.calendar.kind+"开始送 "+total+" 张，本假期内使用",available,enabled:true,expiresAt:addDays(season.calendar.end,1)+"T00:00:00+08:00"});
+  }
+  return{serverNow:s.time(),types,seasonRepairDays,practiceRepairCards,practiceRepairDays:s.db.prepare("SELECT date FROM practice_repair_days ORDER BY date DESC").all().map(r=>String(r.date)),repairRules:rules,repairCards,repairDays:(s.db.prepare("SELECT date FROM reading_repair_days ORDER BY date DESC").all() as {date:string}[]).map(r=>r.date)};
  });}
  useRepair(id:string,value:unknown,viewer:Viewer){const {date}=z.object({date:DaySchema}).strict().parse(value),s=this.store;return s.transaction(()=>{this.issueCurrent();const row=s.db.prepare("SELECT * FROM reading_repair_cards WHERE id=?").get(id);if(!row)throw new HomeworkError(404,"这张阅读补卡不存在，请刷新卡包。");const card=this.card(row);
   if(card.usedOn){if(card.usedOn===date)return{card,pointsAdded:0,reused:true};throw new HomeworkError(409,"这张阅读补卡已经使用过了。");}

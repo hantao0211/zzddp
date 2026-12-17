@@ -69,9 +69,9 @@ test("unavailable fallback provider ends once, reports failure and never loops b
 test("OpenAI model probes cannot pass using DeepSeek when their budget is insufficient",async t=>{
  const f=fixture(t);const old=f.policy.policy;await assert.rejects(f.policy.save({...old,dailyModel:"gpt-6-luna"}),/原设置已保留/);assert.deepEqual(f.policy.policy,old);assert.equal(f.calls.length,0);
 });
-test("DeepSeek interruption retry with no OpenAI budget retries DeepSeek once and is not an OpenAI vote",async t=>{
+test("DeepSeek interruption with no OpenAI budget cannot bounce back to DeepSeek",async t=>{
  const f=fixture(t);f.set({dailyProvider:"deepseek",dailyModel:"deepseek-selected"});f.state.firstDSFailure=true;
- assert.deepEqual(await f.policy.dailyClient().run("grade_homework",value,{},[],{runId:"run",round:"first"}),{value:"done"});assert.equal(f.calls.length,2);assert.ok(f.calls.every(c=>c.url.includes("deepseek.com")));assert.equal(f.policy.recoveredGradingRound("run"),false);assert.equal(f.policy.overview().today,1);assert.equal(f.policy.overview().recent[0].provider,"deepseek");
+ await assert.rejects(f.policy.dailyClient().run("grade_homework",value,{},[],{runId:"run",round:"first"}));assert.equal(f.calls.length,1);assert.equal(f.policy.recoveredGradingRound("run"),false);assert.equal(f.policy.overview().today,0);
 });
 
 test("recovered OpenAI evidence cannot be counted again, but insufficient remaining budget allows an independent DeepSeek check",async t=>{

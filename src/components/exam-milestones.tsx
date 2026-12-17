@@ -1,4 +1,6 @@
 "use client";
+import type {SprintActivity} from "@/domain/season";
+import {SeasonJournal} from "./season-journal";
 import {EarningAmount} from "./earning-amount";
 import { examDateLabel } from "@/domain/exam-date";
 import { NumberInput } from "./number-input";
@@ -68,12 +70,12 @@ function GoalEditor({subject,act,busy,close}:{subject:string;act:Act;busy:boolea
     <div className="exam-tools"><button type="button" className="text-button" onClick={()=>close()}>取消</button><button className="button primary compact" disabled={busy}>保存考前目标</button></div></form>;
 }
 
-export function ExamMilestonePanel({data,act,busy,canManage,openExam,initialSubject}:{data:MilestoneData;act:Act;busy:boolean;canManage:boolean;openExam:(id:string)=>void;initialSubject?:string}){
+export function ExamMilestonePanel({data,act,busy,canManage,openExam,initialSubject,study}:{study?:(activity:SprintActivity)=>void;data:MilestoneData;act:Act;busy:boolean;canManage:boolean;openExam:(id:string)=>void;initialSubject?:string}){
   const [subject,setSubject]=useState(initialSubject||data.exams[0]?.subject||data.goals[0]?.subject||"数学");
   const [tab,setTab]=useState<"scores"|"goals">("scores"),[editing,setEditing]=useState(""),[adding,setAdding]=useState(false);
   const exams=data.exams.filter(e=>(e.subject??"待补科目")===subject), goals=data.goals.filter(g=>g.subject===subject&&g.status!=="cancelled");
   const choices:string[]=data.exams.some(e=>!e.subject)?[...subjects,"待补科目"]:[...subjects];
-  return <div className="exam-workspace"><div className="exam-tools"><div className="exam-filters">
+  return <div className="exam-workspace"><SeasonJournal area="exams" parent={canManage} study={study}/><div className="exam-tools"><div className="exam-filters">
     <button aria-pressed={tab==="scores"} onClick={()=>setTab("scores")}>历次成绩</button><button aria-pressed={tab==="goals"} onClick={()=>setTab("goals")}>考前目标</button></div>
     <select aria-label="里程碑科目" value={subject} onChange={e=>{setSubject(e.target.value);setEditing("");setAdding(false);}}>{choices.map(s=><option key={s}>{s}</option>)}</select></div>
     {tab==="scores"?<>

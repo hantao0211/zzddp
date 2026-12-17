@@ -9,12 +9,18 @@ import { HomeworkGrader } from "../src/server/homework/grader";
 import { DailyReportSchema } from "../src/domain/homework";
 import { GradingQuestionSchema, reconcileQuestion, equivalentAnswer, readAutoGrading } from "../src/domain/grading";
 import { AIServiceError, type StructuredAI } from "../src/server/ai/provider";
+import { initializeColumnLessons } from "../src/server/homework/grading-lessons";
+import { COPY_COLUMN_CHECK, possibleColumnMixups } from "../src/domain/copy-column-check";
 const date = "2026-11-17";
+function queueSyntheticUpload(store: HomeworkStore, date: string, subject: string, title: string, hash: string) {
+  const u = store.begin({ date, kind: "homework", files: [{ name: "synthetic.png", size: 1, sha256: hash.repeat(64) }] });
+  const file = u.files[0].id, page = file + "-p1"; store.stored(file, "image/png"); store.setPages(file, [{ id: page, file_id: file, number: 1 }]); store.finalize(u.id);
+  const job = store.claim()!; store.recognized(job, { pages: [{ fileId: page, readable: true, subject, book: title, printedPage: "12", content: "模拟算式", uncertainties: [] }] }, [subject], false, 0, "Synthetic fixture"); store.db.exec("UPDATE jobs SET status='done'");
+  return { u, page };
+}
 function fixture(convention?: string, subject: "数学" | "语文" | "英语" = "数学", title = "模拟数学") {
   const directory = mkdtempSync(join(tmpdir(), "xiaobu-grade-")), store = new HomeworkStore(directory, Date.now, null, false, true);
-  const u = store.begin({ date, kind: "homework", files: [{ name: "synthetic.png", size: 1, sha256: "a".repeat(64) }] });
-  const file = u.files[0].id, page = file + "-p1"; store.stored(file, "image/png"); store.setPages(file, [{ id: page, file_id: file, number: 1 }]); store.finalize(u.id);
-  const job = store.claim()!; store.recognized(job, { pages: [{ fileId: page, readable: true, subject, book: title, printedPage: "12", content: "模拟算式", uncertainties: [] }] }, ["数学"], false, 0, "Synthetic fixture"); store.db.exec("UPDATE jobs SET status='done'");
+  const { u, page } = queueSyntheticUpload(store, date, subject, title, "a");
   if (convention) {
     const saved = new LearnedMemories(store).remember([{kind:"homework_grading",trigger:subject === "语文" ? "家默" : "符号",subject,summary:convention,evidenceQuote:convention,confirmationQuote:null,replacesMemoryId:null}],convention,date,[],true);
     assert.equal(saved.saved.length, 1);
@@ -574,4 +580,376 @@ test("word copying accepts a single-word summary of two identical copies without
     assert.equal(f.store.grading.summary(date).correct,1);
     assert.equal(f.store.grading.results(date).batches[0].result?.questions[0].studentAnswer,"春风，春风");
   } finally { f.close(); }
+});
+
+test("confirmed column mixup teaches location checks on a later copying assignment", async () => {
+  const f = fixture(undefined, "语文", "词语抄写");
+  const memory = new LearnedMemories(f.store);
+  let page = f.page;
+  let words = ["清晨", "彩虹"];
+  let focused = 0, paid = 0;
+  let focusReadsNeighbor = true;
+  const photoQuestion = (i: number) => ({
+    ...question(page, "correct"), label: words[i] + "（抄两遍）", question: "抄写词语两遍",
+    studentAnswer: words[i] + "，" + words[i], expectedAnswer: words[i],
+    explanation: "两遍字形清楚", evidence: [{ fileId: page, page: 1, excerpt: "第2行" + ["左","右"][i] + "栏" }],
+  });
+  const ai: StructuredAI = { async run(task, schema, metadata) {
+    if (task === "grade_homework") return schema.parse({scopeComplete:true, note:"", questions:[photoQuestion(0),photoQuestion(1)]});
+    const input = metadata as {source:{focus:boolean;familyRules?:{convention:string}[]}; questions:{questionId:string;locator:{pages:{row:number;column:string}[]}}[]};
+    if (input.source.focus) {
+      focused++;
+      assert.deepEqual(input.questions.map(q=>q.locator.pages[0].column), ["左"]);
+      assert.ok(input.source.familyRules?.some(rule=>rule.convention===COPY_COLUMN_CHECK));
+    }
+    const checks = input.questions.map(q=>{
+      const i = input.source.focus && !focusReadsNeighbor ? 0 : 1;
+      return {...photoQuestion(i), questionId:q.questionId, studentAnswer:words[i]};
+    });
+    return schema.parse({scopeComplete:true, omittedLabels:[], checks});
+  }};
+  const policy = {policy:{dailyQuestions:3,monthlyUsd:3},recoveredGradingRound:()=>false, async review(){ paid++; return null; }};
+  const grader = new HomeworkGrader(f.store,()=>ai,{images:()=>[]},undefined,policy as never);
+  const later = async (day:string, hash:string) => {
+    page = queueSyntheticUpload(f.store,day,"语文","新词抄写",hash).page;
+    f.store.transaction(()=>f.store.grading.queueDay(day,null));
+    await grader.tick();
+    return f.store.grading.results(day).batches[0].result!.questions;
+  };
+  try {
+    await grader.tick();
+    const batch = f.store.grading.results(date).batches[0], target = batch.result!.questions[0];
+    assert.equal(target.verdict,"uncertain");
+    const preview = f.store.grading.proposeReview(batch.id,target.id,batch.reviewVersions![target.id],{
+      original:target.studentAnswer, expected:words[0], correction:"", verdict:"correct", evidence:"核对这行左栏的两遍笔迹。",
+    });
+    assert.equal(memory.catalog().photoChecks?.length ?? 0,0);
+    f.store.grading.confirmReview(preview.id,"parent");
+    assert.equal(memory.catalog().photoChecks?.[0].description,COPY_COLUMN_CHECK);
+    assert.equal(paid,1);
+    // Recreate the pre-upgrade schema in this disposable fixture. Startup
+    // must recover the lesson solely from a confirmed audit and cached reads.
+    f.store.db.exec("DROP TABLE grading_column_lessons");
+    f.store.transaction(()=>initializeColumnLessons(f.store.db));
+    assert.equal(memory.catalog().photoChecks?.[0].description,COPY_COLUMN_CHECK);
+
+    // Older audited corrections can predate the parent preview workflow.
+    f.store.db.exec("DROP TABLE grading_column_lessons");
+    f.store.db.prepare("DELETE FROM grading_previews WHERE id=?").run(preview.id);
+    f.store.db.prepare("UPDATE grading_reviews SET reason=? WHERE id=?")
+      .run(JSON.stringify({actor:"system",reason:"独立核对串到了邻栏。"}),preview.id);
+    f.store.transaction(()=>initializeColumnLessons(f.store.db));
+    assert.equal(memory.catalog().photoChecks?.[0].description,COPY_COLUMN_CHECK);
+
+    words = ["飞翔","蓝天"];
+    focusReadsNeighbor = false;
+    assert.deepEqual((await later("2026-11-18","b")).map(q=>q.verdict),["correct","correct"]);
+    assert.equal(focused,2);
+    focusReadsNeighbor = true;
+    const unresolved = await later("2026-11-19","c");
+    assert.equal(unresolved[0].verdict,"uncertain");
+    assert.equal(unresolved[0].columnLocationUnconfirmed,true);
+    assert.equal(focused,4);
+    assert.equal(paid,1);
+    assert.deepEqual(memory.forJudgment("homework_grading",["数学"],"抄写"),[]);
+    assert.deepEqual(memory.forJudgment("homework_grading",["语文"],"阅读"),[]);
+    memory.revoke(memory.catalog().photoChecks![0].id);
+    f.store.transaction(()=>initializeColumnLessons(f.store.db));
+    assert.equal(memory.catalog().photoChecks?.length ?? 0,0);
+    await later("2026-11-20","d");
+    assert.equal(focused,4);
+    assert.equal(paid,2);
+  } finally { f.close(); }
+});
+
+
+test("column checks allow genuine repetition and require one distinct neighbor at the same row", () => {
+  const page = "sample-page";
+  const read = (id: string, studentAnswer: string, location: string) => ({
+    ...question(page, "correct"), id, studentAnswer, evidence: [{fileId:page,page:1,excerpt:location}],
+  });
+  const left = read("left","春风","第2行左栏"), right = read("right","春雨","第2行右栏");
+  const detect = (questions: typeof left[]) => possibleColumnMixups(page, questions,
+    questions.map(q => ({...q, questionId:q.id, studentAnswer:"春雨"})));
+  assert.deepEqual([...detect([left,right])],["left"]);
+  assert.equal(detect([{...left,studentAnswer:"春雨"},right]).size,0);
+  assert.equal(detect([left,read("right","春雨","第3行右栏")]).size,0);
+  assert.equal(detect([left,right,read("extra","","第2行左栏")]).size,0);
+});
+
+test("one formally reviewed crossed word settles signed corrections in the snapshot", () => {
+  const f=fixture(undefined,"语文","订签");
+  try {
+    const ev={fileId:f.page,page:1,excerpt:"同一作业页"};
+    const part={label:"12春雨处红叉划改",status:"unclear",evidence:ev};
+    const signature={label:"家长签字",status:"answered",evidence:ev};
+    const task={id:"t",title:"订签",subject:"语文",format:"written",requirement:"订正并签字",coverage:"complete",missing:[],memoEvidence:[],evidence:[ev]};
+    function setReport(parts:unknown[]){
+      const report=DailyReportSchema.parse({date,memoId:"memo",updatedAt:"",uncertainties:[],unassigned:[],tasks:[{...task,
+        writtenCompletion:{version:"written-v2",status:"unclear",reason:"批注待核对",parts}}]});
+      f.store.db.prepare("UPDATE days SET report=?,status='processed' WHERE date=?").run(JSON.stringify(report),date);
+    }
+    const run=f.store.grading.claim()!, source=JSON.parse(run.source);
+    f.store.db.prepare("UPDATE grading_runs SET source=? WHERE id=?").run(JSON.stringify({...source,taskIds:["t"]}),run.id);
+    const q={...question(f.page),id:"sample-word",label:"第12项 春雨（订正）",question:"订正词语",expectedAnswer:"春雨",studentAnswer:"春雨",verification:"uncertain" as const,verdict:"uncertain" as const};
+    f.store.grading.save(run,{version:"grading-v2",scopeComplete:true,note:"",questions:[q]});
+    const view=()=>f.store.snapshot(date).report!.tasks[0].writtenCompletion!;
+    setReport([signature,part]);
+    const version=f.store.grading.results(date).batches[0].reviewVersions![q.id];
+    const preview=f.store.grading.proposeReview(run.id,q.id,version,{original:"春雨",expected:"春雨",correction:"",verdict:"correct",evidence:"家长核对字形正确"});
+    assert.equal(view().status,"unclear");
+    const revision=f.store.completions.revision(date);
+    f.store.grading.confirmReview(preview.id,"parent");
+    assert.ok(f.store.completions.revision(date)>revision);
+    assert.equal(view().status,"done");
+    assert.equal(view().parts[1].status,"answered");
+    for(const parts of [[part],[{...signature,status:"blank"},part],[signature,part,{...part,label:"另一处"}],[signature,{...part,label:"13春雨处红叉划改"}],[signature,{...part,label:"12春雨未重写"}]]){
+      setReport(parts);
+      assert.notEqual(view().status,"done");
+    }
+  } finally { f.close(); }
+});
+
+test("正式家长判定可以教会下一份家默，单题结论、其他作业和停用的规则不扩散", async () => {
+  const f=fixture(undefined,"语文","家默");
+  const memory=new LearnedMemories(f.store);
+  let page=f.page;
+  const quote="我们家家默主要查错别字，没有词表也可以检查字形。";
+  const grader=new HomeworkGrader(f.store,()=>({async run(task,schema,metadata){
+    const data=metadata as {questions?:{questionId:string}[]};
+    const item={...question(page,"correct"),label:"第1词",question:"默写词语",studentAnswer:"晴朗",expectedAnswer:"晴朗"};
+    return task==="grade_homework" ? schema.parse({scopeComplete:true,note:"",questions:[item]}) :
+      schema.parse({scopeComplete:true,omittedLabels:[],checks:[{...item,questionId:data.questions![0].questionId}]});
+  }}),{images:()=>[]});
+  try {
+    assert(await grader.tick());
+    const first=f.store.grading.results(date).batches[0], q=first.result!.questions[0];
+    const review={verdict:"correct" as const,original:"晴朗",expected:"晴朗",correction:"",evidence:quote};
+    const preview=(evidence:string,written:boolean)=>{
+      const version=f.store.grading.results(date).batches[0].reviewVersions![q.id];
+      return f.store.grading.proposeReview(first.id,q.id,version,{...review,evidence},written);
+    };
+    f.store.grading.confirmReview(preview("家长核对，这次写对了。",true).id,"parent");
+    f.store.grading.confirmReview(preview(quote,false).id,"parent");
+    assert.equal(memory.catalog().rules.length,0);
+    const pending=preview(quote,true);
+    assert.equal(pending.familyRuleTrigger,"家默");
+    assert.equal(memory.catalog().rules.length,0);
+    const receipt=f.store.grading.confirmReview(pending.id,"parent");
+    assert.match(receipt.memoryNotice!,/已记住/);
+    assert.deepEqual(f.store.grading.confirmReview(pending.id,"parent"),receipt);
+    const next="2026-11-18";
+    page=queueSyntheticUpload(f.store,next,"语文","家默","b").page;
+    f.store.transaction(()=>f.store.grading.queueDay(next,null));
+    assert(await grader.tick());
+    const rule=memory.catalog().rules[0];
+    assert.deepEqual(rule.gradingUses,[{date:next,title:"家默",runId:f.store.grading.results(next).batches[0].id}]);
+    assert.equal(f.store.grading.results(next,undefined,true).batches[0].ruleUses?.[0].quote,quote);
+    assert.equal(f.store.grading.results(next).batches[0].ruleUses,undefined);
+    for(const scope of ["阅读理解","家默，必须按指定词表逐项核对"]) assert.deepEqual(memory.forJudgment("homework_grading",["语文"],scope),[]);
+    memory.reviseGradingRule(rule.id,"以后家默先检查字形，再看是否有明显错别字。");
+    assert.equal(memory.catalog().history.some(row=>row.id===rule.id),true);
+    assert.equal(memory.catalog().rules[0].gradingUses?.length,0);
+    memory.revoke(memory.catalog().rules[0].id);
+    assert.deepEqual(memory.forJudgment("homework_grading",["语文"],"家默"),[]);
+  } finally {f.close();}
+});
+
+test("数学答句的连接词不触发付费复核，算式、对象、单位或数值变动仍需核对", async () => {
+  const sentence = "12÷3×2=8（平方米），答：菜园的种植面积是8平方米";
+  for (const [answer, agrees] of [
+    [sentence,true],[sentence.replace("÷3×2","×2÷3"),false],
+    [sentence.replace("菜园","果园"),false],[sentence.replaceAll("平方米","平方厘米"),false],
+    [sentence.replace("是8","是6"),false],
+  ] as const) {
+    const f=fixture();
+    let paid=0;
+    const first={...question(f.page,"correct"),question:"菜园的种植面积是多少平方米？",
+      studentAnswer:"12÷3×2=8（平方米）；答：菜园种植面积是8平方米。",expectedAnswer:"8平方米"};
+    const ai:StructuredAI={async run(task,schema,meta){
+      if(task==="grade_homework") return schema.parse({scopeComplete:true,note:"",questions:[first]});
+      const {questions}=meta as {questions:{questionId:string}[]};
+      return schema.parse({scopeComplete:true,omittedLabels:[],checks:[{...first,questionId:questions[0].questionId,studentAnswer:answer}]});
+    }};
+    const policy={policy:{dailyQuestions:3,monthlyUsd:3},recoveredGradingRound:()=>false,async review(){paid++;return null}} as unknown as import("../src/server/ai/review-policy").ReviewPolicy;
+    try {
+      await new HomeworkGrader(f.store,()=>ai,{images:()=>[]},undefined,policy).tick();
+      assert.equal(paid,agrees?0:1);
+      assert.equal(f.store.grading.results(date).batches[0].result?.questions[0].verdict,agrees?"correct":"uncertain");
+    } finally { f.close(); }
+  }
+});
+
+test("an interrupted verification exposes only the parent's cached preliminary grades and actual calls", async () => {
+  const f = fixture();
+  try {
+    const grader = new HomeworkGrader(f.store, () => ({ async run(task, schema) {
+      if (task === "grade_homework") return schema.parse({scopeComplete:true,note:"",questions:[question(f.page)]});
+      throw new AIServiceError("INVALID_ENVELOPE",true,"private provider reply");
+    } }), { images: () => [] });
+    for (let i=0;i<2;i++) {
+      f.store.db.exec("UPDATE grading_runs SET next_at=0");
+      await grader.tick();
+    }
+    const get = () => f.store.grading.results(date,undefined,true).batches[0];
+    const batch = get();
+    assert.equal(batch.status,"failed");
+    assert.equal(batch.result,null);
+    assert.equal(batch.interrupted?.questions[0].verdict,"wrong");
+    assert.deepEqual(batch.interrupted?.calls.map(c=>[c.attempt,c.phase,c.status]),[
+      [1,"inspection","returned"],[1,"verification","failed"],[2,"verification","failed"]
+    ]);
+    assert.equal(f.store.grading.results(date).batches[0].interrupted,undefined);
+    assert.equal(f.store.grading.summary(date).wrong,0);
+    assert.equal(f.store.grading.mistakes(null).total,0);
+    assert.ok(!JSON.stringify(batch).includes("private provider reply"));
+    f.store.db.prepare("UPDATE analysis_cache SET result='{' WHERE key=?").run("grade-first:grading-v2:"+batch.id);
+    assert.deepEqual(get().interrupted?.questions,[]);
+  } finally { f.close(); }
+});
+
+test("coverage of graded answers excludes a dedicated parent signature but retains missing student work", async () => {
+  for (const missing of [[], ["解释“签字”的意思"]]) {
+    const f = fixture(undefined,"语文","订正并签字");
+    try {
+      const row = f.store.db.prepare("SELECT id,source FROM grading_runs").get()!;
+      const source = {...JSON.parse(String(row.source)),expectedLabels:["改词","家长签字",...missing]};
+      f.store.db.prepare("UPDATE grading_runs SET source=? WHERE id=?").run(JSON.stringify(source),row.id);
+      const q = {...question(f.page,"correct"),sourcePartLabels:["改词"]};
+      const grader = new HomeworkGrader(f.store, () => ({async run(task,schema,metadata) {
+        if (task === "grade_homework") {
+          assert.deepEqual((metadata as typeof source).expectedLabels,["改词",...missing]);
+          return schema.parse({scopeComplete:true,note:"页下方记录有签名和日期。",questions:[q]});
+        }
+        const input = metadata as {questions:{questionId:string}[]};
+        return schema.parse({scopeComplete:true,omittedLabels:["家长签字"],checks:[{...q,questionId:input.questions[0].questionId}]});
+      }}),{images:()=>[]});
+      await grader.tick();
+      const result = f.store.grading.results(date).batches[0].result!;
+      assert.equal(result.scopeComplete,missing.length===0);
+      assert.equal(result.note.includes("家长签字"),false);
+      if (missing.length) assert.ok(result.note.includes(missing[0]));
+      assert.equal(result.questions.length,1);
+    } finally { f.close(); }
+  }
+});
+
+test("an interrupted verification resumes saved question groups and keeps the initial reading",async()=>{
+  const f=fixture();
+  try{
+    const run=f.store.db.prepare("SELECT id FROM grading_runs WHERE active=1").get()!;
+    let failLast=true,firstCalls=0;
+    const groups:number[][]=[];
+    const grader=new HomeworkGrader(f.store,()=>({async run(task,schema,raw){
+      const base=question(f.page,"correct");
+      if(task==="grade_homework"){
+        firstCalls++;return schema.parse({scopeComplete:true,note:"",questions:Array.from({length:6},(_,i)=>({...base,label:"第"+(i+1)+"题"}))});
+      }
+      const items=(raw as {questions:{questionId:string;locator:{order:number}}[]}).questions;
+      groups.push(items.map(q=>q.locator.order));
+      if(items.length>4 || (failLast && items[0].locator.order===5)) throw new AIServiceError("INVALID_ENVELOPE",true,"synthetic invalid response");
+      return schema.parse({scopeComplete:true,omittedLabels:[],checks:items.map(q=>({...base,questionId:q.questionId}))});
+    }}),{images:()=>[]});
+    for(const last of [false,false,true]){
+      if(last) failLast=false;
+      f.store.db.prepare("UPDATE grading_runs SET next_at=0,status='queued' WHERE id=?").run(run.id);
+      await grader.tick();
+    }
+    assert.equal(firstCalls,1);
+    assert.deepEqual(groups,[[1,2,3,4,5,6],[1,2,3,4],[5,6],[5,6]]);
+    assert.equal(f.store.grading.results(date).batches[0].result?.questions.length,6);
+  }finally{f.close();}
+});
+
+test("memo completion marker is absent from new results and legacy parent counts and cards", () => {
+  const f = fixture();
+  try {
+    const run = f.store.grading.claim()!;
+    run.source = JSON.stringify({ ...JSON.parse(run.source), requirements: ["词语练习；右侧标注“已完成”，并勾选完成。"] });
+    f.store.db.prepare("UPDATE grading_runs SET source=? WHERE id=?").run(run.source,run.id);
+    const word = { ...question(f.page,"correct"), id:"word", verification:"agreed" as const };
+    const marker = { ...word, id:"marker", label:"完成标注", verdict:"uncertain" as const };
+    const result = { version:"grading-v2" as const, scopeComplete:false, note:"", questions:[word,marker] };
+    f.store.grading.save(run,result);
+    const saved = f.store.db.prepare("SELECT result FROM grading_runs WHERE id=?").get(run.id)!;
+    assert.deepEqual(JSON.parse(String(saved.result)).questions.map((q:{id:string})=>q.id),["word"]);
+    f.store.db.prepare("UPDATE grading_runs SET result=? WHERE id=?").run(JSON.stringify(result),run.id);
+    const {summary,batches} = f.store.grading.results(date,undefined,true);
+    assert.equal(summary.uncertain,0);
+    assert.equal(summary.correct,1);
+    assert.deepEqual(batches[0].result!.questions.map(q=>q.id),["word"]);
+    assert.equal(batches[0].result!.scopeComplete,false);
+  } finally { f.close(); }
+});
+
+test("copying a word: a whole-column reading triggers targeted rechecks and cannot confirm the word alone", async () => {
+  for (const stillMixed of [false,true]) {
+    const f = fixture(undefined,"语文","词语抄写");
+    let focused = 0;
+    const word = {...question(f.page,"correct"),label:"词语抄写：春天",question:"抄写词语两遍",
+      studentAnswer:"春天，春天",expectedAnswer:"春天",evidence:[{fileId:f.page,page:1,excerpt:"第2行左栏"}]};
+    const ai: StructuredAI = {async run(task,schema,metadata) {
+      if (task === "grade_homework") return schema.parse({scopeComplete:true,note:"",questions:[word]});
+      const m=metadata as {source:{focus:boolean}; questions:{questionId:string;locator:{pages:{row:number;column:string}[]}}[]};
+      assert.equal(m.questions[0].locator.pages[0].row,2);
+      assert.equal(m.questions[0].locator.pages[0].column,"左");
+      if (m.source.focus) focused++;
+      return schema.parse({scopeComplete:true,omittedLabels:[],checks:[{...word,questionId:m.questions[0].questionId,
+        studentAnswer:m.source.focus && !stillMixed ? word.studentAnswer : "太阳、月亮、火星、地球"}]});
+    }};
+    try {
+      await new HomeworkGrader(f.store,()=>ai,{images:()=>[]}).tick();
+      const item=f.store.grading.results(date).batches[0].result!.questions[0];
+      assert.equal(focused,2);assert.equal(item.verdict,stillMixed?"uncertain":"correct");
+    } finally { f.close(); }
+  }
+});
+
+test("retry of an old correction page includes its newly linked continuation only",()=>{
+  const f=fixture(undefined,"英语","句型订正");
+  try {
+    const follow=queueSyntheticUpload(f.store,date,"英语","订正续图","b").page;
+    const other=queueSyntheticUpload(f.store,date,"英语","另一份练习","c").page;
+    const evidence=(fileId:string)=>({fileId,page:1,excerpt:"手写句子"});
+    const task={id:"correction",subject:"英语",title:"句型订正",requirement:"订正错句",format:"written",coverage:"complete",missing:[],memoEvidence:[],evidence:[evidence(f.page)]};
+    const report=DailyReportSchema.parse({date,memoId:"memo",updatedAt:"",tasks:[task,{...task,id:"other",title:"课后阅读",evidence:[evidence(other)]}],unclassified:[],uncertainties:[],unassigned:[]});
+    f.store.grading.queueDay(date,report,f.page);
+    const old=f.store.db.prepare("SELECT id FROM grading_runs WHERE primary_page_id=? AND active=1").get(f.page)!;
+    f.store.db.prepare("UPDATE grading_runs SET status='failed',attempts=1 WHERE id=?").run(old.id);
+    report.tasks[0].evidence.push(evidence(follow));
+    f.store.db.prepare("UPDATE days SET report=? WHERE date=?").run(JSON.stringify(report),date);
+    assert.equal(f.store.grading.retry(date,String(old.id)),1);
+    const current=f.store.db.prepare("SELECT id,status,source FROM grading_runs WHERE primary_page_id=? AND active=1").get(f.page)!;
+    assert.notEqual(current.id,old.id);assert.equal(current.status,"queued");
+    assert.deepEqual(new Set(JSON.parse(String(current.source)).pages.map((p:{id:string})=>p.id)),new Set([f.page,follow]));
+    assert.equal(f.store.grading.retry(date,String(old.id)),0);
+  } finally { f.close(); }
+});
+
+for (const failedRounds of [["one","two"],["two"]]) test(`targeted recheck interruption preserves verified questions (${failedRounds.join(",")})`,async()=>{
+ const f=fixture();
+ f.store.db.exec("UPDATE grading_runs SET attempts=2");
+ const grader=new HomeworkGrader(f.store,()=>({async run(task,schema,metadata){
+  const input=metadata as {source?:{focus:boolean};questions:{questionId:string}[]};
+  const items=[0,1,2].map(i=>({...question(f.page,"correct"),label:`第${i+1}题`,...(i===2?{verdict:"uncertain" as const,confidence:"low" as const,explanation:"这处笔画未辨清。"}:{})}));
+  if(task==="grade_homework")return schema.parse({scopeComplete:true,note:"",questions:items});
+  if(input.source?.focus){
+   // Both independent calls have distinct contexts, even on the same target.
+   const id=f.store.db.prepare("SELECT count(*) n FROM homework_ai_calls WHERE phase='focus'").get()!.n;
+   const round=Number(id)===1?"one":"two";
+   if(failedRounds.includes(round))throw new AIServiceError("INVALID_ENVELOPE",true,"private provider body");
+  }
+  return schema.parse({scopeComplete:true,omittedLabels:[],checks:input.questions.map((q,i)=>({...items[input.source?.focus?2:i],questionId:q.questionId}))});
+ }}),{images:()=>[]});
+ try{
+  await grader.tick();
+  const batch=f.store.grading.results(date).batches[0];
+  assert.equal(batch.status,"done");assert.equal(batch.result!.questions.length,3);
+  assert.equal(f.store.grading.summary(date).correct,2);assert.equal(f.store.grading.summary(date).uncertain,1);
+  const pending=batch.result!.questions.find(q=>q.verdict==="uncertain")!;
+  assert.equal(pending.recheckFailures!.length,failedRounds.length);
+  assert.match(pending.explanation,/复查.*中断/);assert.ok(!JSON.stringify(batch).includes("private provider body"));
+  assert.equal(f.store.grading.mistakes(null).total,0);
+  f.store.transaction(()=>f.store.grading.queueDay(date,null));assert.equal(await grader.tick(),false);
+ }finally{f.close();}
 });

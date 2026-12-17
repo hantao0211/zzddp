@@ -45,7 +45,7 @@ test("malformed DeepSeek check recovers on the same evidence once across concurr
   const run=(policy:ReviewPolicy,part=2)=>policy.dailyClient().run("verify_homework_grading",schema,{...meta,part},[photo]);
   assert.deepEqual(await Promise.all([run(f.policy),run(f.policy)]),[{value:"recovered"},{value:"recovered"}]);
   assert.deepEqual(await run(f.client()),{value:"recovered"});
-  await assert.rejects(run(f.policy,3),/格式不完整/);
+  await assert.rejects(run(f.policy,3),{code:"AI_RECOVERY_FAILED",primaryCode:"INVALID_ENVELOPE"});
   assert.deepEqual(f.calls,{generated:1,counted:1});
   const usage=f.policy.overview();
   assert.equal(usage.today,1);
@@ -74,7 +74,7 @@ test("an invalid OpenAI result leaves an interrupted job with one recorded attem
   const f=setup(t); await f.enable();
   f.replies.primary=()=>new Response("",{status:503});
   f.replies.secondary=()=>Response.json({status:"completed",output:[]});
-  for(const policy of [f.policy,f.client()]) await assert.rejects(policy.dailyClient().run("extract_homework",schema,meta,[photo]),/503/);
+  for(const policy of [f.policy,f.client()]) await assert.rejects(policy.dailyClient().run("extract_homework",schema,meta,[photo]),{code:"AI_RECOVERY_FAILED",primaryCode:"HTTP_503",secondaryCode:"INVALID_RESULT"});
   assert.equal(f.calls.generated,1);
   assert.equal(f.policy.overview().recent[0].status,"failed");
 });

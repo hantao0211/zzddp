@@ -25,6 +25,8 @@ export type MemoryCandidate = z.infer<typeof MemoryCandidateSchema>;
 export type LearnedMemory = {
   id: string; kind: MemoryCandidate["kind"]; trigger: string; summary: string; subject: MemoryCandidate["subject"];
   sourceQuote: string; sourceDate: string; createdAt: string;
+  gradingOrigin?: {runId:string;questionId:string};
+  gradingUses?: { date: string; title: string; runId: string }[];
 };
 export type ConfirmedKnowledgeExample = {
   id: string; sourceDate: string;
@@ -33,4 +35,5 @@ export type ConfirmedKnowledgeExample = {
   explanation: string;
 };
 export type MemoryHistory = LearnedMemory & { status: "revoked" | "superseded" | "excluded"; reason: string };
-export type KnowledgeCatalog = { photoChecks?: {id:string;subject:string;family:string;description:string;date:string;page:number;excerpt:string}[]; rules: LearnedMemory[]; corrections: ConfirmedKnowledgeExample[]; history: MemoryHistory[] };
+export type ExamKnowledge = { id:string; subject:string; method:string; subsequentExams?:number; evidence:string; note:string; page:number };
+export type KnowledgeCatalog = { examChecks?: ExamKnowledge[]; photoChecks?: {id:string;subject:string;family:string;description:string;date:string;page:number;excerpt:string}[]; rules: LearnedMemory[]; corrections: ConfirmedKnowledgeExample[]; history: MemoryHistory[] };

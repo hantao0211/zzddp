@@ -8,6 +8,10 @@ export type NoteRow = { id: string; owner: string; date: string; memo_id: string
 export function effectiveMemo(store: HomeworkStore, upload: UploadRow, appliedIds?: ReadonlySet<string>) {
   const original = MemoRecognitionSchema.parse(JSON.parse(upload.result!));
   const result = structuredClone(original);
+  // Apply consent only to this exact recognition and selected day. Keep the OCR evidence intact.
+  if (original.date && original.date!==upload.date && store.db.prepare(
+    "SELECT 1 FROM memo_date_confirmations WHERE memo_id=? AND day=? AND result_hash=?"
+  ).get(upload.id,upload.date,sourceHash(original))) result.date=upload.date;
   const notes = (appliedIds === undefined
     ? store.db.prepare("SELECT * FROM clarifications WHERE memo_id=? AND undone_at IS NULL ORDER BY rowid").all(upload.id)
     : store.db.prepare("SELECT * FROM clarifications WHERE memo_id=? ORDER BY rowid").all(upload.id).filter(note => appliedIds.has(note.id as string))) as NoteRow[];

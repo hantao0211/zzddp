@@ -23,7 +23,9 @@ import { AccountLoginSchema, BootstrapSchema, isParent, type Viewer } from "../.
 
 const scryptAsync = promisify(scrypt);
 const COOKIE = "__Secure-xiaobu-assistant";
-type Options = { modelPolicy?: ReviewPolicy; reading?: ReadingHTTP; origin: string; accessHash: string; store: AssistantStore; ai: (signal: AbortSignal) => StructuredAI; speech?: SpeechServices; homework?: HomeworkHTTP; learning?: HomeworkConversation; accounts?: Accounts; serviceInfo?: { provider: string; model: string } };
+import { handleRoom } from "../practice/room-http";
+import type { PracticeRooms } from "../practice/rooms";
+type Options = { rooms?: PracticeRooms; modelPolicy?: ReviewPolicy; reading?: ReadingHTTP; origin: string; accessHash: string; store: AssistantStore; ai: (signal: AbortSignal) => StructuredAI; speech?: SpeechServices; homework?: HomeworkHTTP; learning?: HomeworkConversation; accounts?: Accounts; serviceInfo?: { provider: string; model: string } };
 class HttpError extends Error { constructor(public status: number, message: string) { super(message); } }
 function json(response: ServerResponse, status: number, value: unknown) { response.writeHead(status, { "Content-Type": "application/json; charset=utf-8" }); response.end(JSON.stringify(value)); }
 function aiErrorMessage(error: AIServiceError, operation: string) {
@@ -67,6 +69,11 @@ export function createAssistantServer(options: Options) {
       const userId = options.store.userId(token);
       const viewer: Viewer | null = options.accounts ? userId ? options.accounts.profile(userId) : options.accounts.legacyAllowed() ? { id: "legacy", username: "", name: "孩子（旧访问码）", role: "child", legacy: true } : null : null;
       const authenticated = options.store.authenticate(token) && (!options.accounts || !!viewer);
+      if (path.startsWith("/assistant-api/learning/room/") && options.rooms) {
+        await handleRoom(options.rooms,request,response,authenticated ? viewer : null,
+          maximum=>jsonBody(request,maximum), result=>json(response,200,result));
+        return;
+      }
       const beginSession = (identity?: Viewer) => {
         const session = options.store.createSession(identity?.id);
         response.setHeader("Set-Cookie", `${COOKIE}=${session}; Path=/assistant-api; HttpOnly; Secure; SameSite=Strict; Max-Age=2592000`);
@@ -100,6 +107,10 @@ export function createAssistantServer(options: Options) {
         } finally { logins--; }
       }
       if (!authenticated) throw new HttpError(401, "请先登录学习账号。");
+      if (path === "/assistant-api/admin/pending-requests" && request.method === "GET" && options.rooms) {
+        if (!viewer || !isParent(viewer)) throw new HttpError(403, "请使用家长账号查看申请。");
+        json(response, 200, {viewerId:viewer.id,counts:options.rooms.pendingRequests(viewer)}); return;
+      }
       if (path === "/assistant-api/profile/avatar" && request.method === "PATCH") {
         if (!options.accounts || !viewer || viewer.legacy) throw new HttpError(400, "请用自己的独立账号登录后选择表情。");
         const input = AvatarUpdateSchema.safeParse(await jsonBody(request, 1024));

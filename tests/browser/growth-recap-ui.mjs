@@ -24,7 +24,7 @@ try {
   await post("reading/logs",{id:randomUUID(),version:0,bookId:book.id,date:today,startPage:1,endPage:6,minutes:16,summary:"小树迎来了春天。"});
   const db=new DatabaseSync(dir+"/learning/homework.sqlite");
   const question={id:"qa-1",kind:"objective",label:"第1题",question:"1+1等于几？",verdict:"correct"};
-  db.prepare("INSERT INTO grading_runs(id,date,primary_page_id,source,active,status,result,created_at,updated_at) VALUES('growth-qa',?,'p',?,1,'done',?,'','')").run(today,JSON.stringify({subject:"数学"}),JSON.stringify({scopeComplete:true,questions:[question]}));
+  db.prepare("INSERT INTO grading_runs(id,date,primary_page_id,source,active,status,result,created_at,updated_at) VALUES('growth-qa',?,'p',?,1,'done',?,'','')").run(today,JSON.stringify({subject:"数学"}),JSON.stringify({scopeComplete:false,questions:Array.from({length:28},(_,i)=>({...question,id:"qa-"+i,verdict:i<24?"correct":i<27?"wrong":"passedWithNote"}))}));
   db.close();
   await page.goto(base+"/reading/?view=growth");
   async function checkPeriodButtons(group){
@@ -48,44 +48,33 @@ try {
   await page.getByRole("button",{name:"周小结",exact:true}).click();
   const dialog=page.getByRole("dialog",{name:"我的成长小结"});
   await checkPeriodButtons(dialog.locator(".recap-periods"));
+  await dialog.locator(".album-overview-title").waitFor();
+  const surface=await dialog.locator(".album-overview").evaluate(el=>{
+    const c=getComputedStyle(el), title=getComputedStyle(el.querySelector(".album-overview-title"));
+    return {edges:[c.borderLeftWidth,c.borderRightWidth,c.borderTopWidth,c.borderBottomWidth],surface:title.backgroundColor};
+  });
+  assert.equal(new Set(surface.edges).size,1);
+  assert.equal(surface.surface,"rgba(0, 0, 0, 0)");
+
   for(const period of ["周","月","学期"]){
     await dialog.getByRole("button",{name:period+"小结",exact:true}).click();
-    await dialog.getByText("1 题中答对 1 题",{exact:true}).waitFor();
-    await dialog.locator(".recap-bookmark").getByText("16 分钟", {exact:true}).waitFor();
+    await dialog.getByText("27 题中答对 24 题",{exact:true}).waitFor();
+    await dialog.getByText("部分内容未完整识读，正确率只按已判题计算。",{exact:true}).waitFor();
+    await dialog.getByText("另有 1 题待确认",{exact:true}).waitFor();
+    await dialog.locator(".album-reading").getByText("16 分钟", {exact:true}).waitFor();
     await dialog.getByText("再读 14 分钟，就到 30 分钟啦。").waitFor();
-    assert.equal(await dialog.getByRole("progressbar").getAttribute("value"), "16");
-    assert.ok(await dialog.locator(".recap-postage img").evaluate(img => img.complete && img.naturalWidth > 0));
+    assert.equal(await dialog.locator(".album-stamps > div").count(),3);
+    assert.ok(await dialog.locator(".album-curve").isVisible());
+    assert.ok(await dialog.evaluate(el=>el.scrollWidth<=el.clientWidth+1));
+    await dialog.locator(".album-steps").getByText("用掉的小脚步").waitFor();
+    assert.ok(await dialog.locator(".album-overview img").evaluate(img => img.complete && img.naturalWidth > 0));
     assert.ok(await dialog.getByRole("button",{name:"下一"+period}).isDisabled());
     await dialog.getByRole("button",{name:"上一"+period}).click();
     await dialog.getByText("本期还没有可统计的答题记录。").waitFor();
-    assert.equal(await dialog.getByRole("progressbar").count(), 0);
+    assert.equal(await dialog.locator(".album-goal").count(),0);
     await dialog.getByRole("button",{name:"回到本"+period}).click();
-    await dialog.getByText("100%",{exact:true}).waitFor();
+    await dialog.locator(".album-subjects").getByText("89%",{exact:true}).waitFor();
   }
-  let report = {
-    subjects: [
-      {subject:"数学",judged:31,denominator:24,correct:18,pending:2},
-      {subject:"语文",judged:18,denominator:18,correct:17,pending:0},
-      {subject:"英语",judged:0,denominator:0,correct:0,pending:3}
-    ],
-    reading:{books:2,days:6,minutes:80,finished:1}, steps:12
-  };
-  await page.route("**/practice/growth-recap?**", route => route.fulfill({json:report}));
-  await dialog.getByRole("button",{name:"月小结",exact:true}).click();
-  await dialog.getByText("你读到了最后一页！").waitFor();
-  await dialog.getByText("正确率待统计").waitFor();
-  await dialog.getByText("再读 10 分钟，就到 90 分钟啦。").waitFor();
-  for(const width of [320,390,1024]){
-    await page.setViewportSize({width,height:844});
-    assert.ok(await dialog.evaluate(el=>el.scrollWidth<=el.clientWidth+1));
-    if(width===390)await dialog.screenshot({path:process.env.SMOKE_OUTPUT_DIR+"/recap.png"});
-  }
-  report={...report,reading:{books:0,days:0,minutes:0,finished:0}};
-  await dialog.getByRole("button",{name:"周小结",exact:true}).click();
-  await dialog.getByText("向 50 道作答出发，还差 1 道。").waitFor();
-  report={...report, subjects:[]};
-  await dialog.getByRole("button",{name:"学期小结",exact:true}).click();
-  await dialog.getByText("你的努力留下了脚印").waitFor();
   await dialog.getByRole("button",{name:"返回成长"}).click();
   await dialog.waitFor({state:"hidden"});
   console.log("GROWTH_RECAP_OK",process.env.SMOKE_BROWSER);

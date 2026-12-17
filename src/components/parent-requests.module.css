@@ -1,0 +1,17 @@
+:global(.study-parent-link) .count {
+  background:#bd294e;color:#fff;border:2px solid var(--white);min-width:22px;height:22px;
+  font-size:12px;font-weight:700;line-height:1;border-radius:99px;z-index:2;pointer-events:none;
+}
+:global(.study-parent-mobile) .count {top:-6px;right:-5px;padding:0 4px}
+.panel {padding:12px 14px;margin:0 0 14px;border-radius:14px;background:var(--accent-soft);color:var(--ink)}
+.panel strong,.panel a,.panel div {display:flex;align-items:center;gap:7px}
+.panel strong {font-size:15px}
+.panel div {flex-wrap:wrap;margin-top:8px}
+.panel a {min-height:44px;padding:7px 10px;max-width:100%;background:var(--white);border:1px solid var(--border);border-radius:11px;color:var(--ink);font-size:14px;text-decoration:none}
+.panel a:hover {border-color:var(--accent)}
+.panel b {border-radius:99px;background:#bd294e;color:white;min-width:21px;padding:1px 5px;line-height:19px;text-align:center;font-size:13px}
+.panel a svg {margin-left:auto;color:var(--accent)}
+@media(max-width:600px){
+ .panel div {display:grid;grid-template-columns:repeat(auto-fit,minmax(min(145px,100%),1fr))}
+ .panel a {gap:4px;padding-inline:8px}
+}

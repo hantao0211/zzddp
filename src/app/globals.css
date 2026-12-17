@@ -27,3 +27,14 @@
 .top-role{display:flex;align-items:center;gap:7px;background:transparent;padding:3px;color:#806a76;font-size:11px;border-radius:8px}.top-role:hover{background:#f2ebee}
 
 .upload-intent{display:grid;grid-template-columns:1fr 1fr;gap:12px;margin:18px 0}.upload-intent button{display:flex;gap:10px;align-items:center;text-align:left;padding:15px;border:1px solid #ebdde4;border-radius:9px;background:#fffafb;color:#806a76;font-size:12px}.upload-intent button.selected{border-color:#b58c9f;background:#f4e5ec;color:#7c4b64}.upload-intent small{display:block;font-size:10px;margin-top:6px;line-height:1.7;font-weight:400}.ai-upload-flow{display:flex;align-items:center;justify-content:center;gap:10px;margin:17px 0;color:#957487;font-size:11px}.upload-date{margin:17px 0;color:#806a76;font-size:11px}.upload-date summary{cursor:pointer;padding:7px 0}.upload-date label{display:block;margin-top:10px}.upload-date input{display:block;width:100%;padding:11px;border:1px solid #ebdde4;background:#fffafb;color:#664653;border-radius:6px;margin-top:8px;font:inherit}.upload-date p{font-size:10px;line-height:1.8;margin-top:8px}@media(max-width:450px){.upload-intent{grid-template-columns:1fr}.ai-upload-flow{font-size:10px;gap:5px}}
+
+/* Keep the camera and gallery inputs out of the scrollable width even inside full-width forms. */
+input[type="file"].visually-hidden {
+  width: 1px;
+  height: 1px;
+  min-width: 0;
+  min-height: 0;
+  padding: 0;
+  border: 0;
+  margin: 0;
+}

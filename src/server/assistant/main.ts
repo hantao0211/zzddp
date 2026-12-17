@@ -1,5 +1,6 @@
 import { ReviewPolicy } from "../ai/review-policy";
 import { enableDiagnostics, record } from "../diagnostics/events";
+import { PracticeRooms } from "../practice/rooms";
 import {PracticeStore} from "../practice/store";
 import {PracticeHTTP} from "../practice/http";
 import {PracticeWorker} from "../practice/worker";
@@ -41,11 +42,12 @@ try {
   const homeworkRewards = new HomeworkRewards(homeworkStore, reading);
   const readingWorker = new ReadingWorker(reading, () => modelPolicy.dailyClient());
   const server = createAssistantServer({
+    rooms: new PracticeRooms(practices),
     reading: new ReadingHTTP(reading),
     accounts: new Accounts(process.env.ASSISTANT_STATE_DIRECTORY || "/var/lib/xiaobu-assistant"),
     modelPolicy,
     serviceInfo: { provider: config.provider, model: config.model },
-    homework: new HomeworkHTTP(homeworkStore, homeworkRewards,new PracticeHTTP(practices)),
+    homework: new HomeworkHTTP(homeworkStore, homeworkRewards,new PracticeHTTP(practices,()=>modelPolicy.dailyClient())),
     learning: new HomeworkConversation(homeworkStore, new ServerImages(homeworkStore)),
     origin,
     accessHash: process.env.ASSISTANT_ACCESS_HASH || "",

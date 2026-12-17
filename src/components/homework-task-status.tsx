@@ -49,6 +49,10 @@ export function HomeworkTaskStatus({ snapshot, row, allUploads, openFailedPages,
   const counts = snapshot.grading?.tasks[row.id];
   const grade = row.receiptTask || row.schoolCompleted ? null : taskGradingStatus(counts);
   const feedback = snapshot.completionFeedback?.[row.id];
+  const remaining = detail?.parts.length===1 && detail.parts[0].status==="unclear" ? detail.parts[0] : null;
+  const completion = remaining && detail && !detail.concerns.length && task?.writtenCompletion?.status==="unclear"
+    && task.coverage==="complete" && feedback && feedback.latest?.status!=="confirmed" && !snapshot.pending && saved
+    ? {part:remaining,feedback,saved} : undefined;
   const simpleCompletion = row.selfTask || !!row.awaitingPhoto || !!row.recognition;
   const photoBadge = <StatusIndicator kind={row.selfTask && !row.photoCount ? "neutral" : row.photo.tone === "good" || row.photo.text === "已关联" ? "received" : "uncertain"}>照片 · {row.photo.text}</StatusIndicator>;
   return <div className="task-status-body"><h3>{row.subject} · {row.displayTitle||row.title}</h3>{row.receiptTask&&<p className="hw-secondary">通知回执 · 签字照片或家长手动完成</p>}{row.displayTitle&&<p className="hw-secondary">备忘录原记：{row.title}</p>}
@@ -68,7 +72,7 @@ export function HomeworkTaskStatus({ snapshot, row, allUploads, openFailedPages,
     {!row.recognition && !row.selfTask && !row.schoolCompleted && !row.receiptTask && saved && snapshot.completionFeedback?.[row.id] && <CompletionFeedbackForm key={snapshot.completionFeedback[row.id].token} recheck={row.completionOutdated&&canManage?onRecheck:undefined} correctionOnly={row.correctionOnly} needsCompletion={row.activity.tone!=="good"} date={snapshot.date} taskId={row.id} feedback={snapshot.completionFeedback[row.id]} finding={task?.feedbackFinding} checks={task?.referencedChecks} canManage={canManage} pending={snapshot.pending} saved={saved} />}
     {!simpleCompletion && !row.schoolCompleted && !row.receiptTask && <p className="task-completion-separation">{row.correctionOnly?"完成看本次要求的订正是否齐全；答案正确性在下方单独批改。":"完成看是否写齐；答案对错、订正和批改进度在下面单独查看。"}</p>}
     </section>
-    {!row.schoolCompleted && !row.receiptTask && counts && <details className="task-status-grading"><summary>查看答案批改{grade ? ` · ${grade.label}` : ""}</summary><TaskGradingReview key={snapshot.date+":"+row.id} date={snapshot.date} taskId={row.id} photos={detail?.homework.photos ?? []} openFailedPages={openFailedPages} counts={counts} canManage={canManage} /></details>}
+    {!row.schoolCompleted && !row.receiptTask && counts && <details className="task-status-grading"><summary>查看答案批改{grade ? ` · ${grade.label}` : ""}</summary><TaskGradingReview key={snapshot.date+":"+row.id} date={snapshot.date} taskId={row.id} completion={completion} photos={detail?.homework.photos ?? []} openFailedPages={openFailedPages} counts={counts} canManage={canManage} /></details>}
     {!simpleCompletion && <section className="study-status-explanation"><p>{row.photoDetail}</p>
       {detail && !row.schoolCompleted && !detail.concerns.length && row.photo.tone !== "good" && <p className="task-status-no-reason">这次记录没有说明具体缺哪一页，不能据此要求补拍。可查看已上传照片，或让小步说明。</p>}
     </section>}

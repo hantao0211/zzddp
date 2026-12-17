@@ -1,0 +1,93 @@
+.garden.garden{
+ container-type:inline-size;isolation:isolate;align-items:center;gap:0;
+ margin-bottom:14px;background:none;
+}
+.garden:has(:global(.journal-garden-trigger[aria-expanded=true])){z-index:26}
+.garden[data-season=spring]{--paper:#fff5ed;--sky:#fadddf;--far:#dae6c6;--near:#badcaa;--front:#99c699;--key:#367953;--sub:#695957}
+.garden[data-season=summer]{--paper:#edfafa;--sky:#abe4f4;--far:#abdad4;--near:#79cfd7;--front:#f7daa2;--key:#177083;--sub:#3e6367}
+.garden[data-season=autumn]{--paper:#fff6e4;--sky:#ffdda8;--far:#f1c485;--near:#dea161;--front:#eabe7b;--key:#a4512f;--sub:#705740}
+.garden[data-season=winter]{--paper:#f1f8fa;--sky:#b8dcf0;--key:#246e8b;--sub:#456575}
+.garden :global(.journal-garden-copy){
+ position:relative;display:flex;flex-direction:column;justify-content:center;flex:none;
+ width:50%;min-height:clamp(148px,40cqi,200px);padding:8px 0 8px clamp(11px,4cqi,36px);
+ box-sizing:border-box;pointer-events:none;
+}
+.garden.garden :global(.journal-garden-copy) h2{margin:0;font-size:clamp(17px,5.7cqi,28px);line-height:1.21}
+.garden :global(.journal-motto-effort),.garden :global(.journal-motto-open){color:var(--key)}
+.garden :global(.journal-motto-flower){color:#b43f62}
+.garden.garden :global(.journal-garden-copy) p{
+ margin:10px 0 0;font-size:clamp(12px,2.8cqi,14px);line-height:1.5;color:var(--sub);text-wrap:balance;
+}
+/* Fade the paint into the page without masking text, the pot or its controls. */
+.scenery{
+ position:absolute;inset:0;overflow:hidden;pointer-events:none;
+ --sides:linear-gradient(to right,transparent,#0003 12%,#000 43%,#000 calc(100% - 22px),transparent);
+ --ends:linear-gradient(to bottom,transparent,#000 13%,#000 85%,transparent);
+ -webkit-mask-image:var(--sides),var(--ends);
+ -webkit-mask-composite:source-in;
+ mask-image:var(--sides),var(--ends);
+ mask-composite:intersect;
+}
+.scenery::before{
+ content:"";position:absolute;inset:0;
+ background:radial-gradient(ellipse 62% 58% at 69% 56%,var(--sky) 18%,var(--paper) 65%,transparent 100%);
+}
+.hills,.distance,.friend{position:absolute;pointer-events:none}
+.hills{inset:0;width:100%;height:100%}
+.friend{right:0;bottom:0;width:min(52%,244px);height:100%}
+.distance{left:40%;width:25%;max-width:205px;bottom:10%;opacity:.91}
+.garden :global(.journal-garden-tools){
+ position:absolute;inset:0 0 0 auto;width:min(52%,244px);height:100%;
+ --garden-width:100%;--garden-height:100%;--garden-scale:.84;
+}
+.garden :global(.journal-garden-decoration){display:block;width:100%;height:100%}
+.garden :global(.journal-flower){
+ top:auto;bottom:-7%;left:19%;margin-left:-112.5px;transform-origin:50% 100%;
+}
+.garden :global(.journal-book-stack){left:49px;width:134px;background:#eab670;border-left-color:#bf6980}
+.garden :global(.journal-book-stack.s2){left:61px;width:116px;background:#e7d4aa;border-left-color:#598265}
+.garden :global(.journal-flower-speech){
+ position:absolute;top:-4px;right:78%;bottom:auto;rotate:-4deg;
+ max-width:min(54cqi,178px);font-size:13px;line-height:1.24;
+ padding:.38em .65em;z-index:2;
+}
+.garden :global(.journal-quiet-reminder){display:none}
+@media(prefers-reduced-motion:reduce){
+ .garden :global(.journal-quiet-reminder){display:block;opacity:1}
+}
+.garden :global(.journal-garden-picker){top:calc(100% + 5px);right:0;max-width:94cqi}
+.particles{position:absolute;inset:0 0 0 min(49%,252px);overflow:hidden}
+.drift{position:absolute;display:block;pointer-events:none}
+.garden[data-season=spring] .drift{width:10px;height:6px;border-radius:95% 0 90% 0;background:#ee8ea4;rotate:-22deg}
+.garden[data-season=summer] .drift{width:6px;height:6px;border-radius:50%;background:#fffdeb;box-shadow:0 0 4px 1px #fff3b4}
+.garden[data-season=autumn] .drift{width:14px;color:#e7783c}
+.garden[data-season=autumn] .drift:nth-child(odd){color:#c75939;width:11px}
+.drift svg{display:block;width:100%}
+@container(max-width:680px){.distance{left:36%;width:24%}}
+@container(max-width:570px){.distance{display:none}}
+@container(max-width:469px){.garden :global(.journal-garden-tools){--garden-scale:.69}}
+@container(max-width:406px){.garden :global(.journal-garden-tools){--garden-scale:.59}}
+@container(max-width:350px){.garden :global(.journal-garden-tools){--garden-scale:.54}}
+@container(max-width:310px){
+ .garden :global(.journal-garden-tools){--garden-scale:.47}
+ .garden.garden :global(.journal-garden-copy) p{font-size:11px}
+}
+@media(prefers-color-scheme:dark){
+ .garden[data-season=spring]{--paper:#392c3c;--sky:#654353;--far:#545956;--near:#527061;--front:#678269;--key:#acd9ad;--sub:#eadbe0}
+ .garden[data-season=summer]{--paper:#213849;--sky:#285978;--far:#305d68;--near:#347982;--front:#bea175;--key:#9be2e4;--sub:#d1ebf3}
+ .garden[data-season=autumn]{--paper:#402d32;--sky:#704334;--far:#7a5142;--near:#925846;--front:#be8153;--key:#ffbf81;--sub:#ffe1c7}
+ .garden[data-season=winter]{--paper:#293445;--sky:#405974;--key:#9ddff2;--sub:#dce9f3}
+ .garden :global(.journal-motto-flower){color:#ffafbd}
+}
+@media(prefers-reduced-motion:no-preference){
+ .drift{animation:floatDown linear infinite}
+ .garden[data-season=summer] .drift{animation-name:twinkle}
+ .butterfly{animation:flutter 6s ease-in-out infinite}
+ .mill{transform-origin:96px 51px;animation:turn 35s linear infinite}
+ .blink{transform-box:fill-box;transform-origin:center;animation:blink 6.4s infinite}
+}
+@keyframes floatDown{0%{top:-10%;transform:translateX(-4px) rotate(-50deg);opacity:0}17%,72%{opacity:.8}54%{transform:translateX(16px) rotate(68deg)}100%{top:105%;transform:translateX(-2px) rotate(185deg);opacity:0}}
+@keyframes flutter{0%,100%{transform:translate(0,0)}40%{transform:translate(-11px,-7px)}72%{transform:translate(3px,-5px)}}
+@keyframes turn{to{transform:rotate(360deg)}}
+@keyframes twinkle{0%,100%{opacity:.12;transform:scale(.45)}50%{opacity:.9;transform:scale(1.1)}}
+@keyframes blink{0%,42%,46%,100%{transform:scaleY(1)}44%{transform:scaleY(.09)}}

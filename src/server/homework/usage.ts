@@ -22,6 +22,7 @@ export class HomeworkUsageLog {
       id INTEGER PRIMARY KEY AUTOINCREMENT, day TEXT NOT NULL, task TEXT NOT NULL, phase TEXT NOT NULL,
       homework_date TEXT NOT NULL, title TEXT NOT NULL, run_id TEXT, page_id TEXT, attempt INTEGER NOT NULL,
       started_at TEXT NOT NULL, finished_at TEXT, status TEXT NOT NULL DEFAULT 'running', error_code TEXT NOT NULL DEFAULT '');
+      CREATE INDEX IF NOT EXISTS homework_ai_calls_run ON homework_ai_calls(run_id,id);
       CREATE INDEX IF NOT EXISTS homework_ai_calls_day ON homework_ai_calls(day,id);`);
     store.db.prepare("UPDATE homework_ai_calls SET status='interrupted',finished_at=? WHERE status='running'").run(new Date(store.now()).toISOString());
   }

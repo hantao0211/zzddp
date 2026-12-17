@@ -2,10 +2,11 @@ import { inkDetailSheet } from "../src/server/practice/exam-ink-detail";
 import { inflateSync } from "node:zlib";
 import { questionFromParts, assembleReadings, cropGeometry } from "../src/server/practice/exam-local-reading";
 import { examDateLabel } from "../src/domain/exam-date";
-import { checkRereadEvidence } from "../src/domain/assessment";
+import { LearnedMemories } from "../src/server/homework/memory";
+import { checkRereadEvidence, examReadingChecks } from "../src/domain/assessment";
 import assert from "node:assert/strict";
 import test from "node:test";
-import { AIServiceError } from "../src/server/ai/provider";
+import { AIRecoveryError, AIServiceError } from "../src/server/ai/provider";
 import {inferLearningScope,emptyRetestStats,practiceWeight,PracticePaperSchema} from "../src/domain/practice";
 test("course scope requires explicit evidence and keeps ambiguous tasks out of both pools",()=>{assert.equal(inferLearningScope("课外英语练习"),"extracurricular");assert.equal(inferLearningScope("课堂练习"),"curricular");assert.equal(inferLearningScope("英语U7练习"),"unknown");assert.equal(inferLearningScope("课内外综合练习"),"unknown");assert.equal(inferLearningScope("课内和课外"),"unknown");});
 test("practice weighting balances repeated errors, spaced review and successful retests",()=>{const candidate={occurrences:1,lastDate:"2026-11-22",stats:emptyRetestStats()},today="2026-11-23",base=practiceWeight(candidate,today);assert.ok(practiceWeight({...candidate,occurrences:5},today)>base);assert.ok(practiceWeight({...candidate,lastDate:"2026-10-01"},today)>base);assert.ok(practiceWeight({...candidate,stats:{...candidate.stats,attempts:4,correct:4,consecutivePasses:2}},today)<base);});
@@ -93,7 +94,10 @@ test("mistakes inherit their exact source, while question edits and other assign
     assert.deepEqual(corrected.provenance, { kind: "assignment", title: "原作业" });
     assert.equal(corrected.pageId, "old-page");
     assert.deepEqual(items.find(item => item.id === ids[3])?.provenance, { kind: "unmatched", title: undefined });
-    assert.deepEqual(new Set(f.store.selectSources("数学").map(item => item.id)), new Set(ids.slice(1, 3)));
+    assert.deepEqual(new Set(f.store.candidates("数学").filter(c=>c.scope==="curricular").map(c=>c.id)),new Set(ids.slice(1,3)));
+    const picks=f.store.selectSources("数学");
+    assert.equal(picks.length,1,"with two eligible originals keep one for the next sheet");
+    assert.ok(ids.slice(1,3).includes(picks[0].id));
     assert.deepEqual(f.homework.db.prepare("SELECT count(*) AS n FROM jobs").get(), numberOfJobs);
   } finally { f.close(); }
 });
@@ -119,10 +123,10 @@ test("mistake provenance can recover a unique named assignment from historical g
 function fakeAI(mode:"correct"|"wrong"|"uncertain"|"blank"="correct"){const calls:string[]=[];let passes=0;const ai:StructuredAI={async run(task,schema,metadata:any){calls.push(task);if(task==="generate_practice")return schema.parse({title:"模拟15分钟练习",subject:metadata.subject,questions:[1,2,3].map(n=>({id:"q"+n,sourceMistakeIds:[metadata.mistakes[0].id],knowledgePoint:"整数加法",question:`${n}+0等于几？`,answer:String(n),explanation:"加0不变。",estimatedMinutes:5}))});if(task==="verify_practice")return schema.parse({approved:true,checks:metadata.candidate.questions.map((q:any)=>({questionId:q.id,correct:true,reason:"已独立计算。"}))});if(task==="grade_practice"){passes++;return schema.parse({scopeComplete:true,note:"",answers:metadata.questions.map((q:any,i:number)=>({questionId:q.id,studentAnswer:mode==="blank"?"":String(mode==="wrong"&&i===0?8:mode==="uncertain"&&passes%2===0&&i===0?9:i+1),expectedAnswer:String(i+1),verdict:mode==="blank"?"blank":mode==="wrong"&&i===0?"wrong":"correct",confidence:"high",explanation:"模拟解答依据。",evidenceIds:[metadata.pages[0]]}))});}throw Error("Unexpected AI task "+task);}};return{ai,calls};}
 
 test("only classified curricular mistakes can generate; a date and subject own one persistent paper",async()=>{const f=setup();try{const id=f.seed("数学","英语课外拓展"),unknown=f.seed("英语","U7练习");assert.throws(()=>f.store.create("数学",child),/课内错题/);assert.throws(()=>f.store.classify(unknown,"curricular",child),/家长/);f.store.classify(id,"curricular",parent);const paper=f.store.create("数学",child);assert.equal(f.store.create("数学",parent).id,paper.id);assert.equal(f.store.candidates("英语")[0].scope,"unknown");const provider=fakeAI(),worker=new PracticeWorker(f.store,()=>provider.ai);await worker.tick();assert.equal(f.store.view(paper.id).status,"ready");assert.deepEqual(provider.calls,["generate_practice","verify_practice"]);assert.ok(!("answer" in f.store.view(paper.id).paper!.questions[0]));assert.equal(await worker.tick(),false);}finally{f.close();}});
-test("actual completed work earns two regardless of correctness, exactly once, and updates retest statistics",async()=>{const f=setup();try{const source=f.seed(),provider=fakeAI("wrong"),worker=new PracticeWorker(f.store,()=>provider.ai),paper=f.store.create("数学",child);await worker.tick();f.store.submit(paper.id,{photos:[{name:"模拟答卷",image:jpeg()}]},child);const version=f.store.row(paper.id).version;f.store.submit(paper.id,{photos:[{name:"换个名字",image:jpeg()}]},child);assert.equal(f.store.row(paper.id).version,version);await worker.tick();assert.equal(f.store.view(paper.id).status,"graded");assert.equal(f.reading.balance(),2);assert.equal(f.store.view(paper.id).rewarded,2);f.store.syncRewards();assert.equal(f.reading.balance(),2);assert.equal(f.reading.snapshot(child).growth.earned,2);const stats=f.store.stats(source,"curricular");assert.equal(stats.attempts,3);assert.equal(stats.correct,2);assert.equal(stats.wrong,1);assert.equal(stats.passRate,67);assert.equal(f.store.candidates().filter(c=>c.origin==="practice").length,1);f.store.submit(paper.id,{photos:[{name:"重传",image:jpeg()}]},child);assert.equal(f.reading.balance(),2);assert.equal(provider.calls.length,4);assert.throws(()=>f.store.submit(paper.id,{photos:[{name:"另一张",image:jpeg(2)}]},child),/已完成批改/);}finally{f.close();}});
+test("actual completed work earns two regardless of correctness, exactly once, and updates retest statistics",async()=>{const f=setup();try{const source=f.seed(),provider=fakeAI("wrong"),worker=new PracticeWorker(f.store,()=>provider.ai),paper=f.store.create("数学",child);await worker.tick();f.store.submit(paper.id,{photos:[{name:"模拟答卷",image:jpeg()}]},child);const version=f.store.row(paper.id).version;f.store.submit(paper.id,{photos:[{name:"换个名字",image:jpeg()}]},child);assert.equal(f.store.row(paper.id).version,version);await worker.tick();assert.equal(f.store.view(paper.id).status,"graded");assert.equal(f.reading.balance(),2);assert.equal(f.store.view(paper.id).rewarded,2);f.store.syncRewards();assert.equal(f.reading.balance(),2);assert.equal(f.reading.snapshot(child).growth.earned,2);const stats=f.store.stats(source,"curricular");assert.equal(stats.attempts,3);assert.equal(stats.correct,2);assert.equal(stats.wrong,1);assert.equal(stats.passRate,67);assert.equal(f.store.candidates().filter(c=>c.origin==="practice").length,0);f.store.submit(paper.id,{photos:[{name:"重传",image:jpeg()}]},child);assert.equal(f.reading.balance(),2);assert.equal(provider.calls.length,4);assert.throws(()=>f.store.submit(paper.id,{photos:[{name:"另一张",image:jpeg(2)}]},child),/已完成批改/);}finally{f.close();}});
 test("unclear or blank answers never become wrong retests; parents can confirm real completion without changing verdicts",async()=>{const f=setup();try{const source=f.seed(),provider=fakeAI("uncertain"),worker=new PracticeWorker(f.store,()=>provider.ai),paper=f.store.create("数学",child);await worker.tick();f.store.submit(paper.id,{photos:[{name:"模拟答卷",image:jpeg()}]},child);await worker.tick();assert.equal(f.reading.balance(),0);assert.equal(f.store.view(paper.id).result!.answers[0].verdict,"uncertain");assert.equal(f.store.stats(source,"curricular").attempts,2);assert.equal(f.store.stats(source,"curricular").uncertain,1);assert.throws(()=>f.store.manualComplete(paper.id,"实际完成",child),/家长/);f.store.manualComplete(paper.id,"家长看过完整答卷，实际都写了。",parent);f.store.manualComplete(paper.id,"再次确认",parent);assert.equal(f.reading.balance(),2);assert.equal(f.store.view(paper.id).result!.answers[0].verdict,"uncertain");assert.equal((f.store.db.prepare("SELECT COUNT(*) AS n FROM practice_manual_reviews").get() as any).n,1);}finally{f.close();}});
 test("new uploads replace the grading set and preserve history; incomplete attempts do not inflate rates",async()=>{const f=setup();try{const source=f.seed(),blank=fakeAI("blank"),worker=new PracticeWorker(f.store,()=>blank.ai),paper=f.store.create("数学",child);await worker.tick();f.store.submit(paper.id,{photos:[{name:"空白",image:jpeg()}]},child);await worker.tick();assert.equal(f.reading.balance(),0);f.store.submit(paper.id,{photos:[{name:"补齐",image:jpeg(2)}]},child);assert.equal(f.store.currentPhotos(f.store.row(paper.id)).length,1);assert.equal(f.store.photos(paper.id).length,2);const correct=fakeAI(),second=new PracticeWorker(f.store,()=>correct.ai);await second.tick();assert.equal(f.reading.balance(),2);assert.equal(f.store.stats(source,"curricular").attempts,3);assert.equal((f.store.db.prepare("SELECT COUNT(*) AS n FROM practice_history").get() as any).n,2);}finally{f.close();}});
-test("different old papers completed on the same day share the subject reward cap, even after restart reconciliation",async()=>{const f=setup();try{f.seed();const provider=fakeAI(),worker=new PracticeWorker(f.store,()=>provider.ai),old=f.store.create("数学",child);await worker.tick();f.time("2026-11-24");const current=f.store.create("数学",child);await worker.tick();f.store.submit(old.id,{photos:[{name:"旧答卷",image:jpeg()}]},child);await worker.tick();assert.equal(f.reading.balance(),2);assert.throws(()=>f.store.submit(current.id,{photos:[{name:"复用同图",image:jpeg()}]},child),/另一份练习/);f.store.submit(current.id,{photos:[{name:"新答卷",image:jpeg(2)}]},child);await worker.tick();assert.equal(f.reading.balance(),2);assert.equal(f.store.view(current.id).rewarded,0);assert.equal(f.store.rewards.credit(old.id,"数学",f.reading.today(),child.id),2);assert.equal(f.reading.balance(),2);}finally{f.close();}});
+test("different old papers completed on the same day earn first and follow-up rewards, even after restart reconciliation",async()=>{const f=setup();try{f.seed();const provider=fakeAI(),worker=new PracticeWorker(f.store,()=>provider.ai),old=f.store.create("数学",child);await worker.tick();f.time("2026-11-24");const current=f.store.create("数学",child);await worker.tick();f.store.submit(old.id,{photos:[{name:"旧答卷",image:jpeg()}]},child);await worker.tick();assert.equal(f.reading.balance(),2);assert.throws(()=>f.store.submit(current.id,{photos:[{name:"复用同图",image:jpeg()}]},child),/另一份练习/);f.store.submit(current.id,{photos:[{name:"新答卷",image:jpeg(2)}]},child);await worker.tick();assert.equal(f.reading.balance(),3);assert.equal(f.store.view(current.id).rewarded,1);assert.equal(f.store.rewards.credit(old.id,"数学",f.reading.today(),child.id),2);assert.equal(f.reading.balance(),3);}finally{f.close();}});
 test("practice question layout restores option and answer lines without flattening existing paragraphs", () => {
   assert.equal(formatPracticeQuestionText("选出正确句子。 A. Option one B. Option two C. Option three 你的答案：______"),
     "选出正确句子。\nA. Option one\nB. Option two\nC. Option three\n你的答案：______");
@@ -164,7 +168,11 @@ test("the mistake endpoint bounds each page and keeps same-day pages disjoint", 
 test("print documents escape all supplied text and never leak answers in a child question sheet",()=>{const paper:PracticePaper={title:'<script>bad</script>',subject:"数学",questions:[{id:"q",sourceMistakeIds:["m"],knowledgePoint:"加法",question:'1+1？<img onerror="bad">',answer:"SECRET-ANSWER",explanation:"SECRET-SOLUTION",estimatedMinutes:5}]};const plain=practiceDocument(paper,"4年级第2学期","2026-11-23");assert.ok(!plain.includes('<script>'));assert.ok(plain.includes('&lt;img'));assert.ok(!plain.includes("SECRET-ANSWER"));assert.ok(practiceDocument(paper,"模拟阶段","2026-11-23",true).includes("SECRET-ANSWER"));});
 
 test("parent correction preserves original AI result and audit, and a later retest updates the original source chain",async()=>{const f=setup();try{const root=f.seed(),provider=fakeAI("wrong"),worker=new PracticeWorker(f.store,()=>provider.ai),p=f.store.create("数学",child);await worker.tick();f.store.submit(p.id,{photos:[{name:"答卷",image:jpeg()}]},child);await worker.tick();const original=(f.store.db.prepare("SELECT result FROM practice_history WHERE practice_id=?").get(p.id) as any).result;assert.throws(()=>f.store.reviewAnswer(p.id,"q1",{verdict:"correct",studentAnswer:"1",expectedAnswer:"1",reason:"核对"},child),/家长/);f.store.reviewAnswer(p.id,"q1",{verdict:"correct",studentAnswer:"1",expectedAnswer:"1",reason:"家长逐字核对原答卷"},parent);assert.equal((f.store.db.prepare("SELECT result FROM practice_history WHERE practice_id=?").get(p.id) as any).result,original);assert.equal(f.store.stats(root,"curricular").passRate,100);assert.equal(f.reading.balance(),2);assert.equal((f.store.db.prepare("SELECT COUNT(*) AS n FROM practice_manual_reviews").get() as any).n,1);
- f.store.reviewAnswer(p.id,"q1",{verdict:"wrong",studentAnswer:"8",expectedAnswer:"1",reason:"核对更正"},parent);const derived=f.store.candidates().find(c=>c.origin==="practice")!;assert.ok(f.store.sourceChain([derived.id]).includes(root));assert.equal(new Set(f.store.sourceChain([derived.id,root])).size,2);
+ f.store.reviewAnswer(p.id,"q1",{verdict:"wrong",studentAnswer:"8",expectedAnswer:"1",reason:"核对更正"},parent);assert.equal(f.store.stats(root,"curricular").wrong,1);
+ assert.equal(f.store.db.prepare("SELECT count(*) n FROM practice_mistakes").get()?.n,0);
+ f.store.db.prepare("INSERT INTO practice_mistakes VALUES(?,?,?,?,?,?,?,?,?,?,1)").run("legacy",p.id,"q1","数学","curricular","模拟","1","模拟",JSON.stringify([root]),f.store.today());
+ assert.deepEqual(f.store.sourceChain(["legacy",root]),["legacy",root]);
+ assert.equal(f.store.candidates().some(c=>c.origin==="practice"),false);
  }finally{f.close();}});
 test("blank retests remain separate from uncertain and excluded from confirmed pass rates",async()=>{const f=setup();try{const source=f.seed(),ai=fakeAI("blank"),worker=new PracticeWorker(f.store,()=>ai.ai),p=f.store.create("数学",child);await worker.tick();f.store.submit(p.id,{photos:[{name:"空白答卷",image:jpeg()}]},child);await worker.tick();const s=f.store.stats(source,"curricular");assert.equal(s.blank,3);assert.equal(s.uncertain,0);assert.equal(s.passRate,null);assert.equal(s.lastVerdict,"blank");assert.equal(f.reading.balance(),0);}finally{f.close();}});
 test("failed generation requires parent retry, remains bounded, and never publishes unverified questions",async()=>{const f=setup();try{f.seed();const good=fakeAI(),bad:StructuredAI={async run(task,schema,metadata,images){if(task==="verify_practice")return schema.parse({approved:false,checks:[]});return good.ai.run(task,schema,metadata,images);}},worker=new PracticeWorker(f.store,()=>bad),p=f.store.create("数学",child);await worker.tick();assert.equal(f.store.view(p.id).status,"failed");assert.equal(f.store.view(p.id).paper,null);assert.equal(await worker.tick(),false);assert.throws(()=>f.store.retry(p.id,child),/家长/);f.store.retry(p.id,parent);await worker.tick();assert.equal(f.store.view(p.id).retryAllowed,false);assert.throws(()=>f.store.retry(p.id,parent),/上限/);assert.equal(good.calls.length,2);assert.equal(f.reading.balance(),0);}finally{f.close();}});
@@ -185,7 +193,7 @@ test("practice HTTP enforces parent permissions, hides answers, and validates pa
 
 import {SYSTEM_HELP} from "../src/domain/system-help";
 test("system help retains structured existing workflows and accurately describes practice availability",()=>{assert.equal(typeof SYSTEM_HELP,"object");assert.ok(SYSTEM_HELP.workflows.length>10);assert.match(SYSTEM_HELP.practiceAndCurriculum,/2个小脚步/);assert.ok(!SYSTEM_HELP.unavailable.includes("真实针对练习自动发布"));});
-test("parent downgrading a wrong result to uncertain removes it from the verified practice mistake pool",async()=>{const f=setup();try{f.seed();const ai=fakeAI("wrong"),worker=new PracticeWorker(f.store,()=>ai.ai),p=f.store.create("数学",child);await worker.tick();f.store.submit(p.id,{photos:[{name:"答卷",image:jpeg()}]},child);await worker.tick();assert.equal(f.store.candidates().filter(c=>c.origin==="practice").length,1);f.store.reviewAnswer(p.id,"q1",{verdict:"uncertain",studentAnswer:"",expectedAnswer:"1",reason:"原字迹不足以判错"},parent);assert.equal(f.store.candidates().filter(c=>c.origin==="practice").length,0);assert.equal(f.store.view(p.id).result!.answers[0].verdict,"uncertain");assert.equal(f.reading.balance(),2);}finally{f.close();}});
+test("neither wrong nor uncertain retests create notebook entries",async()=>{const f=setup();try{f.seed();const ai=fakeAI("wrong"),worker=new PracticeWorker(f.store,()=>ai.ai),p=f.store.create("数学",child);await worker.tick();f.store.submit(p.id,{photos:[{name:"答卷",image:jpeg()}]},child);await worker.tick();assert.equal(f.store.candidates().filter(c=>c.origin==="practice").length,0);f.store.reviewAnswer(p.id,"q1",{verdict:"uncertain",studentAnswer:"",expectedAnswer:"1",reason:"原字迹不足以判错"},parent);assert.equal(f.store.candidates().filter(c=>c.origin==="practice").length,0);assert.equal(f.store.view(p.id).result!.answers[0].verdict,"uncertain");assert.equal(f.reading.balance(),2);}finally{f.close();}});
 test("source reclassification during AI generation prevents publishing an extracurricular question set",async()=>{const f=setup();try{const id=f.seed(),provider=fakeAI(),p=f.store.create("数学",child);const ai:StructuredAI={async run(task,schema,metadata,images){const result=await provider.ai.run(task,schema,metadata,images);if(task==="verify_practice")f.store.classify(id,"extracurricular",parent);return result;}};await new PracticeWorker(f.store,()=>ai).tick();assert.equal(f.store.view(p.id).status,"failed");assert.equal(f.store.view(p.id).paper,null);assert.match(f.store.view(p.id).note,/归属/);assert.throws(()=>f.store.retry(p.id,parent),/课内错题/);}finally{f.close();}});
 test("parent confirmation requires actual answers and removes stale AI pending notes",async()=>{const f=setup();try{f.seed();const ai=fakeAI("uncertain"),worker=new PracticeWorker(f.store,()=>ai.ai),p=f.store.create("数学",child);await worker.tick();f.store.submit(p.id,{photos:[{name:"答卷",image:jpeg()}]},child);await worker.tick();assert.throws(()=>f.store.reviewAnswer(p.id,"q1",{verdict:"correct",studentAnswer:"",expectedAnswer:"1",reason:"核对"},parent),/实际作答/);f.store.reviewAnswer(p.id,"q1",{verdict:"correct",studentAnswer:"1",expectedAnswer:"1",reason:"核对完成"},parent);assert.equal(f.store.view(p.id).note,"家长已核对更正本次结果。");assert.equal(f.reading.balance(),2);}finally{f.close();}});
 
@@ -400,21 +408,29 @@ test("exam explanations use the selected photo, keep the verdict independent and
     const value={label:"三（2）",question:"模拟题",studentAnswer:"两种写法",teacherMark:"题号旁有红字",expectedAnswer:"",correction:"",verdict:"uncertain",confident:false,knowledgePoints:[],cause:"原因待确认",causeExplanation:""};
     exams.savePage(pageId,{coverage:"partial",note:"",questions:[value]});
     const question=()=>exams.detail(first.exam.id).questions[0];
-    const q=question(),cmd={requestId:randomUUID(),questionId:q.id,revision:q.revision,note:"看看答案下边的勾。"};
+    const q=question(),cmd={requestId:randomUUID(),questionId:q.id,revision:q.revision,note:"看看答案下边的勾。",reuseWhenVerified:true};
     exams.explain(pageId,cmd,child.id);exams.explain(pageId,cmd,child.id);
     assert.throws(()=>exams.explain(pageId,{...cmd,requestId:randomUUID()},child.id),/正在看/);
     t.mock.method(exams as unknown as {aiImage:(id:string)=>unknown},"aiImage",async(id:string)=>({fileId:id,mimeType:"image/jpeg",base64:jpeg()}));
+    let firstCrop=true;
+    let checkKind:"marks"|"answers"="marks";
+    let proposedMethod:{condition:string;action:string}|null=null;
     const seen:string[][]=[];
     const ai:StructuredAI={async run(task,schema,raw,images){
       const input=raw as {questionId:string;familyNote:string;readingChecks:string[]};
       if(task==="locate_exam_answers")return schema.parse({targets:[{label:value.label,anchor:value.question,box:[10,20,340,150],slots:1}],coverage:"complete",note:""});
       if(task==="transcribe_exam_answers"){
+        if(firstCrop){
+          firstCrop=false;
+          return schema.parse({groups:[{targetId:1,located:true,questions:[{...value,studentAnswer:"",teacherMark:"",part:"印刷题干",mark:"unclear"}]}]});
+        }
         assert.ok(!JSON.stringify(input).includes(cmd.note));
         return schema.parse({groups:[{targetId:1,located:true,questions:[{...value,part:"",mark:"tick"}]}]});
       }
+      if(task==="recover_exam_handwriting")return schema.parse({items:[]});
       if(task==="explain_exam_reading"){
         assert.equal(input.familyNote,cmd.note);assert.equal(images?.[0].fileId,pageId);assert.equal(images?.length,2);
-        return schema.parse({answerMarks:[{position:"作答处",handwriting:"解释时误改的字",mark:"cross"}],questionId:q.id,located:true,reply:"红勾在这题作答下方。",evidence:"第2小题答案下方有勾。",check:"marks",change:{...value,verdict:"correct",teacherMark:"作答下方有勾"}});
+        return schema.parse({proposedMethod,answerMarks:[{position:"作答处",handwriting:"解释时误改的字",mark:"cross"}],questionId:q.id,located:true,reply:"红勾在这题作答下方。",evidence:"第2小题答案下方有勾。",check:checkKind,change:{...value,verdict:"correct",teacherMark:"作答下方有勾"}});
       }
       assert.equal(task,"read_marked_exam");seen.push(input.readingChecks);
       assert.ok(!JSON.stringify(input).includes(cmd.note));
@@ -431,6 +447,50 @@ test("exam explanations use the selected photo, keep the verdict independent and
     await next("b","数学");await next("c","语文");
     exams.learn(pageId,{id:feedback.id,enabled:false});await next("d","数学");
     assert.deepEqual(seen,[["核对批注指向的题号和作答位置"],[],[]]);
+    const memories = new LearnedMemories(f.homework);
+    const evidence = "第2题有勾，第1题有叉，页边的扣分要对照相邻两题。";
+    f.store.db.prepare("UPDATE exam_explanations SET result=json_set(result,'$.evidence',?) WHERE id=?").run(evidence, feedback.id);
+    assert.equal(memories.catalog().examChecks, undefined);
+    exams.learn(pageId, {id:feedback.id, enabled:true});
+    assert.deepEqual(memories.catalog().examChecks, [{
+      id:feedback.id, subject:"数学", page:1, subsequentExams:0, note:cmd.note, evidence, method:examReadingChecks.marginDeduction,
+    }]);
+    assert.equal(exams.detail(first.exam.id).savedChecks?.[0].check, "marginDeduction");
+    await next("e","数学");
+    await next("f","英语");
+    assert.equal(memories.catalog().examChecks?.[0].subsequentExams, 1);
+    memories.revoke(feedback.id);
+    await next("1","数学");
+    assert.equal(memories.catalog().examChecks, undefined);
+    assert.deepEqual(seen.slice(3), [[examReadingChecks.marginDeduction], [], []]);
+    const submitParentNote = async (reuseWhenVerified:boolean) => {
+      const requestId=randomUUID();
+      exams.explain(pageId,{...cmd,requestId,reuseWhenVerified},parent.id,true);
+      await worker.tick();
+      return requestId;
+    };
+    await submitParentNote(false);
+    assert.equal(memories.catalog().examChecks,undefined);
+    checkKind="answers";
+    const autoId=await submitParentNote(true);
+    assert.equal(memories.catalog().examChecks?.[0].id,autoId);
+    await next("2","数学");
+    assert.equal(memories.catalog().examChecks?.[0].subsequentExams,1);
+    assert.equal(question().verdict,"uncertain");
+    memories.revoke(autoId);
+    await submitParentNote(true);
+    assert.deepEqual(exams.readingChecks("数学"),[]);
+    proposedMethod={condition:"箭头跨过分隔线时",action:"沿箭头找到末端，再核对末端所在答题框"};
+    const newId=await submitParentNote(true);
+    assert.equal(question().feedback?.learned,false);
+    assert.deepEqual(exams.readingChecks("数学"),[]);
+    exams.learn(pageId,{id:newId,enabled:true});
+    await next("3","数学");
+    assert.deepEqual(seen.at(-1),[proposedMethod.condition+"："+proposedMethod.action]);
+    assert.equal(memories.catalog().examChecks?.[0].subsequentExams,1);
+    assert.equal(exams.detail(first.exam.id).savedChecks?.[0].method,seen.at(-1)?.[0]);
+    memories.revoke(newId);
+
     exams.review(pageId,{id:q.id,revision:1,value:{...value,...feedback.result!.change,confident:true}},parent.id);
     assert.equal(question().verdict,"correct");
     assert.throws(()=>exams.explain(pageId,{...cmd,requestId:randomUUID()},child.id),/已更新/);
@@ -508,6 +568,8 @@ test("mixed teacher marks take precedence over a proposed all-correct reread and
   const change={question:"甲=( )，乙=( )",studentAnswer:"推断值",teacherMark:"有红勾",correction:"",verdict:"correct" as const};
   const old={questionId:"a",located:true,reply:"全对",evidence:"有勾",change,check:null};
   assert.equal(checkRereadEvidence(old,change.question).change,null);
+  const unknown=checkRereadEvidence({...old,answerMarks:[{position:"选择题括号",handwriting:"",mark:"unclear"}],change:{...change,question:"选择（ ）"}},"选择（ ）");
+  assert.equal(unknown.change,null);assert.equal(unknown.check,null);assert.equal(unknown.evidence,"");
   const first={position:"甲",handwriting:"12",mark:"tick" as const};
   const second={position:"乙",handwriting:"",mark:"cross" as const};
   const review=checkRereadEvidence({...old,answerMarks:[first,second]},change.question);
@@ -674,14 +736,14 @@ test("exam worker carries per-paper upload notes into each page and never starts
  }finally{f.close();}
 });
 
-for(const historical of [false,true])test(`exam invalid whole-page output switches to located reading ${historical?'on historical retry':'in the same attempt'}`,async t=>{
+for(const wrapped of [false,true])for(const historical of [false,true])test(`exam ${wrapped?'wrapped limit':'invalid'} whole-page output switches to located reading ${historical?'on historical retry':'in the same attempt'}`,async t=>{
  const f=setup();try{
   const exams=f.store.exams,paper=exams.reserve({pages:[{sha:'9'.repeat(64),bytes:100}]});const id=paper.pages[0].id;
   f.store.db.prepare("UPDATE exam_pages SET status='queued',attempts=? WHERE id=?").run(historical?3:0,id);
-  if(historical)f.homework.db.prepare("INSERT INTO homework_ai_calls(day,task,phase,homework_date,title,page_id,attempt,started_at,status,error_code) VALUES(?,'read_marked_exam','recognition',?,'模拟',?,3,?,'failed','INVALID_RESULT')").run(f.store.today(),f.store.today(),id,new Date().toISOString());
+  if(historical)f.homework.db.prepare("INSERT INTO homework_ai_calls(day,task,phase,homework_date,title,page_id,attempt,started_at,status,error_code) VALUES(?,'read_marked_exam','recognition',?,'模拟',?,3,?,'failed',?)").run(f.store.today(),f.store.today(),id,new Date().toISOString(),wrapped?'AI_RECOVERY_FAILED':'INVALID_RESULT');
   t.mock.method(exams as unknown as {aiImage:(id:string)=>unknown},'aiImage',async(fileId:string)=>({fileId,mimeType:'image/jpeg',base64:jpeg()}));
   let whole=0;const calls:string[]=[],ai:StructuredAI={async run(task,schema){calls.push(task);
-   if(task==='read_marked_exam'){whole++;throw new AIServiceError('INVALID_RESULT',true,'bad shape');}
+   if(task==='read_marked_exam'){whole++;if(wrapped)throw new AIRecoveryError('NETWORK_ERROR','EXAM_OUTPUT_LIMIT');throw new AIServiceError('INVALID_RESULT',true,'bad shape');}
    if(task==='locate_exam_answers')return schema.parse({coverage:'complete',note:'',targets:[{label:'第1题',anchor:'模拟题',box:[10,10,300,300],slots:1}]});
    assert.equal(task,'transcribe_exam_answers');return schema.parse({groups:[{targetId:1,located:true,questions:[{part:'',question:'模拟题',studentAnswer:'2',teacherMark:'红勾',expectedAnswer:'',correction:'',knowledgePoints:[],cause:'原因待确认',causeExplanation:'',mark:'tick'}]}]});
   }};
@@ -700,7 +762,8 @@ test('exam malformed groups shrink to individual targets and resume only the unf
    if(task==='read_marked_exam'){whole++;throw new AIServiceError('INVALID_RESULT',true,'bad shape');}
    if(task==='locate_exam_answers')return schema.parse({coverage:'complete',note:'',targets:Array.from({length:5},(_,i)=>({label:'题'+(i+1),anchor:'模拟题'+(i+1),box:[10,10,300,300],slots:1}))});
    assert.equal(task,'transcribe_exam_answers');const targets=(raw as {targets:{targetId:number}[]}).targets;seen.push(targets.map(t=>t.targetId));
-   if(targets.length>1)throw new AIServiceError('INVALID_RESULT',true,'bad group');
+   if(targets.length===5)throw new AIRecoveryError('NETWORK_ERROR','RESPONSE_TIMEOUT');
+   if(targets.length>1)throw new AIRecoveryError('EXAM_OUTPUT_LIMIT','NETWORK_ERROR');
    if(targets[0].targetId===3&&bad)throw new AIServiceError('NETWORK_ERROR',true,'模拟网络中断');
    return schema.parse({groups:targets.map(t=>({targetId:t.targetId,located:true,questions:[{part:'',question:'模拟题',studentAnswer:'2',teacherMark:'勾',expectedAnswer:'',correction:'',knowledgePoints:[],cause:'原因待确认',causeExplanation:'',mark:'tick'}]}))});
   }};
@@ -762,5 +825,177 @@ test('reread can repair raw AI text and append overlooked in-text tasks without 
   const audit=f.store.db.prepare('SELECT * FROM exam_reviews ORDER BY rowid').all();
   exams.savePage(page,result([{...repaired,studentAnswer:'AI重新读法'},embedded]));rows=exams.detail(paper.exam.id).questions;
   assert.equal(rows.find(q=>q.id===old.id)?.studentAnswer,'家长核对原答');assert.equal(rows.length,2);assert.deepEqual(f.store.db.prepare('SELECT * FROM exam_reviews ORDER BY rowid').all(),audit);
+ }finally{f.close();}
+});
+
+test("generation and verification receive the same original answers and retest evidence",async()=>{
+ const f=setup();try{f.seed();const p=f.store.create("数学",child),provider=fakeAI();let evidence:unknown;const ai:StructuredAI={async run(task,schema,metadata:any,images){if(task==="generate_practice")evidence=structuredClone(metadata.mistakes);if(task==="verify_practice"){assert.deepEqual(metadata.sourceMistakes,evidence);assert.equal(metadata.sourceMistakes[0].answer,"2");assert.equal(metadata.sourceMistakes[0].retest.attempts,0);assert.match(metadata.instructions,/原题参考答案/);}return provider.ai.run(task,schema,metadata,images);}};await new PracticeWorker(f.store,()=>ai).tick();assert.equal(f.store.view(p.id).status,"ready");assert.equal(f.reading.balance(),0);}finally{f.close();}
+});
+for(const approved of [true,false])test(`legacy draft is rechecked once with complete evidence, approval ${approved}`,async()=>{
+ const f=setup();try{
+  f.seed();const p=f.store.create("数学",child),row=f.store.row(p.id),sources=JSON.parse(row.sources),provider=fakeAI();
+  const draft=await provider.ai.run("generate_practice",PracticePaperSchema,{subject:"数学",mistakes:sources},[]);
+  const old=JSON.stringify({approved:false,checks:[]});f.homework.db.prepare('INSERT INTO analysis_cache VALUES(?,?)').run(`practice-generate-v1:${p.id}:1`,JSON.stringify(draft));f.homework.db.prepare('INSERT INTO analysis_cache VALUES(?,?)').run(`practice-verify-v1:${p.id}:1`,old);f.homework.db.prepare("UPDATE practice_tasks SET status='failed',attempts=1 WHERE id=?").run(p.id);
+  f.store.retry(p.id,parent);const called:string[]=[];const ai:StructuredAI={async run(task,schema,metadata:any){called.push(task);assert.equal(task,"verify_practice","saved draft must not be regenerated");assert.deepEqual(metadata.candidate,draft);assert.equal(metadata.sourceMistakes[0].answer,"2");assert.equal(metadata.sourceMistakes[0].retest.attempts,0);return schema.parse({approved,checks:draft.questions.map(q=>({questionId:q.id,correct:approved,reason:approved?"来源证据完整，独立解答一致。":"独立解答与候选答案不同，仍拒绝。"}))});}};
+  await new PracticeWorker(f.store,()=>ai).tick();assert.deepEqual(called,["verify_practice"]);assert.equal(f.store.view(p.id).status,approved?"ready":"failed");if(!approved){assert.equal(f.store.view(p.id).paper,null);assert.equal(f.store.view(p.id).retryAllowed,false);}
+  assert.equal(f.homework.db.prepare('SELECT result FROM analysis_cache WHERE key=?').get(`practice-verify-v1:${p.id}:1`)!.result,old);assert.equal(f.homework.db.prepare("SELECT count(*) n FROM analysis_cache WHERE key LIKE ?").get(`practice-verify-v2:${p.id}:2:%`)!.n,1);assert.equal(f.reading.balance(),0);
+ }finally{f.close();}
+});
+
+test("misses reinforce the original once per sheet, cap after two and clear on a full pass",async()=>{
+ const f=setup();
+ try{
+  const id=f.seed(),weights:number[]=[];
+  for(const [i,mode] of (["wrong","wrong","wrong","uncertain","correct"] as const).entries()){
+   f.time("2026-11-"+(23+i));
+   const provider=fakeAI(mode);
+   const worker=new PracticeWorker(f.store,()=>provider.ai);
+   const item=f.store.create("数学",child);
+   await worker.tick();
+   f.store.submit(item.id,{photos:[{name:"答卷",image:jpeg(i+1)}]},child);
+   await worker.tick();
+   const row=f.store.row(item.id);
+   const grade=JSON.parse(row.result!) as PracticeGrade;
+   if(mode==="wrong"){
+    for(const a of grade.answers)a.verdict="wrong";
+    f.store.saveGrade(row,grade);
+    f.store.saveGrade(row,grade);
+   }
+   const source=f.store.candidates("数学").find(c=>c.id===id)!;
+   assert.equal(source.stats.consecutiveWrongRounds,[1,2,3,3,0][i]);
+   assert.equal(source.stats.rounds,i+1);
+   weights.push(source.weight);
+  }
+  assert.ok(weights[1]>weights[0]);
+  assert.equal(weights[2],weights[1]);
+  assert.equal(weights[3],weights[2]);
+  assert.ok(weights[4]<weights[0]);
+  assert.equal(f.store.db.prepare("SELECT count(*) n FROM practice_mistakes").get()?.n,0);
+ }finally{f.close();}
+});
+
+test("household and room reservations rotate within subject, ignoring failed generation and unused source ids",()=>{
+ const f=setup();
+ try{
+  const originals=Array.from({length:10},()=>f.seed());
+  const a=f.store.create("数学",child);
+  const b=f.store.enqueuePractice("数学","teacher","room");
+  assert.ok(a.sources.every(s=>!f.store.view(b).sources.some(t=>t.id===s.id)));
+  f.store.fail(f.store.row(b),"模拟中断");
+  const first=a.sources[0].id;
+  const questions=[1,2,3].map(n=>({id:"q"+n,sourceMistakeIds:[first],knowledgePoint:"加法",question:"计算",answer:"2",explanation:"加法",estimatedMinutes:5}));
+  f.store.savePaper(f.store.row(a.id),{title:"课内",subject:"数学",questions});
+  const next=f.store.selectSources("数学");
+  assert.equal(next.length,4);
+  assert.ok(next.every(s=>s.id!==first&&originals.includes(s.id)));
+  assert.ok(next.some(s=>a.sources.some(x=>x.id===s.id)));
+ }finally{f.close();}
+});
+
+test("unsubmitted paper expires only after fourteen Shanghai calendar days from publication",async()=>{
+ const f=setup();
+ try{
+  f.seed();
+  const worker=new PracticeWorker(f.store,()=>fakeAI().ai);
+  const item=f.store.create("数学",child);
+  f.time("2026-11-25"); await worker.tick();
+  f.time("2026-12-08");
+  assert.equal(f.store.view(item.id).expiresOn,"2026-12-08");
+  assert.equal(f.store.view(item.id).status,"ready");
+  f.time("2026-12-09");
+  const expired=f.store.view(item.id);
+  assert.equal(expired.status,"expired");assert.equal(expired.rewardEligible,false);
+  assert.ok(expired.paper);assert.equal(expired.photos.length,0);
+  assert.throws(()=>f.store.submit(item.id,{photos:[{name:"答卷",image:jpeg()}]},child),/过期/);
+  assert.equal(f.store.row(item.id).version,0);
+  const submitted=f.store.create("数学",child);await worker.tick();
+  f.store.submit(submitted.id,{photos:[{name:"答卷",image:jpeg()}]},child);
+  f.time("2027-01-01");
+  assert.equal(f.store.view(submitted.id).status,"queued");
+  await worker.tick();assert.equal(f.store.view(submitted.id).status,"graded");
+ }finally{f.close();}
+});
+
+test("only explicit isolated slips get a modest selection discount, overridden by family cause and later misses",()=>{
+ const f=setup();
+ try{
+  const id=f.seed();
+  const db=f.store.db;
+  const evidence=(reason:string)=>db.prepare("UPDATE grading_mistakes SET payload=json_set(payload,'$.causeExplanation',?) WHERE id=?").run(reason,id);
+  const pick=()=>f.store.selectSources("数学")[0];
+  const initial=pick().weight;
+  for(const text of ["计算错误","可能是抄错数字","不是笔误，方法步骤还不熟","注意避免抄错","并没有抄错数字"]){
+    evidence(text);assert.equal(pick().weight,initial);
+  }
+  evidence("计算过程正确，抄错了数字。");
+  assert.equal(pick().weight,initial*.9);
+  assert.equal(pick().id,id);
+  assert.equal("slipHint" in pick(),false);
+  f.store.analysis.saveEdit(id,{revision:0,tags:{cause:["概念理解"]}},parent.id);
+  assert.equal(pick().weight,initial);
+  f.store.analysis.saveEdit(id,{revision:1,tags:{cause:["笔误"]}},parent.id);
+  assert.equal(pick().weight,initial*.9);
+ }finally{f.close();}
+});
+
+test("review marks persist across readers, undo is shared, invalid batches roll back",()=>{
+ const f=setup();
+ try{
+  const id=f.seed(),http=new PracticeHTTP(f.store);
+  const read=()=>http.mistakes("数学",undefined,0).items[0];
+  const entry={id,stamp:read().reviewStamp};
+  const weight=f.store.candidates()[0].weight;
+  assert.equal(read().reviewed,false);
+  assert.throws(()=>f.store.markReviewed({reviewed:true,items:[entry,{...entry,id:randomUUID()}]},child),/重新打开/);
+  assert.equal(read().reviewed,false);
+  f.store.markReviewed({reviewed:true,items:[entry]},child);
+  assert.equal(read().reviewed,true);
+  assert.equal(new PracticeHTTP(f.store).mistakes("数学",undefined,0).items[0].reviewed,true);
+  assert.equal(f.store.candidates()[0].weight,weight);
+  f.store.markReviewed({reviewed:false,items:[entry]},parent);
+  assert.equal(read().reviewed,false);
+  assert.equal(read().reviewAgain,false);
+  f.store.markReviewed({reviewed:true,items:[entry]},child);
+  f.store.db.prepare("UPDATE grading_mistakes SET last_date=? WHERE id=?").run("2026-11-24",id);
+  assert.equal(read().reviewAgain,true);
+  assert.throws(()=>f.store.markReviewed({reviewed:true,items:[entry]},child),/重新打开/);
+ }finally{f.close();}
+});
+
+test("only a newly wrong linked retest reopens a review, including when different sheets are graded on the same day",async()=>{
+ const f=setup();
+ try{
+  const id=f.seed(),http=new PracticeHTTP(f.store);
+  const worker=new PracticeWorker(f.store,()=>fakeAI("correct").ai);
+  const paper=f.store.create("数学",child);await worker.tick();
+  f.store.submit(paper.id,{photos:[{name:"模拟",image:jpeg()}]},child);await worker.tick();
+  const row=f.store.row(paper.id),grade=JSON.parse(row.result!) as PracticeGrade;
+  const other=f.seed();
+  const all=()=>http.mistakes("数学",undefined,0).items;
+  const get=(key=id)=>all().find(m=>m.id===key)!;
+  const mark=()=>f.store.markReviewed({reviewed:true,items:all().map(m=>({id:m.id,stamp:m.reviewStamp}))},child);
+  const before=get().reviewStamp;
+  mark();
+  for(const verdict of ["uncertain","blank","correct"] as const){
+   grade.answers[0].verdict=verdict;f.store.saveGrade(row,grade);
+   assert.equal(get().reviewed,true);
+  }
+  grade.answers[0].verdict="wrong";f.store.saveGrade(row,grade);
+  assert.equal(get().reviewed,false);assert.equal(get().reviewAgain,true);
+  assert.equal(get(other).reviewed,true);
+  assert.throws(()=>f.store.markReviewed({reviewed:true,items:[{id,stamp:before}]},child),/重新打开/);
+  mark();f.store.saveGrade(row,grade);
+  assert.equal(get().reviewed,true);
+  grade.answers[0].verdict="correct";f.store.saveGrade(row,grade);
+  assert.equal(get().reviewed,true);
+  grade.answers[1].verdict="wrong";f.store.saveGrade(row,grade);
+  assert.equal(get().reviewAgain,true);
+  mark();
+  const next=f.store.enqueuePractice("数学","teacher","room");
+  f.store.savePaper(f.store.row(next),JSON.parse(row.paper!));
+  f.store.submit(next,{photos:[{name:"模拟第二份",image:jpeg(2)}]},child);
+  f.store.saveGrade(f.store.row(next),grade);
+  assert.equal(get().reviewAgain,true);assert.equal(get(other).reviewed,true);
+  assert.equal(all().length,2);
  }finally{f.close();}
 });

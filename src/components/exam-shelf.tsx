@@ -5,6 +5,7 @@ import { useEffect, useRef, useState } from "react";
 import { ChevronRight, CircleAlert, CircleCheck, ClipboardCheck, Clock3, FileText, Upload, Trash2, RotateCcw, X, type LucideIcon } from "lucide-react";
 import { type ExamRecord, type ExamDetail } from "@/domain/assessment";
 import { homeworkPost, homeworkRequest } from "@/services/homework-gateway";
+import type {SprintActivity} from "@/domain/season";
 import { ExamMilestonePanel } from "./exam-milestones";
 import { isMilestone, type MilestoneData } from "@/domain/exam-milestones";
 import { Flag } from "lucide-react";
@@ -41,10 +42,11 @@ function ExamRow({exam,open}:{exam:ArchiveItem;open:(id:string)=>void}){
   </button>;
 }
 
-export type ExamReturn = {id:string;origin:"list"|"milestones"|null;offset:number};
-export function ExamShelf({canManage,openMistakes,resume}:{canManage:boolean;openMistakes:(place:ExamReturn)=>void;resume?:ExamReturn}){
+export type ExamReturn = {id:string;origin:"list"|"milestones"|null;offset:number;sprint?:never}
+ | {sprint:SprintActivity;id?:never;origin?:never;offset?:never};
+export function ExamShelf({canManage,openStudy,resume}:{canManage:boolean;openStudy:(place:ExamReturn)=>void;resume?:ExamReturn}){
 
-  const [mode,setMode]=useState<"new"|"list"|"detail"|"milestones"|null>(resume?"detail":null),[latest,setLatest]=useState<Archive|null>(null),[archive,setArchive]=useState<Archive|null>(null);
+  const [mode,setMode]=useState<"new"|"list"|"detail"|"milestones"|null>(resume?.sprint?"milestones":resume?"detail":null),[latest,setLatest]=useState<Archive|null>(null),[archive,setArchive]=useState<Archive|null>(null);
   const [deleted,setDeleted]=useState(false),[confirmDelete,setConfirmDelete]=useState(false);
   const [offset,setOffset]=useState(resume?.offset??0),[selected,select]=useState(resume?.id??""),[detail,setDetail]=useState<ExamDetail|null>(null),[version,refresh]=useState(0);
   const [milestones,setMilestones]=useState<MilestoneData|null>(null),[initialSubject,setInitialSubject]=useState<string>();
@@ -139,11 +141,11 @@ export function ExamShelf({canManage,openMistakes,resume}:{canManage:boolean;ope
       {notice&&<p className="exam-notice" role="status">{notice}</p>}{error&&<p className="form-error" role="alert">{error}</p>}
       {mode==="new"&&<ExamUploadForm busy={busy} submit={upload}/>}
       {mode==="list"&&<><nav className="exam-filters" aria-label="试卷列表分类"><button type="button" aria-pressed={!deleted} disabled={!!busy} onClick={()=>showArchive(false)}>全部试卷</button>{canManage&&<button type="button" aria-pressed={deleted} disabled={!!busy} onClick={()=>showArchive(true)}>已删除</button>}</nav>{!archive&&!error&&<p role="status">正在读取试卷…</p>}{deleted&&<p className="reading-muted">已退出试卷列表、错题统计和练习来源，原照片与核对记录保留。恢复后继续使用。</p>}{archive?.items.map(e=>deleted?<section className="exam-deleted-item" key={e.id}><strong>{e.title||"已批试卷"}</strong><small>{examDateLabel(e.date,e.uploadedAt)} · {e.pages} 页</small><button type="button" className="text-button" disabled={!!busy} onClick={()=>void act(async()=>{await homeworkPost(endpoint+"/"+e.id+"/restore");setNotice("已恢复试卷。");})}><RotateCcw size={16}/>恢复试卷</button></section>:<ExamRow key={e.id} exam={e} open={openDetail}/>)}{archive&&!archive.items.length&&<p>{deleted?"暂无已删除试卷。":"暂无试卷。"}</p>}<div className="reading-record-actions"><button className="text-button" disabled={!offset} onClick={()=>setOffset(n=>n-10)}>上一页</button><button className="text-button" disabled={offset+10>=(archive?.total??0)} onClick={()=>setOffset(n=>n+10)}>下一页</button></div></>}
-      {(mode==="milestones"||(mode==="detail"&&origin==="milestones"))&&<div hidden={mode!=="milestones"}>{milestones?<ExamMilestonePanel data={milestones} canManage={canManage} act={act} busy={!!busy} openExam={openDetail} initialSubject={initialSubject}/>:!error&&<p>正在读取考试里程碑…</p>}</div>}
+      {(mode==="milestones"||(mode==="detail"&&origin==="milestones"))&&<div hidden={mode!=="milestones"}>{milestones?<ExamMilestonePanel study={sprint=>{close();openStudy({sprint})}} data={milestones} canManage={canManage} act={act} busy={!!busy} openExam={openDetail} initialSubject={initialSubject}/>:!error&&<p>正在读取考试里程碑…</p>}</div>}
       {mode==="detail"&&detail&&!selection&&origin!=="milestones"&&isMilestone(detail.exam.kind)&&<button className="text-button" onClick={()=>showMilestones(detail.exam.subject??"待补科目")}><Flag size={15}/>查看考试里程碑</button>}
       {mode==="detail"&&detail&&!selection&&canManage&&<section className="exam-delete-control">{confirmDelete?<><h3>删除「{detail.exam.title||"这份试卷"}」？</h3><p>从试卷列表、错题统计和练习来源中移除。原照片及核对记录保留，可在「已删除试卷」恢复。</p><div className="exam-tools"><button type="button" className="text-button" disabled={!!busy} onClick={()=>setConfirmDelete(false)}>取消删除</button><button type="button" className="button danger compact" disabled={!!busy} onClick={()=>void act(async()=>{await homeworkRequest(endpoint+"/"+selected,{method:"DELETE"});setSelection(null);setDetail(null);setDeleted(false);setOffset(0);setMode("list");setNotice("试卷已删除，可在已删除试卷中恢复。");})}>确认删除试卷</button></div></>:<button type="button" className="text-button" disabled={!!busy} onClick={()=>setConfirmDelete(true)}><Trash2 size={16}/>删除这份试卷</button>}</section>}
       {mode==="detail"&&detail&&<ExamWorkspace key={detail.exam.id} detail={detail} selection={selection} select={setSelection} openPhoto={openPhoto} canManage={canManage} busy={!!busy} act={act} notify={setNotice}
-        openMistakes={()=>{close();openMistakes({id:selected,origin,offset});}} putPhoto={putPhoto}/>}
+        openMistakes={()=>{close();openStudy({id:selected,origin,offset});}} putPhoto={putPhoto}/>}
       {mode==="detail"&&!detail&&!error&&<p role="status">正在读取试卷…</p>}
       {busy&&<p role="status">{busy}</p>}
       </div></div></dialog>

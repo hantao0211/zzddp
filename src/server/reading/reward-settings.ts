@@ -5,7 +5,12 @@ import {PracticeRewardRulesSchema} from "../../domain/reward-settings";
 import {ReadingAchievementRulesSchema} from "../../domain/reading-achievements";
 import {HomeworkError} from "../homework/store";
 import type {ReadingStore} from "./store";
-export function practiceRewardRules(s:ReadingStore){const r=s.db.prepare("SELECT value FROM settings WHERE key='practice_reward_rules'").get();return PracticeRewardRulesSchema.parse(r?JSON.parse(String(r.value)):{});}
+export function practiceRewardRules(s:ReadingStore){const r=s.db.prepare("SELECT value FROM settings WHERE key='practice_reward_rules'").get();
+ const saved=r?JSON.parse(String(r.value)):{};
+ // Upgrade only the former two-point default. Keep custom caps and disabled rewards.
+ if(saved.dailyPoints===2&&saved.firstPoints===undefined&&saved.laterPoints===undefined)saved.dailyPoints=5;
+ return PracticeRewardRulesSchema.parse(saved);
+}
 export function rewardSettings(s:ReadingStore){const reading=s.achievements.rules(),practice=practiceRewardRules(s);return{reading,practice,revision:createHash("sha256").update(JSON.stringify({reading,practice})).digest("hex")};}
 export function saveRewardSettings(s:ReadingStore,value:unknown,viewer:Viewer){
  if(!isParent(viewer))throw new HomeworkError(403,"请家长修改奖励设置。");

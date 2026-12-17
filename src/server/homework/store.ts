@@ -17,7 +17,7 @@ import { currentUploadTarget, readUploadTarget, resolveUploadTarget } from "./up
 import { GradingStore } from "./grading-store";
 import { needsWrittenCompletionUpdate } from "../../domain/written-completion";
 import { needsReviewTraceUpdate, type ReviewPolicy } from "../../domain/review-policy";
-import { effectiveMemo, overlayMemoEdits } from "./memo-context";
+import { effectiveMemo, overlayMemoEdits, sourceHash } from "./memo-context";
 import { DatabaseSync } from "node:sqlite";
 import { createHash, randomUUID } from "node:crypto";
 import { mkdirSync } from "node:fs";
@@ -55,6 +55,7 @@ export class HomeworkStore {
       CREATE TABLE IF NOT EXISTS jobs (id INTEGER PRIMARY KEY AUTOINCREMENT, key TEXT UNIQUE NOT NULL, kind TEXT NOT NULL, upload_id TEXT, date TEXT NOT NULL, revision INTEGER NOT NULL DEFAULT 0, status TEXT NOT NULL DEFAULT 'queued', attempts INTEGER NOT NULL DEFAULT 0, next_at INTEGER NOT NULL DEFAULT 0);
       CREATE TABLE IF NOT EXISTS clarification_drafts (id TEXT PRIMARY KEY, owner TEXT NOT NULL, date TEXT NOT NULL, memo_id TEXT NOT NULL, entry_index INTEGER NOT NULL, revision INTEGER NOT NULL, source_hash TEXT NOT NULL, payload TEXT NOT NULL, expires_at INTEGER NOT NULL, confirmed_id TEXT);
       CREATE TABLE IF NOT EXISTS clarifications (id TEXT PRIMARY KEY, owner TEXT NOT NULL, date TEXT NOT NULL, memo_id TEXT NOT NULL, entry_index INTEGER NOT NULL, source_hash TEXT NOT NULL, payload TEXT NOT NULL, created_at TEXT NOT NULL, undone_at TEXT);
+      CREATE TABLE IF NOT EXISTS memo_date_confirmations (memo_id TEXT PRIMARY KEY, day TEXT NOT NULL, result_hash TEXT NOT NULL, actor TEXT NOT NULL, confirmed_at TEXT NOT NULL);
       CREATE INDEX IF NOT EXISTS clarification_memo ON clarifications(memo_id,entry_index);
       CREATE TABLE IF NOT EXISTS learned_memories (id TEXT PRIMARY KEY, kind TEXT NOT NULL, trigger_text TEXT NOT NULL, trigger_key TEXT NOT NULL, subject TEXT, summary TEXT NOT NULL, source_quote TEXT NOT NULL, source_date TEXT NOT NULL, status TEXT NOT NULL DEFAULT 'active', replaces_id TEXT, created_at TEXT NOT NULL, updated_at TEXT NOT NULL);
       CREATE INDEX IF NOT EXISTS learned_memory_status ON learned_memories(status,kind,trigger_key);
@@ -261,6 +262,21 @@ export class HomeworkStore {
       this.setStatus(id, "queued", "已重新排队，继续处理已保存的原件，无需再次上传。");
     });
   }
+  confirmMemoDate(id:string,date:string,revision:number,detected:string,actor:string) {
+    this.transaction(()=>{
+      const memo=this.uploads(date).filter(u=>u.kind==="memo").at(-1);
+      if(!memo?.result || memo.id!==id || this.revision(date)!==revision || this.busy(date))
+        throw new HomeworkError(409,"备忘录已更新，请刷新后核对日期。");
+      const {original,result,excludedIndices}=effectiveMemo(this,memo);
+      if(!result.date || result.date===date || result.date!==detected)
+        throw new HomeworkError(409,"日期已更新，请刷新后核对。");
+      this.db.prepare("INSERT OR REPLACE INTO memo_date_confirmations VALUES(?,?,?,?,?)")
+        .run(id,date,sourceHash(original),actor,new Date(this.now()).toISOString());
+      const uncertain=!result.readable||!result.assignments.length||result.assignments.some((a,i)=>!excludedIndices.has(i)&&!a.subject);
+      this.setStatus(id,uncertain?"needs_rescan":"processed",`家长确认按 ${date} 使用备忘录。`+(uncertain?"部分内容仍需核对。":""));
+      this.bump(date);
+    });
+  }
   changeDate(id: string, date: string) {
     const u = this.upload(id); if (!u) throw new HomeworkError(404, "资料不存在。");
     if (["queued", "converting", "recognizing", "retrying", "uploading"].includes(u.status)) throw new HomeworkError(409, "请等待当前上传或整理结束后再调整日期。");
@@ -270,6 +286,7 @@ export class HomeworkStore {
       const fingerprint = this.db.prepare("SELECT 1 FROM homework_page_withdrawals WHERE upload_id=?").get(id) ? id : hash({ date, kind: u.kind, files: this.files(id).map(({ size, sha256 }) => ({ size, sha256 })) });
       if (this.db.prepare("SELECT id FROM uploads WHERE fingerprint=? AND id!=?").get(fingerprint, id)) throw new HomeworkError(409, "目标日期已有相同资料，无需重复迁移。");
       this.db.prepare("UPDATE uploads SET date=?,fingerprint=? WHERE id=?").run(date, fingerprint, id);
+      this.db.prepare("DELETE FROM memo_date_confirmations WHERE memo_id=?").run(id);
       this.db.prepare("UPDATE jobs SET date=? WHERE upload_id=?").run(date, id);
       if (u.kind === "memo" && u.result) {
         const r = effectiveMemo(this, this.upload(id)!).result;
@@ -358,7 +375,15 @@ export class HomeworkStore {
       report=inferredReportScope(selectedSubmissionReport(this,report),pages);
     }
     const memo = report?.memoId ? this.upload(report.memoId) : undefined;
-    const memoEdits = report && memo?.result && this.uploads(date).filter(u => u.kind === "memo").at(-1)?.id === memo.id ? overlayMemoEdits(this, memo, report) : [];
+    const latest=this.uploads(date).filter(u=>u.kind==="memo").at(-1);
+    const memoEdits = report && memo?.result && latest?.id === memo.id ? overlayMemoEdits(this, memo, report) : [];
+    let memoCheck:HomeworkSnapshot["memoCheck"];
+    if(latest?.result&&!pending&&!report?.tasks.length){
+      const {result,excludedIndices}=effectiveMemo(this,latest);
+      const conflict=result.date&&result.date!==date?result.date:undefined;
+      const total=result.assignments.length,removed=excludedIndices.size;
+      if(conflict||(total&&total===removed)) memoCheck={uploadId:latest.id,revision:this.revision(date),conflict,total,removed};
+    }
     if (report) report.tasks = report.tasks.map(task => this.completions.view(date, task));
     const pendingUploads=pending?all.map(u=>this.upload(u.id)!).filter(u=>{
       const active=["queued","converting","recognizing","retrying"].includes(u.status);
@@ -374,8 +399,9 @@ export class HomeworkStore {
       if (memoEdits.includes(task.id)) continue;
       const feedback = this.feedback.view(date, task, pending);
       if (feedback) completionFeedback[task.id] = feedback;
+      if (!pending && feedback?.latest?.status!=="confirmed") this.grading.applyReviewedCompletion(date,task);
     }
-    return { date, completionFeedback, dayPlan: this.dayPlan(date), processing, taskScopeSources, ...(memoEdits.length ? { memoEdits } : {}), grading: this.grading.summary(date), writtenCompletionEnabled: this.writtenCompletionEnabled, reviewPolicy: this.reviewPolicy, status: day?.status || "empty", note: day?.note || "先上传当天的作业备忘录，再把作业照片交给AI整理。", report, uploads: all.map((u) => this.view(u.id)), dates, quota: this.quota(), pending };
+    return { date, ...(memoCheck?{memoCheck}:{}), completionFeedback, dayPlan: this.dayPlan(date), processing, taskScopeSources, ...(memoEdits.length ? { memoEdits } : {}), grading: this.grading.summary(date), writtenCompletionEnabled: this.writtenCompletionEnabled, reviewPolicy: this.reviewPolicy, status: day?.status || "empty", note: day?.note || "先上传当天的作业备忘录，再把作业照片交给AI整理。", report, uploads: all.map((u) => this.view(u.id)), dates, quota: this.quota(), pending };
   }
   close() { this.db.close(); }
 }

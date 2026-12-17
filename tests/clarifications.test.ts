@@ -12,6 +12,7 @@ import { effectiveMemo } from "../src/server/homework/memo-context";
 import { HomeworkWorker } from "../src/server/homework/worker";
 import { AIServiceError, type StructuredAI } from "../src/server/ai/provider";
 import type { ClarificationAction } from "../src/domain/clarifications";
+import {homeworkProgress,homeworkSummary} from "../src/domain/homework-summary";
 const date = "2026-11-20", owner = "a".repeat(64), other = "b".repeat(64);
 function setup() {
   const directory = mkdtempSync(join(tmpdir(), "xiaobu-clarification-test-"));
@@ -395,4 +396,52 @@ test("removing one unclassified entry never drops a neighboring unresolved item 
   f.store.bump(date);await f.drain();
   for(let n=0;n<3;n++)assert.deepEqual(f.store.snapshot(date).report!.unclassified.map(a=>a.title),["另一个待确认任务"]);
  }finally{f.cleanup();}
+});
+
+test("confirming the selected memo date preserves the literal date, removed entries and their restore actions",async()=>{
+ const f=setup();try{
+  const {store,service,uploadId}=f,detected="2025-11-20";
+  const raw=JSON.stringify({...f.original,date:detected});
+  store.db.prepare("UPDATE uploads SET result=? WHERE id=?").run(raw,uploadId);
+  await f.drain();
+  const before=store.snapshot(date);
+  assert.equal(before.memoCheck?.conflict,detected);
+  assert.equal(homeworkProgress(before,homeworkSummary(before),false)?.text,"日期待确认");
+  const receipts=[];
+  for(const {entryId} of service.context(date,owner).entries){
+   receipts.push(service.removeEntry({requestId:randomUUID(),date,revision:store.revision(date),entryId,reason:"家长移除"},owner));
+  }
+  await f.drain();
+  const pending=store.snapshot(date),revision=store.revision(date);
+  assert.equal(pending.memoCheck?.removed,2);
+  assert.match(homeworkSummary(pending)!.empty,/2025-11-20/);
+  assert.throws(()=>store.confirmMemoDate(uploadId,date,before.memoCheck!.revision,detected,owner));
+  assert.throws(()=>store.confirmMemoDate(uploadId,date,revision,"2024-11-20",owner));
+  assert.throws(()=>store.confirmMemoDate(randomUUID(),date,revision,detected,owner));
+  store.confirmMemoDate(uploadId,date,revision,detected,owner);
+  assert.throws(()=>store.confirmMemoDate(uploadId,date,revision,detected,owner));
+  await f.drain();
+  const s=store.snapshot(date);
+  assert.equal(store.upload(uploadId)?.result,raw);
+  assert.equal(s.memoCheck?.conflict,undefined);
+  assert.equal(s.report?.tasks.length,0);
+  assert.equal(s.dayPlan?.noHomework,false);
+  assert.match(homeworkSummary(s)!.empty,/已移除全部 2 项/);
+  assert.equal(s.quota.calls,before.quota.calls);
+  service.restoreEntry(receipts[0].id);await f.drain();
+  assert.equal(store.snapshot(date).report?.tasks.length,1);
+  assert.equal(service.context(date).entries.length,1);
+  store.changeDate(uploadId,"2026-11-21");await f.drain();
+  assert.equal(store.snapshot("2026-11-21").memoCheck?.conflict,detected);
+ }finally{f.cleanup()}
+});
+
+test("valid memo dates and missing recognition never suggest a date override",async()=>{
+ const f=setup();try{
+  await f.drain();assert.equal(f.store.snapshot(date).memoCheck,undefined);
+  f.store.db.prepare("UPDATE uploads SET result=NULL WHERE id=?").run(f.uploadId);
+  f.store.bump(date);await f.drain();
+  assert.equal(f.store.snapshot(date).memoCheck,undefined);
+  assert.throws(()=>f.store.confirmMemoDate(f.uploadId,date,f.store.revision(date),"2025-11-20",owner));
+ }finally{f.cleanup()}
 });

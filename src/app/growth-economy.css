@@ -118,6 +118,13 @@
 .reward-facts dd small { display: block; color: var(--muted); }
 .reward-facts.compact { margin-top: 4px; gap: 2px; font-size: 13px; }
 
+.reading-redemption-history .redemption-history-filter {
+  display:inline-flex; flex-direction:row; align-items:center; gap:8px; min-height:44px; max-width:100%;
+  margin:0; font-size:14px; font-weight:400; line-height:1.5; color:var(--muted); cursor:pointer;
+}
+.reading-redemption-history .redemption-history-filter input[type="checkbox"] {
+  flex:none; width:18px; height:18px; min-height:0; margin:0; padding:0; accent-color:var(--accent); cursor:pointer;
+}
 .redemption-record { border-bottom: 1px solid var(--border); }
 .redemption-summary {
   display: grid;

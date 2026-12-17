@@ -25,9 +25,9 @@ function setup(){const dir=mkdtempSync(join(tmpdir(),"practice-achievements-"));
  return{dir,reading,homework,store,task,now:(day:string)=>now=Date.parse(day+"T12:00:00+08:00"),close(){homework.close();reading.close();rmSync(dir,{recursive:true,force:true});}};
 }
 test("practice rewards share a daily base cap across subjects and preserve old awards",()=>{const f=setup();try{
- const a=f.task(),b=f.task(),c=f.task();assert.equal(f.reading.balance(),2);assert.equal(f.store.view(a).rewarded,2);assert.equal(f.store.view(b).rewarded,0);assert.equal(f.store.view(c).rewarded,0);assert.equal(f.store.rewards.eligible("英语",f.store.today()),false);assert.equal(f.store.rewards.credit(a,"语文",f.store.today(),child.id),2);
- f.task();assert.equal(f.reading.balance(),4);
- f.now("2026-12-09");f.reading.award("practice:数学:2026-12-09",f.store.today(),2,"旧科目奖励","practice",child.id);f.reading.award("practice:英语:2026-12-09",f.store.today(),2,"旧科目奖励","practice",child.id);assert.equal(f.store.rewards.credit("new","语文",f.store.today(),child.id),0);assert.equal(f.reading.balance(),8);
+ const a=f.task(),b=f.task(),c=f.task();assert.equal(f.reading.balance(),4);assert.equal(f.store.view(a).rewarded,2);assert.equal(f.store.view(b).rewarded,1);assert.equal(f.store.view(c).rewarded,1);assert.equal(f.store.rewards.eligible("英语",f.store.today()),true);assert.equal(f.store.rewards.credit(a,"语文",f.store.today(),child.id),2);
+ f.task();assert.equal(f.reading.balance(),6);
+ f.now("2026-12-09");f.reading.award("practice:数学:2026-12-09",f.store.today(),2,"旧科目奖励","practice",child.id);f.reading.award("practice:英语:2026-12-09",f.store.today(),2,"旧科目奖励","practice",child.id);assert.equal(f.store.rewards.credit("new","语文",f.store.today(),child.id),1);assert.equal(f.reading.balance(),11);
  }finally{f.close();}});
 test("weekly achievements count sheets across subjects, including wrong answers and zero-point completions",()=>{const f=setup();try{
  for(let i=0;i<4;i++)f.task(0);assert.equal(f.store.achievements.state(f.store.today()).completed,4);assert.equal(f.store.achievements.state(f.store.today()).items[0].eligible,false);

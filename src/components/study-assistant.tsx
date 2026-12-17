@@ -140,7 +140,7 @@ export function StudyAssistant({ studyDate, launcherTarget, readingMode = false,
       if (!/^20\d{2}-\d{2}-\d{2}$/.test(detail?.date || "")) return;
       cancelWork(); clearPhotos(); setSelectedDate(detail.date); setMessages([]); setHomeworkContext(null);
       setGradingTopic(detail.gradingTopic); setReviewPhotos(false); setToolsOpen(false);
-      setInput(detail.gradingTopic ? "" : detail.question || "这一天的作业，系统还有哪些疑问？");
+      setInput(detail.question || (detail.gradingTopic ? "" : "这一天的作业，系统还有哪些疑问？"));
       if (open) void check(detail.date, false); else setOpen(true);
     };
     const openNavigation = () => setOpen(true);

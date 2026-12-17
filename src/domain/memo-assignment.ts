@@ -15,9 +15,15 @@ export function assignmentRequirement(requirement: string) {
 
 export function isMemoTrackingPart(label: string, requirement: string) {
   if (/^(?:备忘录|清单)(?:上|中)?(?:的)?(?:右侧)?(?:完成勾选(?:栏|框)?|勾选完成|完成标记)$/u.test(label)) return true;
+  if (/[−-]\d+[，,、 ]*已讲已订/u.test(label) && /已讲已订/u.test(requirement)) return true;
   const cleaned = assignmentRequirement(requirement);
   if (cleaned === requirement) return false;
   if (/^(?:备忘录|清单)?(?:上的?|中)?(?:右侧)?(?:的)?(?:完成勾选|完成勾选栏|勾选完成|完成勾选框)$/u.test(label)) return /勾选|[√✓]/u.test(requirement);
+  if (label.trim() === "完成标注") return /(?:右侧|旁注|旁边)标注?[“"「]?已完成/u.test(requirement) && !cleaned.includes("完成标注");
   const annotation = label.match(/^(?:备忘录|清单)?(?:右侧|旁边|旁注)(?:的)?(?:标注)?[“"「]([^”"」]+)[”"」](?:标注)?(?:及完成勾选|并勾选完成)?$/u);
   return !!annotation && requirement.includes(annotation[1]) && !cleaned.includes(annotation[1]);
+}
+
+export function gradedAssignmentQuestions<T extends { label: string }>(questions: T[], requirements: string[] = []) {
+  return questions.filter(q => !requirements.some(req => isMemoTrackingPart(q.label, req)));
 }

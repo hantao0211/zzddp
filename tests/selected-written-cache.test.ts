@@ -106,3 +106,23 @@ test("old memo checks are removed on read only when the remaining photo evidence
     assert.equal(f.store.snapshot(date).report!.tasks[1].writtenCompletion?.status, "unclear");
   } finally { f.close(); }
 });
+
+test("historical feedback scope is recovered only from its exact saved inspection; no AI, writes or blind fallback",()=>{
+ const f=fixture();try{
+  const task=f.report.tasks[1],id="12345678-1234-4234-8234-123456789abc",token=f.store.feedback.token(date,task);
+  f.store.db.prepare("INSERT INTO completion_feedback(id,token,date,task_id,reason,note,confirmed,actor_id,created_at) VALUES(?,?,?,?,?,?,0,'parent','saved')").run(id,token,date,task.id,"other","无页码照片是续页，已核对。");
+  task.reviewedFeedbackId=id;task.feedbackFinding="核对原图，续页题号相连，作答范围完整。";
+  task.missing=["现有材料不足以确认覆盖全部要求。","明确要求的第15页尚未对应。"];
+  const feedback=f.store.feedback.latest(token)!;
+  const key="written-completion:v2:"+createHash("sha256").update(JSON.stringify({title:task.title,requirement:task.requirement,subject:task.subject,feedbackId:id,feedback:f.store.feedback.clue(feedback),reviewVersion:2,pages:f.dictation.map(fileId=>({fileId,page:1,printedPage:null}))})).digest("hex");
+  const inspection={scopeComplete:true,reason:task.feedbackFinding,parts:task.writtenCompletion!.parts,observations:[]};
+  f.store.db.prepare("INSERT INTO analysis_cache(key,result) VALUES(?,?)").run(key,JSON.stringify(inspection));f.publish(f.report);
+  const before=f.digest(),out=f.store.snapshot(date).report!.tasks[1];assert.equal(out.writtenCompletion?.status,"done");assert.equal(out.coverage,"complete");assert.equal(f.digest(),before);
+  for(const mode of ["scope","changed-parts","missing-cache","new-feedback"]){
+   f.store.db.prepare("INSERT OR REPLACE INTO analysis_cache(key,result) VALUES(?,?)").run(key,JSON.stringify(mode==="scope"?{...inspection,scopeComplete:false}:mode==="changed-parts"?{...inspection,parts:inspection.parts.slice(1)}:inspection));
+   if(mode==="missing-cache")f.store.db.prepare("DELETE FROM analysis_cache WHERE key=?").run(key);
+   if(mode==="new-feedback")f.store.db.prepare("INSERT INTO completion_feedback(id,token,date,task_id,reason,note,confirmed,actor_id,created_at) VALUES('new',?,?,?,'other','另一处仍需核对',0,'parent','new')").run(token,date,task.id);
+   assert.notEqual(f.store.snapshot(date).report!.tasks[1].writtenCompletion?.status,"done",mode);
+  }
+ }finally{f.close();}
+});

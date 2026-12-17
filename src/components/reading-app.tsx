@@ -1,4 +1,6 @@
 "use client";
+import {StudyImage} from "./photo-preview";
+import {PhotoPreviewButton} from "./photo-preview";
 import {ReadingDailyIncentive,ReadingBookIncentive} from "./reading-incentives";
 import {ReadingPaceNotice,BookRewardSection} from "./reading-achievements";
 import {AchievementRuleSettings} from "./reward-settings";
@@ -14,6 +16,7 @@ import {useEffect,useRef,useState,useId} from "react";
 import {BookOpen,Book,BookCheck,Bookmark,ChevronDown,Plus,Clock3,Flame,Sparkles,Mic,Square,Camera,Check,ChevronRight,Gift,Settings,ArrowLeft,Search,Save,MessageCircle,CalendarDays,LoaderCircle,PauseCircle,Play,History,NotebookPen,Footprints,Pencil,Trash2,Sprout,Heart} from "lucide-react";
 import {useStudyNavigation} from "./study-navigation";
 import {useStudyRefresh} from "./app-interactions";
+import {useParentRequests} from "./parent-requests";
 import {AdminIdentity, AdminNavigation, useAdminSection} from "./admin-navigation";
 import {GraduationCap, LibraryBig, Store} from "lucide-react";
 import {StudyShell} from "./study-shell";
@@ -150,7 +153,7 @@ function ReadingReviewCard({log,book,refresh,edit,ask,remove,saved,parent,active
   <p className="reading-summary">{log.summary}</p>
   {log.reflection && <><h4>孩子的读后感想</h4><p className="reading-summary">{log.reflection}</p></>}
  </div>
- {log.reviewStatus==="done"&&log.review?<div className="reading-feedback"><h4><Sparkles size={18} aria-hidden="true"/>小步的阅读反馈</h4><p>{log.review.summaryFeedback}</p>{log.review.strengths.map((s,i)=><p className="reading-strength" key={i}><Check size={16} aria-hidden="true"/>{s}</p>)}{log.review.nextStep&&<p>{log.review.nextStep}</p>}<div className="reading-evidence-status"><StatusIndicator kind={log.review.comparison==="consistent"?"received":"uncertain"}>{log.review.comparison==="consistent"?"已对照提供的片段":log.review.comparison==="possible_mismatch"?"有一点值得再聊聊":"内容准确性暂未核对"}</StatusIndicator></div>{log.review.followUpQuestion.trim()&&<ReadingQuestion active={active} key={JSON.stringify([log.id,log.version,log.review.followUpQuestion])} log={log} saved={saved}/>}<details><summary>评价依据与范围</summary><p>{log.review.comparisonReason}</p>{log.review.evidenceQuote&&<blockquote>{log.review.evidenceQuote}</blockquote>}<p>{log.review.timingNote}</p>{log.excerpt&&<p>你提供的原文：{log.excerpt}</p>}{log.imageId&&<img className="reading-evidence-image" loading="lazy" src={`/assistant-api/reading/images/${log.imageId}`} alt="这次阅读补充的书页照片"/>}</details></div>:<div className="reading-muted"><StatusIndicator kind={log.reviewStatus==="failed"?"uncertain":"pending"}>{log.reviewStatus==="failed"?"评价暂未完成，打卡和小脚步已保存。":"小步正在读你的概括，打卡和小脚步已保存。"}</StatusIndicator>{log.reviewStatus==="failed"&&log.canEdit&&<button className="button primary compact" onClick={async()=>{try{await call(`logs/${log.id}/retry`,{});await refresh();}catch(e){setError(errorText(e));}}}>重试评价</button>}</div>}
+ {log.reviewStatus==="done"&&log.review?<div className="reading-feedback"><h4><Sparkles size={18} aria-hidden="true"/>小步的阅读反馈</h4><p>{log.review.summaryFeedback}</p>{log.review.strengths.map((s,i)=><p className="reading-strength" key={i}><Check size={16} aria-hidden="true"/>{s}</p>)}{log.review.nextStep&&<p>{log.review.nextStep}</p>}<div className="reading-evidence-status"><StatusIndicator kind={log.review.comparison==="consistent"?"received":"uncertain"}>{log.review.comparison==="consistent"?"已对照提供的片段":log.review.comparison==="possible_mismatch"?"有一点值得再聊聊":"内容准确性暂未核对"}</StatusIndicator></div>{log.review.followUpQuestion.trim()&&<ReadingQuestion active={active} key={JSON.stringify([log.id,log.version,log.review.followUpQuestion])} log={log} saved={saved}/>}<details><summary>评价依据与范围</summary><p>{log.review.comparisonReason}</p>{log.review.evidenceQuote&&<blockquote>{log.review.evidenceQuote}</blockquote>}<p>{log.review.timingNote}</p>{log.excerpt&&<p>你提供的原文：{log.excerpt}</p>}{log.imageId&&<PhotoPreviewButton src={`/assistant-api/reading/images/${log.imageId}`} alt="这次阅读补充的书页照片" className="photo-preview-thumbnail"><StudyImage className="reading-evidence-image" loading="lazy" decoding="async" src={`/assistant-api/reading/images/${log.imageId}?size=screen`} alt="这次阅读补充的书页照片"/></PhotoPreviewButton>}</details></div>:<div className="reading-muted"><StatusIndicator kind={log.reviewStatus==="failed"?"uncertain":"pending"}>{log.reviewStatus==="failed"?"评价暂未完成，打卡和小脚步已保存。":"小步正在读你的概括，打卡和小脚步已保存。"}</StatusIndicator>{log.reviewStatus==="failed"&&log.canEdit&&<button className="button primary compact" onClick={async()=>{try{await call(`logs/${log.id}/retry`,{});await refresh();}catch(e){setError(errorText(e));}}}>重试评价</button>}</div>}
  {log.replies?.filter(r=>r!==currentReply(log)).map(r=><section className="reading-question" key={JSON.stringify([r.version,r.question])}><h4>此前小步的追问</h4><p>{r.question}</p><h4>孩子的回答</h4><p>{r.answer}</p></section>)}
  <div className="reading-record-actions"><button className="text-button" onClick={()=>ask(log)}><MessageCircle size={17} aria-hidden="true"/>和小步聊这次阅读</button>{log.canEdit&&<button className="text-button" onClick={()=>edit(log)}><NotebookPen size={17} aria-hidden="true"/>修改记录</button>}{log.canEdit&&<button className="text-button reading-delete-link" onClick={()=>remove(log)}><Trash2 size={16} aria-hidden="true"/>删除记录</button>}</div>{error&&<p role="alert" className="form-error">{error}</p>}</article>;
 }
@@ -295,7 +298,7 @@ export function ReadingApp({active=true}:{active?:boolean}={}){
        {notice&&<p className="admin-message" role="status">{notice}</p>}{error&&<p className="form-error" role="alert">{error}</p>}
      </main></div>;
  }
- return <StudyShell viewer={data?.viewer} className="reading-app" page={tab==="mall"?"mall":tab==="growth"?"growth":tab==="manage"?"manage":"reading"} name={data?.viewer.name} roleLabel={data?.viewer.role==="admin"?"家庭管理员":parent?"家长":"孩子"} parent={!!parent} date={homeDate} pendingWishes={data?.wishes.filter(w=>w.status==="pending").length||0} onNavigate={changeTab} onLogout={data?logout:undefined}><main className="reading-main">
+ return <StudyShell viewer={data?.viewer} className="reading-app" page={tab==="mall"?"mall":tab==="growth"?"growth":tab==="manage"?"manage":"reading"} name={data?.viewer.name} roleLabel={data?.viewer.role==="admin"?"家庭管理员":parent?"家长":"孩子"} parent={!!parent} date={homeDate} onNavigate={changeTab} onLogout={data?logout:undefined}><main className="reading-main">
 
  {!entryOpen&&notice&&<p className="reading-notice" role="status">{notice.includes("小脚步")?<Footprints size={20} aria-hidden="true"/>:<CircleSuccess/>}{notice}</p>}{!entryOpen&&error&&<p className="form-error" role="alert">{error}</p>}
  {locked?<section className="card reading-auth"><h1>登录阅读空间</h1><p>与作业和小助手共用家庭账号。</p><AccountLogin legacy onSignedIn={()=>void load()}/></section>:!data||!form?<p role="status"><LoaderCircle className="spin"/>正在打开阅读空间…</p>:<>
@@ -375,11 +378,12 @@ export function ReadingApp({active=true}:{active?:boolean}={}){
 }
 function CircleSuccess(){return <Check size={19} aria-hidden="true"/>;}
 const rewardSections = [
- {id:"rules",label:"奖励规则",icon:Footprints}, {id:"activities",label:"成长活动",icon:Sprout},
+ {id:"rules",label:"奖励规则",icon:Footprints}, {id:"reading",label:"阅读奖励",icon:BookOpen}, {id:"activities",label:"成长活动",icon:Sprout},
  {id:"profile",label:"学习档案",icon:GraduationCap}, {id:"wishes",label:"审批心愿",icon:Heart},
  {id:"shop",label:"商品兑换",icon:Store},
 ];
 function ReadingManagement({data,busy,action,notice,refresh,clearFeedback}:{data:ReadingState;busy:boolean;action:(work:()=>Promise<void>)=>Promise<void>;notice:(s:string)=>void;refresh:(message:string)=>Promise<void>;clearFeedback:()=>void}){
+ const {counts,reload:reloadRequests}=useParentRequests(data.viewer.id);
  const [section,select] = useAdminSection(data.viewer.id,"rewards",rewardSections);
  const [refreshing,setRefreshing] = useState(false);
  async function reload(){
@@ -388,9 +392,10 @@ function ReadingManagement({data,busy,action,notice,refresh,clearFeedback}:{data
    try { await refresh("已刷新阅读与奖励"); } catch { /* load reports the error in the page. */ } finally { setRefreshing(false); }
  }
  return <>
-   <AdminNavigation rewards sections={rewardSections} current={section} select={id=>{select(id);clearFeedback();}} busy={busy||refreshing} refresh={()=>void reload()}/>
+   <AdminNavigation counts={counts} rewards sections={rewardSections} current={section} select={id=>{select(id);clearFeedback();}} busy={busy||refreshing} refresh={()=>{void reloadRequests();void reload();}}/>
    <div className={`admin-rewards-content ${settingsStyles.layout}`}>
      {section==="rules"&&<RewardRules data={data} busy={busy} action={action} notice={notice}/>}
+     {section==="reading"&&<ReadingRewardRules data={data} busy={busy} action={action} notice={notice}/>}
      {section==="activities"&&<ActivityManagement data={data} refresh={refresh}/>}
      {section==="profile"&&<StudentProfileEditor profile={data.studentProfile} refresh={refresh}/>}
      {section==="wishes"&&<WishManagement data={data} refresh={refresh}/>}
@@ -398,7 +403,39 @@ function ReadingManagement({data,busy,action,notice,refresh,clearFeedback}:{data
    </div>
  </>;
 }
-function RewardRules({data,busy,action,notice}:{data:ReadingState;busy:boolean;action:(work:()=>Promise<void>)=>Promise<void>;notice:(s:string)=>void}){
+type RuleProps={data:ReadingState;busy:boolean;action:(work:()=>Promise<void>)=>Promise<void>;notice:(s:string)=>void};
+function RewardRules({data,busy,action,notice}:RuleProps){
+ return <>
+   <AchievementRuleSettings scope="growth" refresh={()=>action(async()=>{})}/>
+   <HomeworkRewardSettings rules={data.homeworkRewardRules||{dailyPoints:1}} busy={busy} save={rules=>void action(async()=>{await call("homework-rules",rules,"PATCH");notice("作业完成奖励已保存。");})}/>
+   <HomeworkDeadlineSettings/>
+ </>;
+}
+
+function ReadingRewardRules({data,busy,action,notice}:RuleProps){
  const [rules,setRules]=useState<ReadingRules>(data.rules);
- return <><AchievementRuleSettings refresh={async()=>{await action(async()=>{});}}/><HomeworkDeadlineSettings/><ReadingRepairRuleSettings wallet={data.wallet} refresh={async()=>{await action(async()=>{});}}/><BoostRuleSettings state={data.boosts} refresh={async()=>{await action(async()=>{});}}/><HomeworkRewardSettings rules={data.homeworkRewardRules||{dailyPoints:1}} busy={busy} save={rules=>void action(async()=>{await call("homework-rules",rules,"PATCH");notice("作业完成奖励已保存。");})}/><section className="card"><h2><Footprints aria-hidden="true"/>阅读奖励规则</h2><p className="reading-muted">规则用于之后提交的记录，已获得的小脚步保留。AI评价不参与小脚步计算。</p><form onSubmit={e=>{e.preventDefault();void action(async()=>{await call("rules",rules,"PATCH");notice("阅读奖励规则已保存。");});}}><label>每日打卡奖励（个小脚步）<NumberInput min={0} max={100} value={rules.dailyPoints} onValueChange={value=>setRules({...rules,dailyPoints:value})} required/></label><label className="reading-checkbox"><input type="checkbox" checked={rules.backfillCounts} onChange={e=>setRules({...rules,backfillCounts:e.target.checked})}/>允许之后补记的日期计入打卡及连续奖励</label><div className="reading-rule-list">{rules.milestones.map((m,i)=><div key={i}><label>连续天数<NumberInput min={2} max={365} value={m.days} onValueChange={value=>setRules({...rules,milestones:rules.milestones.map((v,j)=>j===i?{...v,days:value}:v)})} required/></label><label>额外奖励（个小脚步）<NumberInput min={1} max={1000} value={m.points} onValueChange={value=>setRules({...rules,milestones:rules.milestones.map((v,j)=>j===i?{...v,points:value}:v)})} required/></label><button type="button" className="text-button" onClick={()=>setRules({...rules,milestones:rules.milestones.filter((_,j)=>j!==i)})}>移除</button></div>)}</div><div className="reading-record-actions"><button type="button" className="button secondary" disabled={rules.milestones.length>=8} onClick={()=>setRules({...rules,milestones:[...rules.milestones,{days:60,points:60}]})}><Plus size={17} aria-hidden="true"/>增加连续奖励</button><button className="button primary" disabled={busy}><Save size={17} aria-hidden="true"/>保存规则</button></div></form></section></>;
+ const refresh=()=>action(async()=>{});
+ return <>
+   <section className="card">
+    <h2><Footprints aria-hidden="true"/>打卡与连续阅读</h2>
+    <p className="reading-muted">新规则用于之后提交的记录，已获得的小脚步保留。AI 评价不影响奖励。</p>
+    <form onSubmit={e=>{e.preventDefault();void action(async()=>{await call("rules",rules,"PATCH");notice("阅读奖励规则已保存。");});}}>
+     <label className="admin-amount">每日打卡奖励（个小脚步）<NumberInput min={0} max={100} value={rules.dailyPoints} onValueChange={value=>setRules({...rules,dailyPoints:value})} required/></label>
+     <label className="reading-checkbox"><input type="checkbox" checked={rules.backfillCounts} onChange={e=>setRules({...rules,backfillCounts:e.target.checked})}/>允许之后补记的日期计入打卡及连续奖励</label>
+     <h3>连续阅读奖励</h3>
+     {rules.milestones.length>0&&<div className={settingsStyles.streaks}>
+       <div aria-hidden="true"><span>连续天数</span><span>额外小脚步</span></div>
+       {rules.milestones.map((m,i)=><div key={i}>
+         <NumberInput aria-label={`第${i+1}档连续天数`} min={2} max={365} value={m.days} onValueChange={days=>setRules({...rules,milestones:rules.milestones.map((v,j)=>j===i?{...v,days}:v)})} required/>
+         <NumberInput aria-label={`第${i+1}档额外奖励（个小脚步）`} min={1} max={1000} value={m.points} onValueChange={points=>setRules({...rules,milestones:rules.milestones.map((v,j)=>j===i?{...v,points}:v)})} required/>
+         <button type="button" className="text-button" aria-label={`移除第${i+1}档连续奖励`} onClick={()=>setRules({...rules,milestones:rules.milestones.filter((_,j)=>j!==i)})}>移除</button>
+       </div>)}
+     </div>}
+     <div className="reading-record-actions"><button type="button" className="button secondary" disabled={rules.milestones.length>=8} onClick={()=>setRules({...rules,milestones:[...rules.milestones,{days:60,points:60}]})}><Plus size={17} aria-hidden="true"/>增加连续奖励</button><button className="button primary" disabled={busy}><Save size={17} aria-hidden="true"/>保存规则</button></div>
+    </form>
+   </section>
+   <AchievementRuleSettings scope="book" refresh={refresh}/>
+   <BoostRuleSettings state={data.boosts} refresh={refresh}/>
+   <ReadingRepairRuleSettings wallet={data.wallet} refresh={refresh}/>
+ </>;
 }

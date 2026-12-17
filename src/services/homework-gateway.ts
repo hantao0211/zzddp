@@ -1,4 +1,6 @@
 import type { HomeworkSnapshot, UploadView } from "@/domain/homework";
+import { addDays } from "@/domain/growth-economy";
+import { resolveHomeworkDayPlan } from "@/domain/homework-calendar";
 import type { HomeworkScope } from "@/domain/homework-scope";
 import {operationLabels,withOperationFeedback} from "./operation-feedback";
 export class HomeworkRequestError extends Error { constructor(public status: number, message: string) { super(message); } }
@@ -14,6 +16,32 @@ export async function homeworkRequest<T>(path: string, init: RequestInit = {}): 
   });
 }
 export const getHomework = (date: string, signal?: AbortSignal) => homeworkRequest<HomeworkSnapshot>(`/state?date=${date}`, { signal });
+export async function getRecentHomeworkDay(today: string, signal: AbortSignal): Promise<string | null> {
+  const snapshot = await getHomework(today, signal);
+  if(snapshot.vacation)return today;
+  const plan = snapshot.dayPlan;
+  if (!plan) throw new Error("暂时读不到作业日安排，请稍后重试。");
+  if (!plan.noHomework) return today;
+
+  // The date index contains uploads and one-off calendar overrides. Other dates follow the weekly plan.
+  const recorded = new Set(snapshot.dates.filter(day => day < today));
+  let regular: string | null = null;
+  if (plan.weekdays.length < 7) {
+    for (let day = addDays(today, -1); day >= "2000-01-01"; day = addDays(day, -1)) {
+      if (!recorded.has(day) && !resolveHomeworkDayPlan(day, plan.weekdays).noHomework) {
+        regular = day;
+        break;
+      }
+    }
+  }
+  for (const day of [...recorded].sort().reverse()) {
+    if (regular && day < regular) break;
+    const candidate = await getHomework(day, signal);
+    if (!candidate.dayPlan) throw new Error("暂时读不到作业日安排，请稍后重试。");
+    if (!candidate.dayPlan.noHomework) return day;
+  }
+  return regular;
+}
 export const homeworkPost = <T,>(path: string, value: unknown = {}) => homeworkRequest<T>(path, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(value) });
 export async function uploadHomework(date: string, kind: "memo" | "homework", files: File[], onProgress: (text: string) => void, targetTaskId?: string, scope?: HomeworkScope) {
   return withOperationFeedback({pending: kind === "memo" ? "正在上传备忘录，请稍候…" : "正在上传作业，请稍候…", success: "资料已收到，识别和批改会在后台继续。无需重复上传。"}, async () => {

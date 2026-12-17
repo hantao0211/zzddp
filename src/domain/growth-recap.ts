@@ -23,9 +23,21 @@ export function recapRange(period: RecapPeriod, day: string) {
   return { start, end: addDays(next, -1), previous: addDays(start, -1), next };
 }
 
-export type SubjectRecap = { subject: string; judged: number; correct: number; denominator: number; pending: number };
+export type SubjectRecap = { subject: string; judged: number; correct: number; denominator: number; partialJudged: number; pending: number };
 export type GrowthRecap = {
   subjects: SubjectRecap[];
   reading: { books: number; days: number; minutes: number; finished: number };
   steps: number;
+  dailyMinutes: { date: string; minutes: number }[];
+  earnedBy: StepTotal[];
+  spentBy: StepTotal[];
+  refundedBy: StepTotal[];
+  spent: number;
+  balance: number;
+  previousBalance: number;
+  previousTerm: { earned: number; spent: number; end: string; start: string } | null;
+  wish: string | null;
+  activity: string | null;
 };
+
+export type StepTotal = { label: string; amount: number };

@@ -14,7 +14,7 @@ export class Activities {
   const {store:s}=this,rules=this.rules(),start=s.db.prepare("SELECT value FROM settings WHERE key='activity_start'").get() as {value:string}|undefined;
   const onceKeys=new Set(rules.filter(r=>r.frequency==="once").map(r=>r.key));
   const onceClaims=(s.db.prepare("SELECT key,CASE WHEN SUM(status='approved')>0 THEN 'approved' ELSE 'pending' END AS status FROM activity_claims WHERE status IN ('pending','approved') GROUP BY key").all() as NonNullable<ActivityState["onceClaims"]>).filter(c=>onceKeys.has(c.key));
-  return{rules,startOn:start?.value||s.today(),onceClaims,claims:(s.db.prepare("SELECT id FROM activity_claims ORDER BY CASE WHEN status='pending' THEN 0 ELSE 1 END,rowid DESC LIMIT 200").all() as {id:string}[]).map(r=>this.claim(r.id))};
+  return{rules,startOn:start?.value||s.today(),onceClaims,claims:(s.db.prepare("SELECT id FROM activity_claims WHERE status='pending' OR id IN (SELECT id FROM activity_claims ORDER BY CASE WHEN status='pending' THEN 0 ELSE 1 END,rowid DESC LIMIT 200) ORDER BY CASE WHEN status='pending' THEN 0 ELSE 1 END,rowid DESC").all() as {id:string}[]).map(r=>this.claim(r.id))};
  }
  claim(id:string):ActivityClaim{const row=this.store.db.prepare("SELECT data,status FROM activity_claims WHERE id=?").get(id) as {data:string;status:ActivityClaim["status"]}|undefined;if(!row)throw new HomeworkError(404,"没有找到这次活动。");const claim={...JSON.parse(row.data),status:row.status} as ActivityClaim;const bonus=this.store.db.prepare("SELECT bonus_points FROM boost_awards WHERE event_key=?").get("activity:"+id);return{...claim,...(bonus?{points:claim.points+Number(bonus.bonus_points)}:{})};}
  private save(rules:ActivityRule[], viewer:Viewer){

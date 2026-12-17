@@ -143,3 +143,18 @@ test("a copying row keeps the left and right word groups separate without reveal
   assert.deepEqual(blindGradingQuestions(questions,[right]),[result[1]]);
   assert.doesNotMatch(JSON.stringify(result), /春风|秋雨/);
 });
+
+test("correction work preserves a linked continuation photo, correction-line location and distinct original readings",async()=>{
+ const {agreedRewrite,isCorrectionAssignment}=await import("../src/domain/grading-verification");
+ const source=[{id:"front"},{id:"continuation"}];
+ const q={...first,verdict:"correct" as const,confidence:"high" as const,label:"短语翻译",studentAnswer:"原答：字迹被圈出\n订正：傍晚",expectedAnswer:"傍晚",
+   evidence:[{fileId:"front",page:1,excerpt:"订正区第4行：傍晚"}]};
+ const reading={...q,questionId:q.id,studentAnswer:"原答：模糊\n订正：傍晚"};
+ assert.deepEqual(verificationPages(source,"front",[q],true),source);
+ assert.deepEqual(blindGradingQuestions([q])[0].locator.pages,[{fileId:"front",page:1,section:"订正区",row:4}]);
+ assert.equal(agreedRewrite(true,q,reading)?.verdict,"correct");
+ assert.equal(agreedRewrite(false,q,reading),null);
+ assert.equal(agreedRewrite(true,q,{...reading,studentAnswer:"原答：模糊\n订正：夜晚"}),null);
+ assert.equal(agreedRewrite(true,q,{...reading,verdict:"wrong"}),null);
+ assert.equal(isCorrectionAssignment("练习（不用订正）",[]),false);
+});

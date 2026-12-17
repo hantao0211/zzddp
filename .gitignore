@@ -41,3 +41,7 @@ parent-setup-code
 
 # Local family memory: private learning profile, never publish.
 .local/
+
+# Local crash dumps may contain private process memory.
+/core
+/core.[0-9]*

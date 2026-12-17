@@ -282,6 +282,29 @@ test("a server-timed session across Shanghai midnight earns on its start day; ma
  }finally{f.cleanup();}
 });
 
+test("child can answer a family reading question, edit it and revisit it after the reading changes",()=>{
+ const f=fixture();
+ try{
+  const input=f.input(),record=f.store.save(input,parent).log;
+  const question=output.followUpQuestion,first={version:record.version,question,answer:"因为朋友认识路。",revision:0};
+  const review={...output,expression:"clear" as const,comparison:"consistent" as const,basis:"none" as const,timingNote:""};
+  assert.throws(()=>f.store.saveReply(record.id,first,child),/反馈已更新/);
+  f.store.complete(f.store.claim()!,review);
+  const saved=f.store.saveReply(record.id,first,child);
+  assert.equal(saved.replies?.[0].revision,1);
+  assert.deepEqual(f.store.saveReply(record.id,first,child).replies,saved.replies);
+  assert.throws(()=>f.store.saveReply(record.id,{...first,answer:"另一个答案"},child),/刚刚修改/);
+  assert.throws(()=>f.store.saveReply(record.id,{...first,question:"另一题？"},child),/反馈已更新/);
+  const edit=f.store.saveReply(record.id,{...first,answer:"朋友之前走过这条路。",revision:1},child);
+  assert.deepEqual(f.store.snapshot(parent).logs[0].replies,edit.replies);
+  const revised=f.store.save({...input,version:record.version,summary:"小兔子决定和朋友一起送信。"},parent).log;
+  assert.deepEqual(revised.replies,edit.replies);
+  assert.throws(()=>f.store.saveReply(record.id,first,child),/反馈已更新/);
+  f.store.removeLog(record.id,{version:revised.version},parent);
+  assert.throws(()=>f.store.saveReply(record.id,first,child),/不存在/);
+ }finally{f.cleanup();}
+});
+
 test("history streaks span books and pages, deduplicate a day and follow verified repair dates",()=>{const f=fixture();try{
  const other=f.store.addBook({title:"另一本模拟书",totalPages:100},child.id);const ids:string[]=[];
  for(const day of [18,19,20]){f.setTime(`2026-11-${day}T10:00:00+08:00`);const input={...f.input(),bookId:day===20?other.id:f.book.id};ids.push(f.store.save(input,child).log.id);}

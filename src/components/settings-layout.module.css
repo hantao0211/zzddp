@@ -7,9 +7,11 @@
 .layout input::-webkit-date-and-time-value { text-align:start; min-width:0; }
 .layout input::-webkit-datetime-edit { min-width:0; padding:0; }
 .layout :global(.reading-fields) { grid-template-columns:repeat(auto-fit,minmax(min(100%,240px),1fr)); }
-.layout :global(.reading-fields),.layout :global(.reading-rule-list)>div { align-items:end; }
+.layout :global(.reading-fields) { align-items:end; }
 @media(max-width:600px) {
- .layout :global(.reading-fields),.layout :global(.reading-rule-list)>div { grid-template-columns:minmax(0,1fr); gap:10px; }
- .layout :global(.reading-rule-list)>div { border-bottom:1px solid var(--theme-border); padding:12px 0; }
- .layout :global(.reading-rule-list)>div>button { justify-self:start; }
+ .layout :global(.reading-fields) { grid-template-columns:minmax(0,1fr); gap:10px; }
 }
+
+.streaks { display:grid; gap:6px; margin:8px 0 14px; }
+.streaks>div { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)) 44px; gap:8px; align-items:center; }
+.streaks>div>button { min-height:44px; padding-inline:0; }

@@ -1,0 +1,14 @@
+import type { PracticeGrade, PracticePaper } from "../../domain/practice";
+import type { PracticeRow } from "./store";
+
+export function paperContent(row:PracticeRow,answers:boolean):PracticePaper {
+  const paper=JSON.parse(row.paper!) as PracticePaper;
+  if(answers&&row.result){
+   const result=JSON.parse(row.result) as PracticeGrade;
+   paper.questions=paper.questions.map(question=>{
+    const correction=result.answers.find(answer=>answer.questionId===question.id&&answer.explanation.startsWith("家长核对：")&&answer.expectedAnswer.trim());
+    return correction?{...question,answer:correction.expectedAnswer,explanation:correction.explanation}:question;
+   });
+  }
+  return paper;
+}

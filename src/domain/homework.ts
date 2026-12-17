@@ -62,6 +62,8 @@ export type UploadView = {
 };
 export type GardenProgress = { homeworkComplete: boolean; readingLogged: boolean; earnedSteps: number };
 export type HomeworkSnapshot = {
+  memoCheck?: { uploadId:string; revision:number; conflict?:string; total:number; removed:number };
+  vacation?:boolean; vacationName?:string; vacationMode?:string;
   completionFeedback?: Record<string, import("./completion-feedback").CompletionFeedback>;
   gardenProgress?: GardenProgress;
   taskScopeSources?: Record<string, HomeworkScopeSource>;

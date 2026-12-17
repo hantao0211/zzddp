@@ -1,3 +1,5 @@
+import {studyPreview} from "../trip-preview-cache";
+import {sendPrivatePhoto} from "../private-photo";
 import {rewardSettings,saveRewardSettings,practiceRewardRules} from "./reward-settings";
 import {readingLedgerPage} from "./ledger";
 import { noteFailure } from "../diagnostics/events";
@@ -61,7 +63,7 @@ export class ReadingHTTP{
  const reply=path.match(/^\/logs\/([a-f0-9-]{36})\/reply$/);
  if(reply&&req.method==="POST"){send(res,this.store.saveReply(reply[1],await body(),viewer));return;}
  const log=path.match(/^\/logs\/([a-f0-9-]{36})(?:\/(retry))?$/);if(log){if(req.method==="DELETE"&&!log[2]){send(res,this.store.removeLog(log[1],await body(),viewer));return;}if(req.method==="GET"&&!log[2]){send(res,this.store.log(log[1],viewer));return;}if(req.method==="POST"&&log[2]){z.object({}).strict().parse(await body());send(res,this.store.retry(log[1],viewer));return;}}
- const image=path.match(/^\/images\/([a-f0-9-]{36})$/);if(image&&req.method==="GET"){const data=this.store.image(image[1]);res.writeHead(200,{"Content-Type":data.mime,"Content-Length":data.bytes.length,"Content-Disposition":"inline","Content-Security-Policy":"default-src 'none'; sandbox","Cross-Origin-Resource-Policy":"same-origin"});res.end(data.bytes);return;}
+ const image=path.match(/^\/images\/([a-f0-9-]{36})$/);if(image&&req.method==="GET"){const data=this.store.image(image[1]);await sendPrivatePhoto(req,res,data,url.searchParams.get("size"),studyPreview(this.store.db,url,"reading",image[1]));return;}
  if(path==="/reward-timers"&&req.method==="GET"){send(res,{items:this.store.redemptions(viewer).filter(r=>r.durationMinutes)});return;}
  const rewardTimer=path.match(/^\/redemptions\/([a-f0-9-]{36})\/timer$/);if(rewardTimer&&req.method==="POST"){send(res,this.store.shop.timers.change(rewardTimer[1],await body(),viewer));return;}
  if(path==="/redemptions"&&req.method==="POST"){const v=RedemptionInputSchema.parse(await body());send(res,this.store.redeem(v.id,v.rewardId,viewer,{revision:v.revision,quote:v.quote,amountCents:v.amountCents}));return;}

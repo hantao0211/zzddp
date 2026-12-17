@@ -1,3 +1,5 @@
+import { circleDrawingAgreement, isCircleDrawingQuestion } from "./circle-agreement";
+import { sameChoice } from "./grading-decision";
 import { blankCount, matchingCorrectAnswer, mixedCalculationReading, numericSlots, singleCalculation } from "./grading-decision";
 import type { GradingFailure } from "./grading-failure";
 import { z } from "zod";
@@ -14,7 +16,7 @@ const AnswerSchema = z.object({
 export const GradingQuestionSchema = AnswerSchema.extend({ sourcePartLabels: z.array(z.string().max(200)).max(160).default([]), label: z.string().min(1).max(180), question: z.string().min(1).max(5000), evidence: z.array(EvidenceSchema).min(1).max(4) });
 export const GradingInspectionSchema = z.object({ scopeComplete: z.boolean(), note: z.string().max(1200), questions: z.array(GradingQuestionSchema).max(80) });
 export const GradingVerificationSchema = z.object({ scopeComplete: z.boolean(), omittedLabels: z.array(z.string().max(180)).max(80), checks: z.array(AnswerSchema.extend({ questionId: z.string().min(1).max(100) })).max(80) });
-export const GradedQuestionSchema = GradingQuestionSchema.extend({ dictationCorrection: z.string().max(3000).optional(), verdict: z.enum([...JudgmentSchema.options, "passedWithNote"]), familyReview: z.object({ correction: z.string(), evidence: z.string(), adoptedStage:ReadingStageSchema.optional() }).optional(), id: z.string(), verification: z.enum(["agreed", "uncertain", "subjective"]) });
+export const GradedQuestionSchema = GradingQuestionSchema.extend({ recheckFailures: z.array(z.object({round:z.enum(["focusOne","focusTwo"]),code:z.string().max(48)})).max(2).optional(), columnLocationUnconfirmed: z.literal(true).optional(), drawingAgreement:z.literal(true).optional(), dictationCorrection: z.string().max(3000).optional(), verdict: z.enum([...JudgmentSchema.options, "passedWithNote"]), familyReview: z.object({ correction: z.string(), evidence: z.string(), adoptedStage:ReadingStageSchema.optional() }).optional(), id: z.string(), verification: z.enum(["agreed", "uncertain", "subjective"]) });
 export type GradedQuestion = z.infer<typeof GradedQuestionSchema>;
 export const GradingResultSchema = z.object({ pageLocated: z.literal(true).optional(), version: z.enum(["grading-v1", "grading-v2"]), scopeComplete: z.boolean(), note: z.string(), questions: z.array(GradedQuestionSchema).max(80) });
 export type GradingResult = z.infer<typeof GradingResultSchema>;
@@ -27,11 +29,15 @@ export function gradingReadingTitle(reading: GradingReading) {
   if(reading.stage!=="crossModel") return readingStageLabels[reading.stage];
   return `${reading.provider==="deepseek"?"DeepSeek":"OpenAI"} 独立复核${reading.model ? " · "+reading.model : ""}`;
 }
-export type GradingBatchView = { taskIds?: string[]; rulesChanged?: boolean; reviewVersions?: Record<string,string>; previews?: Record<string, import("./grade-review").GradePreview>; readings?: Record<string, GradingReading[]>; failure?: GradingFailure | null; attempts?: number; retryAllowed?: boolean; id: string; title: string; subject: string; status: string; note: string; primaryPageId: string; result: GradingResult | null };
+export type InterruptedGrading = {
+  questions: Pick<z.infer<typeof GradingQuestionSchema>, "label" | "studentAnswer" | "verdict" | "explanation">[];
+  calls: { attempt: number; phase: import("./homework-usage").HomeworkPhase; status: import("./homework-usage").HomeworkCallStatus; reason: string }[];
+};
+export type GradingBatchView = { interrupted?: InterruptedGrading; ruleUses?: {id:string;trigger:string;quote:string;sourceDate:string}[]; taskIds?: string[]; rulesChanged?: boolean; reviewVersions?: Record<string,string>; previews?: Record<string, import("./grade-review").GradePreview>; readings?: Record<string, GradingReading[]>; failure?: GradingFailure | null; attempts?: number; retryAllowed?: boolean; id: string; title: string; subject: string; status: string; note: string; primaryPageId: string; result: GradingResult | null };
 export type MistakeProvenance =
   | { kind: "assignment" | "practice" | "exam"; title: string }
   | { kind: "unmatched"; title?: string };
-export type MistakeView = { scope?:import("./practice").LearningScope;scopeSource?:import("./homework-scope").HomeworkScopeSource;provenance?:MistakeProvenance;retest?:import("./practice").RetestStats;origin?:"homework"|"practice"|"exam";tags?:import("./assessment").Tags;tagRevision?:number;manualTags?:Partial<import("./assessment").Tags>;imageUrl?:string; id: string; date: string; lastDate: string; subject: string; title: string; pageId: string; occurrences: number; question: GradedQuestion };
+export type MistakeView = { reviewed?:boolean; reviewAgain?:boolean; reviewStamp?:string; scope?:import("./practice").LearningScope;scopeSource?:import("./homework-scope").HomeworkScopeSource;provenance?:MistakeProvenance;retest?:import("./practice").RetestStats;origin?:"homework"|"practice"|"exam";tags?:import("./assessment").Tags;tagRevision?:number;manualTags?:Partial<import("./assessment").Tags>;imageUrl?:string; id: string; date: string; lastDate: string; subject: string; title: string; pageId: string; occurrences: number; question: GradedQuestion };
 export function readAutoGrading(env: Record<string, string | undefined> = process.env) {
   if (env.ASSISTANT_AUTO_GRADING === undefined || env.ASSISTANT_AUTO_GRADING === "0") return false;
   if (env.ASSISTANT_AUTO_GRADING !== "1") throw new Error("Invalid auto grading setting");
@@ -44,6 +50,26 @@ export function equivalentAnswer(a: string, b: string) {
   const fraction = (v: string) => /^[-+]?\d{1,30}(?:\/\d{1,30})?$/.test(v) ? v.split("/").map(BigInt) : null;
   const p = fraction(x), q = fraction(y); return !!p && !!q && (p[1] ?? 1n) !== 0n && (q[1] ?? 1n) !== 0n && p[0] * (q[1] ?? 1n) === q[0] * (p[1] ?? 1n);
 }
+/** Both readings must preserve the calculation, quantity and measured result. */
+export function wordProblemAgreement(subject: string, first: z.infer<typeof GradingQuestionSchema>, second: z.infer<typeof GradingVerificationSchema>["checks"][number]) {
+  if (subject !== "数学" || [first, second].some(q => q.kind !== "objective" || q.verdict !== "correct" || q.confidence !== "high")) return false;
+  const compact = (s: string) => s.normalize("NFKC").replace(/\s+/gu, "");
+  const reference = compact(first.expectedAnswer);
+  if (reference !== compact(second.expectedAnswer)) return false;
+  function reading(text: string) {
+    const match = /^([0-9.+×÷*/()−-]+)=(-?\d+(?:\.\d+)?)\(([\p{Script=Han}]+)\)[;,。]?答:([\p{Script=Han}]+?)(?:是|为)(-?\d+(?:\.\d+)?)([\p{Script=Han}]+)[。.]?$/u.exec(compact(text));
+    if (!match) return null;
+    const [, expression, result, unit, object, answer, answerUnit] = match;
+    if (result !== answer || unit !== answerUnit || result + unit !== reference) return null;
+    return { expression, object };
+  }
+  const a = reading(first.studentAnswer), b = reading(second.studentAnswer);
+  if (!a || !b || a.expression !== b.expression || a.object === b.object) return false;
+  const [longer, shorter] = a.object.length > b.object.length ? [a.object,b.object] : [b.object,a.object];
+  const noun = /的(?=(?:种植面积|占地面积|面积|体积|长度|宽度|高度|重量|质量|数量|总价|单价)$)/u;
+  return longer.replace(noun, "") === shorter && [longer,shorter].some(object => compact(first.question).includes(object));
+}
+
 /** A unit printed directly after the only blank is part of the question. */
 export function printedUnitAgreement(first: z.infer<typeof GradingQuestionSchema>, second: z.infer<typeof GradingVerificationSchema>["checks"][number]) {
   if ([first, second].some(q => q.kind !== "objective" || q.verdict !== "correct" || q.confidence === "low")) return false;
@@ -68,6 +94,8 @@ export function reconcileQuestion(id: string, first: z.infer<typeof GradingQuest
   const ordered = [first.studentAnswer, first.expectedAnswer, second.studentAnswer, second.expectedAnswer].map(numericSlots);
   if (count >= 2 && ordered.some(values => values && values.length !== count))
     return { ...first, id, verdict: "uncertain", confidence: "low", verification: "uncertain", explanation: "有填写位置还没核对齐，需要按原图逐空查看。" };
+  if (circleDrawingAgreement(first.question,first,second)) return {...first,...second,id,verdict:"correct",verification:"agreed",drawingAgreement:true,explanation:"两轮核对的圆心及半径（或圆经过的点）一致，符合题目要求。",cause:"原因待确认",causeExplanation:"",nextStep:""};
+  if (isCircleDrawingQuestion(first.question) && first.verdict==="correct" && second.verdict==="correct") return {...first,id,verdict:"uncertain",confidence:"low",verification:"uncertain",explanation:"画圆的圆心、半径或经过点尚未取得一致依据，请对照原图核对。"};
   const sameStudent = normalized(first.studentAnswer) === normalized(second.studentAnswer) || equivalentAnswer(first.studentAnswer, second.studentAnswer);
   const visualFraction = (s: string) => {
     if (/厘米|毫米|千米|平方米|平方厘米|千克|公斤|(?:cm|mm|km|kg|m2|m²)\b/i.test(s)) return null;
@@ -76,7 +104,7 @@ export function reconcileQuestion(id: string, first: z.infer<typeof GradingQuest
   };
   const visualA = /涂色|阴影|涂一涂/.test(`${first.label} ${first.question}`) ? visualFraction(first.expectedAnswer) : null;
   const visualB = visualA ? visualFraction(second.expectedAnswer) : null;
-  const sameReference = equivalentAnswer(first.expectedAnswer, second.expectedAnswer) || !!visualA && !!visualB && equivalentAnswer(visualA, visualB);
+  const sameReference = sameChoice(first.label+" "+first.question,first.expectedAnswer,second.expectedAnswer) || equivalentAnswer(first.expectedAnswer, second.expectedAnswer) || !!visualA && !!visualB && equivalentAnswer(visualA, visualB);
   const numeric = (s: string) => !/[，,;；\n]/.test(s) && !/\d\s+\d/.test(s) && /^[-+]?\d{1,30}(?:\/\d{1,30})?$/.test(normalized(s));
   const consistent = [first, second].every(q => q.verdict !== "correct" || !numeric(q.studentAnswer) || !numeric(q.expectedAnswer) || equivalentAnswer(q.studentAnswer, q.expectedAnswer));
   const agreed = consistent && first.confidence === "high" && second.confidence === "high" && first.verdict === second.verdict && (first.verdict === "correct" ? sameStudent || (sameReference && !ordered.some(Boolean)) : first.verdict === "blank" ? true : sameStudent && sameReference);

@@ -69,3 +69,10 @@
 .task-status-body .task-completion-separation{font-size:13px;color:var(--theme-muted,#746371);margin-bottom:0}.task-status-grading{margin:16px 0;border-bottom:1px solid var(--theme-border,#eadde5);padding-bottom:12px}
 .task-confirm-review{padding:12px;border:1px solid var(--theme-border,#eadde5);border-radius:10px}.task-feedback .hw-upload-form .task-confirm-check{display:flex;align-items:flex-start;gap:8px}.task-confirm-check input{flex:0 0 auto;min-width:20px;width:20px;height:20px;margin:3px 0}.task-confirm-review textarea{width:100%;box-sizing:border-box;min-width:0;min-height:78px}
 .task-completion-resolve,.task-completion-edit{min-height:44px}.task-completion-resolve{display:block;font-size:13px}
+
+.hw-holiday-notice{display:flex;align-items:center;justify-content:space-between;gap:6px;flex-wrap:wrap}
+.hw-holiday-notice .text-button{min-height:42px;font-size:.92rem}
+
+.hw-holiday-records summary{cursor:pointer;font-size:.94rem;color:var(--accent);padding:10px 0}
+.hw-holiday-records>div{display:flex;align-items:center;gap:8px;flex-wrap:wrap;border-top:1px solid var(--border);padding:6px 0}
+.hw-holiday-records>div>button:first-child{text-align:left;overflow-wrap:anywhere;white-space:normal}

@@ -1,5 +1,6 @@
 "use client";
-import { useEffect, useRef, useState, type ReactNode } from "react";
+import { previewSources, studyPreviewUrl } from "@/services/photo-source";
+import { useCallback, useEffect, useRef, useState, type ReactNode, type ImgHTMLAttributes } from "react";
 import { createPortal } from "react-dom";
 import { X, ZoomIn, ZoomOut } from "lucide-react";
 
@@ -54,30 +55,46 @@ function PhotoPreview({ src, alt, close }: { src: string; alt: string; close: ()
 }
 
 type PhotoProps = { src: string; alt: string; fullSrc?: string };
+// Opt in only for display. Canvas, downloads, blob uploads and full images retain the local URL.
+function usePreviewSource(src: string) {
+  const [failed, setFailed] = useState("");
+  const current = failed === src ? src : studyPreviewUrl(src);
+  const fallback = useCallback(() => setFailed(src), [src]);
+  const retryLocal = current === src ? undefined : fallback;
+  return {current, retryLocal};
+}
+
+export function StudyImage({src, onError, ...props}: ImgHTMLAttributes<HTMLImageElement> & {src:string}) {
+  const {current, retryLocal} = usePreviewSource(src);
+  return <img {...props} src={current} referrerPolicy="no-referrer" onError={retryLocal || onError}/>;
+}
+
 type LoadState = "loading" | "slow" | "ready" | "error";
 
 function ViewerImage({ src, alt, hidden, loaded }: PhotoProps & {
   hidden: boolean; loaded: (status: LoadState) => void;
 }) {
   const image = useRef<HTMLImageElement>(null);
+  const {current, retryLocal} = usePreviewSource(src);
   useEffect(() => {
     const element = image.current!;
     if (element.complete) {
-      loaded(element.naturalWidth ? "ready" : "error");
+      if (!element.naturalWidth && retryLocal) retryLocal();
+      else loaded(element.naturalWidth ? "ready" : "error");
       return;
     }
     const timer = setTimeout(() => {
-      if (!element.complete) loaded("slow");
-    }, 15000);
+      if (!element.complete) retryLocal ? retryLocal() : loaded("slow");
+    }, retryLocal ? 6000 : 15000);
     return () => clearTimeout(timer);
-  }, [src, loaded]);
-  return <img ref={image} src={src} alt={alt} loading="eager"
+  }, [current, loaded, retryLocal]);
+  return <img ref={image} src={current} alt={alt} loading="eager" referrerPolicy="no-referrer"
     style={hidden ? { visibility:"hidden", position:"absolute" } : undefined}
-    onLoad={() => loaded("ready")} onError={() => loaded("error")} />;
+    onLoad={() => loaded("ready")} onError={retryLocal || (() => loaded("error"))} />;
 }
 
 export function PhotoPreviewContent(props: PhotoProps) {
-  return <PhotoStage key={props.src} {...props}/>;
+  return <PhotoStage key={props.src} alt={props.alt} {...(props.fullSrc ? props : previewSources(props.src))}/>;
 }
 
 function PhotoStage({src, fullSrc, alt}: PhotoProps) {

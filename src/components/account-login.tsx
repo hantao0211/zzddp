@@ -14,6 +14,7 @@ export async function accountRequest(path: string, value?: unknown, method = "PO
       throw new Error(method === "GET" ? "暂时无法读取，请稍后刷新。" : "未收到服务器确认。填写内容已保留，请先查看记录；重试时不要另建一条。");
     }
     if (!response.ok) throw new Error(result.error || "操作未完成，请稍后再试。");
+    if(method!=="GET"&&/^reading\/(redemptions|wishes|activities)(\/|$)/.test(path))window.dispatchEvent(new Event("xiaobu:requests-changed"));
     return result;
   });
 }
