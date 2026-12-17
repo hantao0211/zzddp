@@ -104,9 +104,16 @@
 .friend[data-art="summer"],.friend[data-art="winter"]{width:min(32%,148px)}
 .friend[data-art="winter"]{height:84%;bottom:6%}
 .friend[data-art="cookie"] img{filter:drop-shadow(0 1px 1px #9c573836)}
-.friend[data-art="snowcookie"]{height:89%}
-@container(min-width:460px){.garden .friend{right:.5%;width:145px;max-height:84%}}
-@container(max-width:310px){.garden .friend{width:31.5%;right:1%}}
+.friend[data-art="cookie"]{height:93%;bottom:5%}
+.friend[data-art="snowcookie"]{height:95%;bottom:4%}
+@container(min-width:460px){
+ .garden .friend{right:.5%;width:145px;max-height:84%}
+ .friend:is([data-art="cookie"],[data-art="snowcookie"]){max-height:91%;bottom:5%}
+}
+@container(max-width:310px){
+ .garden .friend{width:31.5%;right:1%}
+ .friend[data-art="snowcookie"]{width:34%;right:0}
+}
 
 .chooser{padding:14px 18px 18px;overflow:auto}
 .chooser header{display:flex;align-items:center;justify-content:space-between;margin-bottom:10px}
