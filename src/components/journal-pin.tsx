@@ -19,9 +19,9 @@ export function JournalPin({count,open,show}:{count:number;open:boolean;show:()=
      <path d={"M17 "+y+"q-12 -4 -12 1q0 3 5 3"} stroke="#80575b" strokeWidth="3.2" strokeLinecap="round" fill="none"/>
      <path d={"M16 "+(y-1)+"q-9 -3 -10 0"} stroke="#e2b49a" strokeWidth="1.3" strokeLinecap="round" fill="none"/>
     </g>)}
-    <g fill="#653c42" fontSize="18.5" fontWeight="750" textAnchor="middle" letterSpacing="1">
-     <text x="45" y="43">日常</text>
-     <text x="45" y="63">手记</text>
+    <g fill="#653c42" fontSize="16" fontWeight="750" textAnchor="middle" letterSpacing="1">
+     <text x="45" y="42">日常</text>
+     <text x="45" y="62">手记</text>
     </g>
     <path d="M62 20q3-5 5-1q2 3-5 6q-7-4-5-6q2-3 5 1Z" fill="#d9677c"/>
    </g>
