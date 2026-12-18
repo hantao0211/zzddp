@@ -3,6 +3,7 @@ import { useEffect, useRef, useState } from "react";
 import { BookOpen, KeyRound, LogOut, Printer, RefreshCw, Sprout, Plus, Footprints, ChevronDown, FlaskConical, Check, X, Minus, CircleHelp } from "lucide-react";
 import { roomRoot, sheetCode, practiceOfferText, practiceRateLabel, practiceRewardNote, type TeacherRoom, type RoomSheet } from "@/domain/practice-room";
 import type { PracticeAnswer, PracticeSubject, PracticeView } from "@/domain/practice";
+import { TutorialButton } from "@/components/study-tutorial";
 import { PracticePdfDownload, PracticePrintPreview } from "@/components/practice-print-preview";
 import { ScanUpload, UploadReceipt } from "@/components/practice-scan-upload";
 import { RoomPaperCache, originalKey } from "@/services/room-paper-cache";
@@ -102,7 +103,7 @@ export default function RoomPage(){
     setQuick(undefined);
     history.replaceState(history.state,"",location.pathname+location.search+"#"+location.hash.slice(1).split(".").slice(0,2).join("."));
   }
-  if(!room)return <main className={css.login}>{heading}
+  if(!room)return <main className={css.login}><div className={css.line}>{heading}<TutorialButton topic="room"/></div>
     <form key={invite} className={css.block} onSubmit={e=>{
       e.preventDefault();const password=new FormData(e.currentTarget).get("password");
       const original=location.hash;
@@ -179,8 +180,9 @@ export default function RoomPage(){
     <header className={css.topbar}>
       <div><h1><Sprout size={24}/>托班小练习</h1><small>{room.name} · 有效至 {room.ends}</small></div>
       <div className={css.actions}>
+        <TutorialButton topic="room"/>
         <button className="text-button" aria-label="刷新" disabled={busy} onClick={()=>{originals.clear();void refresh();}}><RefreshCw size={18}/></button>
-        <button className="text-button" onClick={()=>void act(async()=>{await api("logout",{});clear();})}><LogOut size={16}/>退出</button>
+        <button className="text-button" aria-label="退出" onClick={()=>void act(async()=>{await api("logout",{});clear();})}><LogOut size={16}/><span>退出</span></button>
       </div>
     </header>
     <section className={css.desk} aria-label="出题与交卷">

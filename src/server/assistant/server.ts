@@ -1,3 +1,4 @@
+import { handleTutorial } from "../tutorial-assets";
 import type { ReviewPolicy } from "../ai/review-policy";
 import { observeRequest } from "../diagnostics/events";
 import { AvatarUpdateSchema } from "../../domain/avatars";
@@ -25,7 +26,7 @@ const scryptAsync = promisify(scrypt);
 const COOKIE = "__Secure-xiaobu-assistant";
 import { handleRoom } from "../practice/room-http";
 import type { PracticeRooms } from "../practice/rooms";
-type Options = { rooms?: PracticeRooms; modelPolicy?: ReviewPolicy; reading?: ReadingHTTP; origin: string; accessHash: string; store: AssistantStore; ai: (signal: AbortSignal) => StructuredAI; speech?: SpeechServices; homework?: HomeworkHTTP; learning?: HomeworkConversation; accounts?: Accounts; serviceInfo?: { provider: string; model: string } };
+type Options = { tutorialUrl?: (file: string) => string | undefined; rooms?: PracticeRooms; modelPolicy?: ReviewPolicy; reading?: ReadingHTTP; origin: string; accessHash: string; store: AssistantStore; ai: (signal: AbortSignal) => StructuredAI; speech?: SpeechServices; homework?: HomeworkHTTP; learning?: HomeworkConversation; accounts?: Accounts; serviceInfo?: { provider: string; model: string } };
 class HttpError extends Error { constructor(public status: number, message: string) { super(message); } }
 function json(response: ServerResponse, status: number, value: unknown) { response.writeHead(status, { "Content-Type": "application/json; charset=utf-8" }); response.end(JSON.stringify(value)); }
 function aiErrorMessage(error: AIServiceError, operation: string) {
@@ -66,6 +67,7 @@ export function createAssistantServer(options: Options) {
       const path = new URL(request.url || "/", options.origin).pathname;
       operation = path === "/assistant-api/chat" ? "chat" : path === "/assistant-api/speech" ? "speech" : path === "/assistant-api/transcribe" ? "transcribe" : "other";
       if (request.method !== "GET" && request.headers.origin !== options.origin) throw new HttpError(403, "请从小步学习网页发起请求。");
+      if (handleTutorial(request.method, path, response, options.tutorialUrl)) return;
       const userId = options.store.userId(token);
       const viewer: Viewer | null = options.accounts ? userId ? options.accounts.profile(userId) : options.accounts.legacyAllowed() ? { id: "legacy", username: "", name: "孩子（旧访问码）", role: "child", legacy: true } : null : null;
       const authenticated = options.store.authenticate(token) && (!options.accounts || !!viewer);

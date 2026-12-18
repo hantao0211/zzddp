@@ -21,6 +21,7 @@ import { HomeworkRewards } from "../homework/rewards";
 import { readAIConfiguration } from "../ai/provider";
 import { AssistantStore, readAssistantLimits } from "./store";
 import { DeepSeekSpeech } from "./speech";
+import { openTutorials } from "../tutorial-assets";
 import { createAssistantServer } from "./server";
 
 enableDiagnostics();
@@ -42,6 +43,7 @@ try {
   const homeworkRewards = new HomeworkRewards(homeworkStore, reading);
   const readingWorker = new ReadingWorker(reading, () => modelPolicy.dailyClient());
   const server = createAssistantServer({
+    tutorialUrl: openTutorials(),
     rooms: new PracticeRooms(practices),
     reading: new ReadingHTTP(reading),
     accounts: new Accounts(process.env.ASSISTANT_STATE_DIRECTORY || "/var/lib/xiaobu-assistant"),
