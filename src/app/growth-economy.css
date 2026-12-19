@@ -45,8 +45,22 @@
   color: var(--theme-warm-text, #6a4c2c); font-size: 14px;
 }
 .exchange-unavailable > svg { flex: none; align-self: flex-start; margin-top: 3px; }
-.exchange-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-top: 12px; }
-.exchange-actions > button { min-height: 44px; }
+.exchange-actions { display: flex; gap: 8px; margin-top: 12px; }
+.exchange-actions > button { min-height: 44px; min-width: 0; white-space: normal; }
+.exchange-contract > .reading-parent-note { display: block; overflow-wrap: anywhere; }
+@media (max-width: 520px) {
+  .reading-dialog .exchange-actions > .button:not(:only-child) {
+    flex: 1 1 0;
+    padding-inline: 4px;
+    gap: 4px;
+  }
+}
+@media (max-width: 409px) {
+  .exchange-actions .plum-action > svg { display: none; }
+}
+@media (max-width: 359px) {
+  .reading-dialog .exchange-actions > .button:not(:only-child) { font-size: 13px; flex-basis: auto; }
+}
 .shopping-exchange[open] {
   --exchange-height: min(41rem, calc(var(--exchange-visible-height, 100dvh) - 16px));
   position: fixed;

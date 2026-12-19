@@ -23,6 +23,19 @@ try{const[pc,parent]=await context('qa-admin');assert.equal((await api(parent,'r
  const rows=currentTerms.locator('dl.reward-facts').first();
  assert.deepEqual((await rows.locator('dt').allTextContents()).slice(0,3),['兑换频率','申请截止','使用期限']);
  assert.match(await rows.locator('dd').nth(1).innerText(),/^\d{4}\/\d{1,2}\/\d{1,2}$/);
+ for(const width of [320,375,390,430]){
+   await child.setViewportSize({width,height:844});
+   const actions=await shoppingDialog.locator('.exchange-actions > button').evaluateAll(buttons=>buttons.map(button=>{
+     const box=button.getBoundingClientRect();
+     const text=document.createRange();
+     text.selectNodeContents(button.lastChild);
+     return {top:box.top,height:box.height,lines:text.getClientRects().length};
+   }));
+   assert.equal(actions.length,2);
+   assert.equal(actions[0].top,actions[1].top);
+   assert.ok(actions.every(action=>action.height>=44&&action.lines===1));
+ }
+ await child.setViewportSize({width:390,height:844});
  const amountField=shoppingDialog.getByRole('spinbutton');
  const apply=shoppingDialog.getByRole('button',{name:'确认申请兑换'});
  await amountField.fill('9');
