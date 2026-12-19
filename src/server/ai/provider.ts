@@ -3,7 +3,7 @@ import { aiTransport } from "./transport";
 import { AI_INSTRUCTIONS, AI_SYSTEM_INSTRUCTIONS, type AITask } from "@/domain/ai-contracts";
 
 export type AIImage = { fileId: string; mimeType: "image/jpeg" | "image/png" | "image/webp" | "image/gif"; base64: string };
-export type AIConfiguration = { provider: "deepseek" | "openai"; apiKey: string; model: string };
+export type AIConfiguration = { provider: "deepseek" | "openai"; apiKey: string; model: string; directInspection?: boolean };
 export class AIServiceError extends Error {
   constructor(public code: string, public retryable: boolean, message: string) { super(message); }
 }
@@ -70,7 +70,7 @@ export class VisionAI implements StructuredAI {
       model: this.config.model,
       messages: [{ role: "system", content: AI_SYSTEM_INSTRUCTIONS }, { role: "user", content: [{ type: "text", text: userText }, ...images.map((image) => ({ type: "image_url", image_url: { url: `data:${image.mimeType};base64,${image.base64}` } }))] }],
       response_format: { type: "json_object" }, max_tokens: outputLimit,
-      ...(["tutor_answer", "homework_dialogue", "review_homework_question", "reading_review", "reading_dialogue", "organize_homework"].includes(task) ? { thinking: { type: "disabled" } } : {}),
+      ...(["tutor_answer", "homework_dialogue", "review_homework_question", "reading_review", "reading_dialogue", "organize_homework"].includes(task) || (task === "grade_homework" && this.config.directInspection) ? { thinking: { type: "disabled" } } : {}),
     } : {
       model: this.config.model, store: false, instructions: AI_SYSTEM_INSTRUCTIONS,
       input: [{ role: "user", content: [{ type: "input_text", text: userText }, ...images.map((image) => ({ type: "input_image", image_url: `data:${image.mimeType};base64,${image.base64}`, detail: "high" }))] }],

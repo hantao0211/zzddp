@@ -69,8 +69,11 @@ export class HomeworkGrader {
       const lastFailure = run.attempts>1 ? this.store.db.prepare("SELECT stage,code FROM grading_diagnostics WHERE run_id=?").get(run.id) : null;
       const verify = async (items: Parameters<typeof verifyGroup>[0], round?:string) => {
         const retryStage = round ? "recheck" : "verification";
-        if (items.length<=4 || lastFailure?.stage!==retryStage ||
-          !["INVALID_RESULT","INVALID_ENVELOPE","INCOMPLETE_RESPONSE","INVALID_GRADING_VERIFICATION","INVALID_GRADING_FOCUS"].includes(String(lastFailure.code))) return verifyGroup(items,round);
+        const interrupted = run.recovery_round && lastFailure?.code==="AI_RECOVERY_FAILED" &&
+          (lastFailure.stage===retryStage || (!round && lastFailure.stage==="inspection"));
+        const invalid = lastFailure?.stage===retryStage &&
+          ["INVALID_RESULT","INVALID_ENVELOPE","INCOMPLETE_RESPONSE","INVALID_GRADING_VERIFICATION","INVALID_GRADING_FOCUS"].includes(String(lastFailure.code));
+        if (items.length<=4 || !(interrupted || invalid)) return verifyGroup(items,round);
         const combined: Awaited<ReturnType<typeof verifyGroup>> = {scopeComplete:true,omittedLabels:[],checks:[]};
         for(let i=0;i<items.length;i+=4){
           const group=items.slice(i,i+4);

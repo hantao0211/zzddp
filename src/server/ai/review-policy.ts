@@ -15,7 +15,7 @@ class OpenAIBudgetExceeded extends HomeworkError {
 }
 
 type Review = z.infer<typeof GradingVerificationSchema>["checks"][number];
-type Call = { key: string; title: string; reason: string; probe?: boolean; identity?:string; retryTask?: AITask; dailyTask?: AITask; current?:()=>boolean; excludeOpenAI?:boolean; onBudgetFallback?:()=>void };
+type Call = { key: string; title: string; reason: string; probe?: boolean; identity?:string; retryTask?: AITask; directInspection?: boolean; dailyTask?: AITask; current?:()=>boolean; excludeOpenAI?:boolean; onBudgetFallback?:()=>void };
 // Standard API, USD per million tokens. Count input before each chargeable request.
 const prices = {"gpt-6.1-terra":[1,5],"gpt-6-luna":[0.1,0.5],"gpt-6.1-sol":[2,10]} as const;
 // A billed call's key contains its exact grading run. Older failed calls lack a
@@ -175,7 +175,7 @@ export class ReviewPolicy {
     const apiKey=this.key("deepseek");
     if(!apiKey) this.waiting(budgetFallback ? "OpenAI 预算不足，后台尚未配置 DeepSeek 密钥，暂时无法自动接替。" : "后台尚未配置 DeepSeek 密钥。");
     const model=budgetFallback || call.retryTask ? this.budgetFallbackModel(policy) : policy.reviewModel;
-    const ai=new VisionAI({provider:"deepseek",model,apiKey},request);
+    const ai=new VisionAI({provider:"deepseek",model,apiKey,directInspection:call.directInspection},request);
     return {run: async (task,schema,metadata,images=[])=>{
       validateAIImages(images);
       this.store.transaction(()=>{
@@ -244,7 +244,15 @@ export class ReviewPolicy {
     const model=provider==="openai" ? retryModelFor(policy) : this.budgetFallbackModel(policy);
     // Claim before any network/preflight call; failures and process restarts cannot resend it.
     if (!this.store.db.prepare("INSERT OR IGNORE INTO model_retry_attempts(key,provider,model,status) VALUES(?,?,?,'running')").run(key,provider,model).changes) throw primaryError;
-    const call = {key, identity:scope?.runId ? "recovery:"+scope.runId : key, title: retryTitles[task], reason: "中断复测 · " + primaryError.code, retryTask: task};
+    // Only a fresh manual inspection following truncated output can
+    // use a direct JSON response. Blind verification retains its reasoning.
+    const directInspection = provider === "deepseek" && task === "grade_homework" &&
+      !!scope?.runId && !!scope.round?.startsWith("retry:") &&
+      !!this.store.db.prepare(`SELECT 1 FROM model_reviews m JOIN model_retry_attempts a ON m.key=a.key
+        WHERE m.identity=? AND m.title=? AND a.provider='deepseek' AND a.model=?
+          AND a.status='failed' AND a.error_code='INCOMPLETE_RESPONSE' LIMIT 1`)
+        .get("recovery:"+scope.runId,retryTitles.grade_homework,model);
+    const call = {key, directInspection, identity:scope?.runId ? "recovery:"+scope.runId : key, title: retryTitles[task], reason: "中断复测 · " + primaryError.code, retryTask: task};
     try {
       const result = await (provider==="openai" ? this.client(policy, call, request) : this.deepseekClient(policy, call, request)).run(task, schema, metadata, images);
       this.store.db.prepare("UPDATE model_reviews SET status='done',outcome='已返回复测结果',result=? WHERE key=?")
