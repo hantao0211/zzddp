@@ -26,6 +26,19 @@ try {
   const panel = page.locator(".activity-management");
   await panel.getByRole("button",{name:"新增活动"}).tap();
   const add = page.getByRole("dialog",{name:"新增活动"});
+  const checkDeadline = async dialog => {
+    const field = dialog.locator('input[type="datetime-local"]');
+    assert.equal(await field.inputValue(),"2099-02-28T19:11");
+    const layout = await field.evaluate(el => {
+      const style = getComputedStyle(el);
+      const title = el.form.querySelector("input[required]");
+      return {centered:style.display.includes("flex") && style.alignItems==="center",
+        fits:el.clientWidth<=el.parentElement.clientWidth && el.offsetHeight===title.offsetHeight};
+    });
+    assert.deepEqual(layout,{centered:true,fits:true});
+  };
+  await add.locator('input[type="datetime-local"]').fill("2099-02-28T19:11");
+  await checkDeadline(add);
   const save = add.getByRole("button",{name:"保存活动",exact:true});
   const background = button => button.evaluate(async el => {
     await Promise.all(el.getAnimations().map(animation => animation.finished));
@@ -49,6 +62,7 @@ try {
   const editButton = panel.getByRole("button",{name:"编辑模拟写字课"});
   const edit = page.getByRole("dialog",{name:"编辑活动"});
   await editButton.tap();
+  await checkDeadline(edit);
   await edit.getByRole("button",{name:/活动图标.*书写/}).tap();
   assert.equal(await edit.getByRole("button",{name:"书写",exact:true}).getAttribute("aria-pressed"),"true");
   assert.ok(await edit.evaluate(el=>el.scrollWidth <= el.clientWidth+1));
