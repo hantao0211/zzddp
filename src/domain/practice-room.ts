@@ -1,4 +1,4 @@
-import type { PracticeSubject, PracticeAnswer } from "./practice";
+import type { PracticeSubject, PracticeAnswer, PracticePart } from "./practice";
 
 export const roomRoot = "/assistant-api/learning/room/";
 export const sheetCode = (id: string) => id.slice(0, 8).toUpperCase();
@@ -31,7 +31,9 @@ export type RoomTrial = RoomSheet & {
 };
 export type RoomPaperView={
   photos:{id:string;image:string}[];
-  answers:Pick<PracticeAnswer,"questionId"|"verdict"|"mark">[];
+  answers:(Pick<PracticeAnswer,"questionId"|"verdict"|"mark"> & {
+    parts?: Pick<PracticePart,"sub"|"blank"|"verdict"|"mark">[];
+  })[];
 };
 export type PracticeRates = Pick<import("./reward-settings").PracticeRewardRules,"firstPoints"|"laterPoints"|"dailyPoints">;
 export function practiceRates({firstPoints,laterPoints,dailyPoints}:PracticeRates):PracticeRates{

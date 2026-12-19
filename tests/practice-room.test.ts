@@ -550,3 +550,45 @@ test("parents can renew expired access without resetting the password, quota or 
   assert.equal(renewed.sheets[0].state,"expired");
  }finally{f.close();}
 });
+
+test("room and family use the same per-blank evidence without exposing solutions or duplicating rewards",async()=>{
+ const f=await setup();
+ try{
+  const draft=structuredClone(paper);
+  draft.questions[0].question="补全单个算式：____ + ____ = 7，第一空填3。";
+  draft.questions[0].answer="3；4";
+  let passes=0;
+  const ai:StructuredAI={async run(task,schema,metadata:any){
+   if(task==="generate_practice")return schema.parse(draft);
+   if(task==="verify_practice")return schema.parse({approved:true,checks:draft.questions.map(q=>({questionId:q.id,correct:true,reason:"模拟核验"}))});
+   assert.equal(task,"grade_practice");
+   passes++;
+   const targets=metadata.questions[0].targets;
+   assert.deepEqual(targets,[{sub:0,blank:1},{sub:0,blank:2}]);
+   assert.ok(!("answer" in metadata.questions[0]));
+   const photo=metadata.pages[0];
+   const reading={confidence:"high",evidenceIds:[photo],explanation:"模拟依据"};
+   return schema.parse({scopeComplete:true,note:"",answers:draft.questions.map((q,i)=>({
+    ...reading,questionId:q.id,studentAnswer:q.answer,expectedAnswer:q.answer,verdict:"correct",
+    ...(i===0?{parts:targets.map((t:{blank:number})=>({...t,...reading,mark:{photo,x:200*t.blank,y:200},
+      studentAnswer:t.blank===1?"3":"9",expectedAnswer:t.blank===1?"3":"4",verdict:t.blank===1?"correct":"wrong"}))}:{})
+   }))});
+  }};
+  const id=f.generate(), worker=new PracticeWorker(f.store,()=>ai);
+  await worker.tick();
+  f.rooms.submit(f.g.session,id,{photos:[{name:"test.jpg",image:Buffer.from([255,216,255,1]).toString("base64")}]});
+  await worker.tick();
+  assert.equal(passes,2);
+  const home=f.store.view(id);
+  assert.equal(home.result!.answers[0].verdict,"wrong");
+  assert.equal(home.result!.answers[0].parts?.[1].studentAnswer,"9");
+  const original=f.rooms.original(f.g.session,id,1);
+  assert.deepEqual(original.answers[0].parts?.map(p=>p.verdict),["correct","wrong"]);
+  assert.doesNotMatch(JSON.stringify(original),/studentAnswer|expectedAnswer|explanation|evidenceIds|secret/);
+  assert.equal(f.store.stats("private-source","curricular").wrong,1);
+  assert.equal(f.reading.balance(),2);
+  f.store.reviewAnswer(id,"q1",{verdict:"correct",studentAnswer:"3；4",expectedAnswer:"3；4",reason:"重新核对"},parent);
+  assert.equal(f.store.view(id).result!.answers[0].parts,undefined);
+  assert.equal(f.reading.balance(),2);
+ }finally{f.close();}
+});

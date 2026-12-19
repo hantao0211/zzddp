@@ -293,7 +293,10 @@ export class PracticeRooms {
     const data=this.trials.document(grant,task)?this.trials.original(grant,task,version):this.formalPhotos(session,task,version);
     // Never include expected answers, source questions, paths or other attempts.
     const result:PracticeGrade|null=data.result?JSON.parse(data.result):null;
-    return {photos:data.photos,answers:result?.answers.map(({questionId,verdict,mark})=>({questionId,verdict,mark}))??[]};
+    return {photos:data.photos,answers:result?.answers.map(({questionId,verdict,mark,parts})=>({
+      questionId,verdict,mark,
+      ...(parts?.length ? {parts:parts.map(({sub,blank,verdict,mark})=>({sub,blank,verdict,mark}))} : {})
+    }))??[]};
   }
   private formalPhotos(session:string,task:string,version:number){
     const {item,row}=this.access(session,task,"upload");

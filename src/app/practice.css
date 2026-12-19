@@ -321,3 +321,10 @@
 .practice-daily-reward > small {display:block;color:var(--muted);font-size:.85rem;margin-top:3px;}
 .practice-daily-reward .reading-token {white-space:nowrap;}
 .practice-daily-reward .reading-token small {display:inline;}
+
+.xb-paper-marks figure b[data-part] { font-size:3.3cqw; pointer-events:none; }
+.practice-parts { list-style:none; padding:0; margin:8px 0; }
+.practice-parts li { display:grid; grid-template-columns:auto minmax(0,1fr) auto; align-items:baseline; gap:2px 8px; padding:7px 0; border-top:1px solid var(--border); font-size:14px; }
+.practice-parts li > strong:last-of-type { color:var(--accent); }
+.practice-parts li[data-verdict=correct] > strong:last-of-type { color:var(--theme-success-text, #36694c); }
+.practice-parts li small { grid-column:1/-1; font-size:13px; }

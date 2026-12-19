@@ -5,20 +5,13 @@ import {formatPracticeQuestionText} from "../../domain/practice-question-text";
 import { record, failureCode } from "../diagnostics/events";
 import {CurriculumWorker} from "./curriculum-worker";
 import {CurriculumStore} from "./materials";
-import {PracticeGradeSchema,type PracticePaper,type PracticeGrade,type PracticeAnswer} from "../../domain/practice";
-import {equivalentAnswer} from "../../domain/grading";
+import {PracticeGradeSchema,type PracticePaper,type PracticeGrade} from "../../domain/practice";
+import {practiceTargets} from "../../domain/practice-parts";
+import {reconcilePractice} from "./grading";
+export {agreeOnMark,reconcilePractice} from "./grading";
 import {AIServiceError,type StructuredAI} from "../ai/provider";
 import {HomeworkExecution} from "../homework/execution";
 import {PracticeStore,type PracticeRow} from "./store";
-const normalize=(v:string)=>v.normalize("NFKC").toLowerCase().replace(/[\s，,。.;；：:]/g,"");
-const same=(a:string,b:string)=>normalize(a)===normalize(b)||equivalentAnswer(a,b);
-export function agreeOnMark(a:PracticeGrade["answers"][number],b:PracticeGrade["answers"][number]){
- const x=a.mark,y=b.mark;
- if(!x||!y||x.photo!==y.photo||!a.evidenceIds.includes(x.photo)||!b.evidenceIds.includes(x.photo)||
-    Math.abs(x.x-y.x)>35||Math.abs(x.y-y.y)>20)return null;
- return {photo:x.photo,x:(x.x+y.x)/2,y:(x.y+y.y)/2};
-}
-export function reconcilePractice(paper:PracticePaper,one:PracticeGrade,two:PracticeGrade):PracticeGrade{return{scopeComplete:one.scopeComplete&&two.scopeComplete,note:[...new Set([one.note,two.note].filter(Boolean))].join("；"),answers:paper.questions.map(q=>{const a=one.answers.find(a=>a.questionId===q.id)!,b=two.answers.find(a=>a.questionId===q.id)!;const consistent=a.verdict==="correct"?same(a.studentAnswer,q.answer):a.verdict==="wrong"?!same(a.studentAnswer,q.answer):a.verdict==="blank"?!a.studentAnswer.trim():false;const agreed=consistent&&a.confidence==="high"&&b.confidence==="high"&&a.verdict===b.verdict&&same(a.studentAnswer,b.studentAnswer)&&same(a.expectedAnswer,q.answer)&&same(b.expectedAnswer,q.answer)&&(["wrong","blank"].includes(a.verdict)||a.verdict==="correct"&&same(a.studentAnswer,q.answer));const mark=agreeOnMark(a,b);return agreed?{...b,mark,evidenceIds:[...new Set([...a.evidenceIds,...b.evidenceIds])]}:{...a,mark,verdict:"uncertain" as const,confidence:"low" as const,explanation:"两次识别或解答尚未一致，先保留为待确认，可补拍或请家长核对。"};})};}
 export class PracticeWorker{
  private running=false;private timer?:ReturnType<typeof setInterval>;private stopped=false;private execution:HomeworkExecution;private curriculum:CurriculumWorker;private materials:CurriculumStore;
  constructor(private store:PracticeStore,ai:()=>StructuredAI){this.execution=new HomeworkExecution(store.homework,ai);this.materials=new CurriculumStore(store);this.curriculum=new CurriculumWorker(this.materials,ai);}
@@ -39,9 +32,36 @@ export class PracticeWorker{
   this.store.saveGrade(row,result);
  }
  private async gradePhotos(paper:PracticePaper,images:TrialImage[],profile:unknown,ai:ReturnType<HomeworkExecution["forJob"]>,row?:PracticeRow){
-  if(!images.length)throw new HomeworkError(409,"没有对应答卷照片。");const metadata={subject:paper.subject,profile,scope:"curricular",instructions:"所有题都来自同一份打印练习。严格对应每个questionId，只判断已提供照片的实际作答；每题独立求解，参考答案不在输入中。看不清、题号对不上或缺页用uncertain。每题附mark定位印刷题号中心，photo为该页fileId，x和y分别为从左、从上占整张照片宽高的千分比（0到1000）。位置不确定请填null。不要照抄老师红勾，不以字迹或用时判断认真程度。",questions:paper.questions.map(({answer:_a,explanation:_e,...q})=>({...q,question:formatPracticeQuestionText(q.question)})),pages:images.map(i=>i.fileId)};
-  const validate=(result:PracticeGrade)=>{if(result.answers.length!==paper.questions.length||new Set(result.answers.map(a=>a.questionId)).size!==paper.questions.length||result.answers.some(a=>!paper.questions.some(q=>q.id===a.questionId)||a.evidenceIds.some(id=>!images.some(p=>p.fileId===id))||a.verdict!=="uncertain"&&!a.evidenceIds.length))throw new AIServiceError("INVALID_PRACTICE_GRADING",false,"批改题目与答卷未完整对应。");};const inspect=async(pass:string)=>{const run=async()=>{const candidate=PracticeGradeSchema.parse(await ai.run("grade_practice",PracticeGradeSchema,metadata,images));validate(candidate);return candidate;};
-    return row?this.execution.cached(`practice-grade-v2:${row.id}:${row.version}:${pass}`,run):run();};
-  const one=await inspect("one"),two=await inspect("two");return reconcilePractice(paper,one,two);
+  if(!images.length)throw new HomeworkError(409,"没有对应答卷照片。");
+  const metadata = {
+    subject: paper.subject, profile, scope: "curricular",
+    instructions: "按照片独立求解，参考答案不在输入中。每个questionId恰好一条answers。题号不明、缺页或看不清用uncertain，空着没写用blank，不得推算孩子原答。不要照抄老师红勾。"
+      + "targets非空时按每个{sub,blank}逐一返回parts，不可合并、遗漏、重编号。sub是印刷小题号，无编号用0；blank是该小题从左到右、自上而下的第几空，从1开始，无填空用0。"
+      + "没有targets但有多个独立作答时也要分开，无编号的小问按顺序编号。单个作答不用parts。每一处单独给出原答、独立答案、判定、置信度、简短依据和evidenceIds。多空整题用中文分号依次串联，整题mark为null。"
+      + "每个part的mark指向对应手写答案右侧紧邻的空白落笔处，没有空间就选其上方，不要盖住字或定位大题号。单一作答题mark仍定位印刷题号中心。photo取该页fileId，x、y为从左、从上占整张照片宽高的千分比0至1000，位置不确定用null。",
+    questions: paper.questions.map(({answer:_a, explanation:_e, ...q}) => ({
+      ...q, question:formatPracticeQuestionText(q.question), targets:practiceTargets(q.question)
+    })),
+    pages:images.map(i => i.fileId),
+  };
+  const validate = (result:PracticeGrade) => {
+    if (result.answers.length !== paper.questions.length ||
+        new Set(result.answers.map(a => a.questionId)).size !== paper.questions.length ||
+        result.answers.some(a => !paper.questions.some(q => q.id === a.questionId) ||
+          [a, ...(a.parts ?? [])].some(r => r.evidenceIds.some(id => !metadata.pages.includes(id))) ||
+          (a.verdict !== "uncertain" && !a.evidenceIds.length && !a.parts?.length))) {
+      throw new AIServiceError("INVALID_PRACTICE_GRADING",false,"批改题目与答卷未完整对应。");
+    }
+  };
+  const inspect = async(pass:string) => {
+    const run = async() => {
+      const candidate = PracticeGradeSchema.parse(await ai.run("grade_practice",PracticeGradeSchema,metadata,images));
+      validate(candidate);
+      return candidate;
+    };
+    return row ? this.execution.cached(`practice-grade-v3:${row.id}:${row.version}:${pass}`,run) : run();
+  };
+  const one=await inspect("one"),two=await inspect("two");
+  return reconcilePractice(paper,one,two);
  }
 }

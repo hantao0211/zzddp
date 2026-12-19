@@ -165,6 +165,42 @@ try {
     }
     console.log("Practice detail OK",width);
   }
+  // One wrong blank in a two-blank subquestion. The heading must not get a cross.
+  {
+    const original=items[0];
+    const parts=[1,2,3,3,4].map((sub,i)=>({
+      sub,blank:i===3?2:1,studentAnswer:String(i+1),expectedAnswer:i===3?"9":String(i+1),
+      verdict:i===3?"wrong":"correct",explanation:"模拟核对",
+      mark:{photo:"mock",x:i===3?740:310,y:sub*180}
+    }));
+    items[0]={...original,status:"graded",photos:[{id:"mock",name:"sample.jpg"}],
+      result:{scopeComplete:true,answers:[{questionId:"q1",verdict:"wrong",parts,explanation:"",
+        mark:{photo:"mock",x:50,y:50}}]}};
+    await page.setViewport({width:390,height:844,isMobile:true,hasTouch:true});
+    await page.goto(origin+"/?studyDate="+date,{waitUntil:"domcontentloaded",timeout:80000});
+    await page.locator("button::-p-text(15分钟小练习)").click();
+    await page.locator(".practice-history-row").click();
+    await page.waitForSelector(".practice-parts");
+    assert.equal((await page.$(".practice-parts li")).length,5);
+    assert.match(await page.$eval('.practice-parts li[data-verdict="wrong"]',el=>el.textContent),/（3）第2空.*应填 9/);
+    await page.locator("details.xb-paper-marks summary").click();
+    const marks=await page.$eval(".xb-paper-marks figure b",els=>els.map(el=>[el.textContent,el.style.left,el.ariaLabel]));
+    assert.deepEqual(marks.map(m=>m[0]),["✓","✓","✓","×","✓"]);
+    assert.match(marks[3][2],/（3）第2空/);
+    assert.equal(marks[3][1],"74%");
+    await page.evaluate(()=>{
+      window.savedMarks=[];
+      CanvasRenderingContext2D.prototype.fillText=function(text){window.savedMarks.push(text)};
+      HTMLAnchorElement.prototype.click=function(){};
+    });
+    await page.locator(".xb-mark-save").click();
+    await page.waitForFunction(()=>window.savedMarks.length===5);
+    assert.deepEqual(await page.evaluate(()=>window.savedMarks),marks.map(m=>m[0]));
+    await page.locator(".xb-mark-actions button:first-child").click();
+    assert.equal((await page.$(".xb-paper-marks figure b")).length,0);
+    items[0]=original;
+    console.log("Per-blank results, original overlay, saved JPEG and unmarked original OK");
+  }
   const sample=items[0];
   for(const role of ["child","parent","limit"]){
     await page.goto("about:blank");
