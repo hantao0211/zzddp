@@ -1,6 +1,6 @@
 # 作业判定纠错记录
 
-## 小练习已学范围误拒及未出卷的奖励提示（2026-12-19）
+## 小练习已学范围误拒及未出卷的奖励提示（2026-12-19，已上线 20261219-practice-v81）
 
 独立校验未通过时，题单状态为 failed，尚无可交的试卷。PracticeStore.view 仍按当日下一份奖励返回预估，课业小练习详情未检查是否已经出卷，导致未发布的题单也显示「现在完成，可得」。此提示不代表实际发奖。失败文案固定建议重试，但重试按钮另受角色和尝试次数限制。核对入口为 src/server/practice/worker.ts、src/server/practice/store.ts 和 src/components/practice-center.tsx。tests/practice.test.ts 的 failed generation 用例验证失败不自动重试、两次上限和未发奖。具体拒绝是否合理需分别核对出题草稿与逐题校验记录，不能仅凭页面认定误判。
 
