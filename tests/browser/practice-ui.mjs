@@ -15,7 +15,8 @@ try{
  await api(page,'session','DELETE');await api(page,'session','POST',{username:'qa-child',password});await page.evaluate(()=>window.dispatchEvent(new Event('xiaobu:session-changed')));await page.getByRole('button',{name:'15分钟小练习',exact:true}).tap();await page.getByRole('heading',{name:'15分钟小练习',exact:true}).waitFor();
  assert.equal((await api(page,'learning/practice/materials','POST',{})).status,403);assert.equal((await api(page,'learning/practice/state')).data.subjects.find(s=>s.subject==='数学').curricular,1);
  await page.getByRole('button',{name:'小练习使用教程',exact:true}).tap();let help=page.locator('.study-tutorial');await help.locator('img').evaluate(i=>i.decode());await help.getByRole('button',{name:'下一页',exact:true}).tap();await help.locator('img').evaluate(i=>i.decode());await page.keyboard.press('Escape');
- const subject=page.locator('.practice-subjects article').filter({has:page.getByRole('heading',{name:'数学',exact:true})});await subject.getByRole('button',{name:'准备这科练习'}).tap();let detail=page.locator('.practice-dialog');await detail.waitFor();let state=(await api(page,'learning/practice/state')).data,paper=state.items.find(p=>p.subject==='数学');await ready(page,paper.id,'ready');await detail.getByRole('button',{name:'下载题单 PDF',exact:true}).waitFor();
+ await page.getByRole("button",{name:"选科出题"}).tap();
+ const subject=page.locator('.practice-subjects article').filter({has:page.getByRole('heading',{name:'数学',exact:true})});await subject.getByRole('button',{name:'开始出题'}).tap();let detail=page.locator('.practice-dialog');await detail.waitFor();let state=(await api(page,'learning/practice/state')).data,paper=state.items.find(p=>p.subject==='数学');await ready(page,paper.id,'ready');await detail.getByRole('button',{name:'下载题单 PDF',exact:true}).waitFor();
  assert.equal((await page.request.get(base+`/assistant-api/learning/practice/items/${paper.id}/document?answers=1`)).status(),403);
  const documentRoute = `**/items/${paper.id}/document?format=pdf`;
  let failedDownloads = 0;
@@ -111,7 +112,7 @@ try{
  assert.ok(await fullAnswer.evaluate(button=>document.activeElement===button));
  for(const scheme of ['light','dark']){await page.emulateMedia({colorScheme:scheme});for(const width of [320,390,768,1280]){await page.setViewportSize({width,height:900});await noOverflow(page);await page.screenshot({path:output+`/practice-${scheme}-${width}.png`});}}
  await detail.getByRole('button',{name:'关闭小练习',exact:true}).tap();await page.setViewportSize({width:390,height:844});
- const pc=await browser.newContext({viewport:{width:390,height:844},isMobile:true,hasTouch:true,ignoreHTTPSErrors:true,acceptDownloads:true,colorScheme:process.env.SMOKE_COLOR_SCHEME || 'light'}),parent=await pc.newPage();parent.on('pageerror',e=>{console.log('PAGE_ERROR_PARENT',(e.stack||e.message).split("\n").slice(0,4).join("\n"),parent.url());errors.push(e.message);});parent.on('dialog',d=>void d.accept());await parent.goto(base,{waitUntil:'networkidle'});await api(parent,'session','POST',{username:'qa-admin',password});await parent.evaluate(()=>window.dispatchEvent(new Event('xiaobu:session-changed')));await parent.getByRole('button',{name:'15分钟小练习',exact:true}).tap();await parent.locator('.practice-subjects article').filter({has:parent.getByRole('heading',{name:'数学',exact:true})}).getByRole('button',{name:'打开今日练习'}).tap();detail=parent.locator('.practice-dialog');await detail.getByRole('heading',{name:'逐题结果',exact:true}).waitFor();await detail.locator('.practice-results article').nth(2).getByRole('button',{name:'家长核对／更正'}).tap();const review=parent.getByRole('dialog',{name:'家长核对这道题',exact:true});await review.getByLabel('核对结论').selectOption('correct');await review.getByLabel('更正依据').fill('模拟：家长核对实际写了3。');await review.getByRole('button',{name:'保存家长核对'}).tap();await review.waitFor({state:'hidden'});assert.equal(await detail.count(),1);assert.equal((await api(parent,'reading/state')).data.growth.balance,2);await detail.getByText(/完成奖励已到账/).waitFor();await detail.getByRole('button',{name:'关闭小练习',exact:true}).tap();
+ const pc=await browser.newContext({viewport:{width:390,height:844},isMobile:true,hasTouch:true,ignoreHTTPSErrors:true,acceptDownloads:true,colorScheme:process.env.SMOKE_COLOR_SCHEME || 'light'}),parent=await pc.newPage();parent.on('pageerror',e=>{console.log('PAGE_ERROR_PARENT',(e.stack||e.message).split("\n").slice(0,4).join("\n"),parent.url());errors.push(e.message);});parent.on('dialog',d=>void d.accept());await parent.goto(base,{waitUntil:'networkidle'});await api(parent,'session','POST',{username:'qa-admin',password});await parent.evaluate(()=>window.dispatchEvent(new Event('xiaobu:session-changed')));await parent.getByRole('button',{name:'15分钟小练习',exact:true}).tap();await parent.getByRole('button',{name:'选科出题'}).tap();await parent.locator('.practice-subjects article').filter({has:parent.getByRole('heading',{name:'数学',exact:true})}).getByRole('button',{name:'今日题单'}).tap();detail=parent.locator('.practice-dialog');await detail.getByRole('heading',{name:'逐题结果',exact:true}).waitFor();await detail.locator('.practice-results article').nth(2).getByRole('button',{name:'家长核对／更正'}).tap();const review=parent.getByRole('dialog',{name:'家长核对这道题',exact:true});await review.getByLabel('核对结论').selectOption('correct');await review.getByLabel('更正依据').fill('模拟：家长核对实际写了3。');await review.getByRole('button',{name:'保存家长核对'}).tap();await review.waitFor({state:'hidden'});assert.equal(await detail.count(),1);assert.equal((await api(parent,'reading/state')).data.growth.balance,2);await detail.getByText(/完成奖励已到账/).waitFor();await detail.getByRole('button',{name:'关闭小练习',exact:true}).tap();
  const getPracticeSubjects=async()=> (await api(parent,'learning/practice/state')).data.subjects;
  const english=subjects=>subjects.find(s=>s.subject==='英语');
  const baseline=await getPracticeSubjects();
@@ -144,8 +145,10 @@ try{
  assert.equal(await list.getByRole('group',{name:'错题筛选与排序'}).getByRole('combobox').count(),3);
  assert.equal(await scopeFilters.textContent(),'课外');
  await chooseTab(navigation,'小练习');
+ await parent.locator('.practice-launch').waitFor();
+ if(!await parent.locator('.practice-subjects').isVisible())await parent.getByRole('button',{name:'选科出题'}).tap();
  const englishPractice=parent.locator('.practice-subjects article').filter({has:parent.getByRole('heading',{name:'英语',exact:true})});
- assert.equal(await englishPractice.getByRole('button',{name:'准备这科练习',exact:true}).isEnabled(),true);
+ assert.equal(await englishPractice.getByRole('button',{name:'开始出题',exact:true}).isEnabled(),true);
  assert.deepEqual(await getPracticeSubjects(),baseline);
  assert.equal(scopeWrites.length,0);
  await chooseTab(navigation,'错题本');
@@ -173,7 +176,10 @@ try{
  const after=await getPracticeSubjects();
  assert.deepEqual(after,baseline.map(s=>s.subject==='英语'?{...s,curricular:s.curricular+1,unknown:s.unknown-1}:s));
  await chooseTab(navigation,'小练习');
- await englishPractice.getByText('2道课内错题 · 0道待分类',{exact:true}).waitFor();
+ await parent.locator('.practice-launch').waitFor();
+ if(!await parent.locator('.practice-subjects').isVisible())await parent.getByRole('button',{name:'选科出题'}).tap();
+ await englishPractice.getByText('2 道课内错题',{exact:true}).waitFor();
+ assert.equal(await englishPractice.getByText(/道待分类/).count(),0);
  const childNavigation=page.getByRole('navigation',{name:'学习资料导航'});
  await chooseTab(childNavigation,'错题本');
  await page.locator('.mistake-entry').first().waitFor();
@@ -191,7 +197,10 @@ try{
  await sourceDialog.getByRole('button',{name:'保存作业归属',exact:true}).tap();
  await sourceDialog.waitFor({state:'hidden'});
  await chooseTab(navigation,'小练习');
- await chinesePractice.getByText('3道课内错题 · 1道待分类',{exact:true}).waitFor();
+ await parent.locator('.practice-launch').waitFor();
+ if(!await parent.locator('.practice-subjects').isVisible())await parent.getByRole('button',{name:'选科出题'}).tap();
+ await chinesePractice.getByText('3 道课内错题',{exact:true}).waitFor();
+ await chinesePractice.getByText('1 道待分类',{exact:true}).waitFor();
  assert.equal(chinese(await getPracticeSubjects()).curricular,chinese(fromLegacy).curricular+2);
  assert.equal(chinese(await getPracticeSubjects()).unknown,chinese(fromLegacy).unknown-2);
  console.log('HOMEWORK_SCOPE_SOURCE_OK=true source-link,once-per-assignment,two-mistakes,child-permission');

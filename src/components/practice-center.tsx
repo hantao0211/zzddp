@@ -3,11 +3,11 @@ import {StudyImage} from "./photo-preview";
 import {RewardAmount} from "./reward-amount";
 import {GrowthRecapCard} from "./growth-recap";
 import {useEffect,useRef,useState} from "react";
-import {Printer,Camera,BookOpen,RefreshCw,X,Check,Clock3} from "lucide-react";
+import {Printer,Plus,ListFilter,ChevronUp,ChevronDown,ChevronRight,BookOpen,RefreshCw,X,Check,Clock3} from "lucide-react";
 import {accountRequest} from "./account-login";
 import {EarningAmount} from "./earning-amount";
 import {StepAmount} from "./growth-tokens";
-import {XiaobuMascot} from "./xiaobu-mascot";
+import room from "./room.module.css";
 import { PhotoPreviewButton } from "./photo-preview";
 import { PracticePdfDownload, PracticePrintPreview } from "./practice-print-preview";
 import {TutorialButton} from "./study-tutorial";
@@ -24,31 +24,115 @@ const message=(e:unknown)=>e instanceof Error?e.message:"操作未完成，请�
 const labels={expired:"已过期",queued:"排队中",generating:"正在出题与校验",ready:"题单已准备好",grading:"正在批改",graded:"批改已完成",failed:"处理尚未完成"};
 type State={offer:PracticeOffer;nextPoints:number;rewardRules:import("@/domain/reward-settings").PracticeRewardRules;today:string;viewer:{id:string;role:string};profile:StudentProfileView|null;subjects:{subject:PracticeSubject;curricular:number;extracurricular:number;unknown:number;pendingSources?:HomeworkScopeSource[];rewardEligible:boolean}[];items:PracticeView[]};
 export function PracticeCenter({active=true,openSource}:{active?:boolean;openSource?:(source:HomeworkScopeSource)=>void}){const activeRef=useRef(active);activeRef.current=active;const[data,setData]=useState<State|null>(null),[selected,setSelected]=useState<string|null>(null),[busy,setBusy]=useState(false),[error,setError]=useState(""),[notice,setNotice]=useState("");const live=useRef(true),earned=useRef(""),reading=useRef(false);
- async function load(){if(reading.current)return;reading.current=true;try{const state=await call("state",undefined,"GET") as State;if(!live.current)return;setData(state);setError("");const signature=state.items.map(p=>p.id+":"+p.rewarded).join("|");if(earned.current&&earned.current!==signature)window.dispatchEvent(new Event("xiaobu:growth-updated"));earned.current=signature;}catch(e){if(live.current)setError(message(e));}finally{reading.current=false;}}
- useEffect(()=>{live.current=true;void load();const timer=setInterval(()=>{if(activeRef.current&&!document.hidden)void load();},5000);const clear=()=>{setData(null);setSelected(null);setNotice("");setError("");void load();};window.addEventListener("xiaobu:session-changed",clear);return()=>{live.current=false;clearInterval(timer);window.removeEventListener("xiaobu:session-changed",clear);};},[]);
+ const [rulesOpen,setRulesOpen]=useState(false);
+ const [choosing,setChoosing]=useState(false);
+ const [onlyReady,setOnlyReady]=useState(false);
+ async function load(){if(reading.current)return;reading.current=true;try{const state=await call("state",undefined,"GET") as State;if(!live.current)return;setData(state);if(!state.items.some(p=>p.status==="ready"))setOnlyReady(false);setError("");const signature=state.items.map(p=>p.id+":"+p.rewarded).join("|");if(earned.current&&earned.current!==signature)window.dispatchEvent(new Event("xiaobu:growth-updated"));earned.current=signature;}catch(e){if(live.current)setError(message(e));}finally{reading.current=false;}}
+ useEffect(()=>{live.current=true;void load();const timer=setInterval(()=>{if(activeRef.current&&!document.hidden)void load();},5000);const clear=()=>{setData(null);setSelected(null);setRulesOpen(false);setChoosing(false);setOnlyReady(false);setNotice("");setError("");void load();};window.addEventListener("xiaobu:session-changed",clear);return()=>{live.current=false;clearInterval(timer);window.removeEventListener("xiaobu:session-changed",clear);};},[]);
  const parent=data?.viewer.role==="parent"||data?.viewer.role==="admin";
- return <section className="card practice-center" aria-label="课内小练习"><header className="practice-heading"><div><h2><BookOpen/>15分钟小练习</h2><p>从课内错题出发，先在纸上试一试。</p></div><div className="economy-actions"><TutorialButton topic="practice"/><XiaobuMascot/></div></header>{error&&<div><p className="form-error" role="alert">{error}</p><button className="button primary compact" onClick={()=>void load()}>重新读取</button></div>}{notice&&<p className="reading-notice" role="status">{notice}</p>}{!data?<p role="status">正在打开小练习…</p>:<><p className="reading-muted">{data.profile?`${data.profile.grade}年级第${data.profile.semester}学期` : "请家长先填写学习档案"} · 课内与课外分开。{data.rewardRules?.boost.enabled?`每连续完成${data.rewardRules.boost.days}天，赠一张${data.rewardRules.boost.hours}小时加速卡。`:""}</p>
- <div className="practice-daily-reward">
-   <strong>{data.nextPoints>0?<>今天下一份可得 <EarningAmount value={data.nextPoints} date={data.today}/></>:data.rewardRules.dailyPoints?data.rewardRules.firstPoints&&data.rewardRules.laterPoints?"今天的基础奖励已领满":"今天下一份不加小脚步":"小练习基础奖励已关闭"}</strong>
-   {data.rewardRules.dailyPoints>0&&<p>{practiceRateLabel(data.rewardRules)}</p>}
-   <small>按交卷日计算，课业和托班三科共享。做完即可，不要求全对。</small>
- </div>{active&&<GrowthRecapCard scope="practice" today={data.today} refresh={load}/>}<details className="practice-history"><summary><Camera size={18}/>拍照交卷 · 自动识别卷号</summary>
- <ScanUpload key={data.viewer.id} items={data.items.filter(p=>p.paper&&["ready","failed","graded"].includes(p.status))}
-  lookup={async id=>{const item=await call("items/"+id,undefined,"GET");if(item.status==="expired")throw Error("这份小练习已过期，请使用新题单。");return item;}} submit={async(id,photos)=>{
-   const item=data.items.find(p=>p.id===id)??await call("items/"+id,undefined,"GET") as PracticeView;
-   const previous=item.photos.map(p=>p.id);
-   if(previous.length+photos.length>3)throw Error("加上已交页面超过 3 张，请在近期小练习打开题单，移除旧页后再交。");
-   if(previous.length&&!window.confirm("将保留已交的 "+previous.length+" 张，共交 "+(photos.length+previous.length)+" 张。重新批改可能改变结果，已结算的奖励不会重复发放。替换旧页请在题单内操作。"))throw Error("已取消补交，照片已保留。");
-   await call("items/"+id+"/submit",{photos,previous,keep:previous});await load();
-  }}/>
- </details><div className="practice-subjects">{data.subjects.map(s=>{const existing=data.items.find(p=>p.subject===s.subject&&p.date===data.today);return <article key={s.subject}><h3>{s.subject}</h3><p>{s.curricular}道课内错题 · {s.unknown}道待分类</p><button className="button primary" disabled={busy||!existing&&(!s.curricular||!data.profile)} onClick={()=>{if(existing){setSelected(existing.id);return;}setBusy(true);setError("");void call("generate",{subject:s.subject}).then(async p=>{await load();setSelected(p.id);}).catch(e=>setError(message(e))).finally(()=>setBusy(false));}}>{existing?"打开今日练习":s.curricular?"准备这科练习":"暂无课内错题"}</button>
- {s.pendingSources?.length && openSource ? <details className="practice-scope-sources">
-   <summary>查看待补归属的原作业</summary>
-   {s.pendingSources.map(source => <button key={source.id} type="button" className="text-button" onClick={() => openSource(source)}>
-     {source.date} · {source.title}
-   </button>)}
- </details> : null}</article>;})}</div><p className="reading-muted">小练习使用课内错题。旧作业待分类时，家长可到原作业补一次归属。教材版本和当前进度可在学习档案里补充。</p><details className="practice-history"><summary><Clock3 size={18}/>近期小练习 · {data.items.length}份</summary>{data.items.map(p=><button className="practice-history-row" key={p.id} onClick={()=>setSelected(p.id)}><span>{p.date} · {p.subject} · 课内 · {sheetCode(p.id)}</span><span>{p.status==="ready"&&data.nextPoints>0?<>现在完成，可得 <EarningAmount value={data.nextPoints}/></>:labels[p.status]}{p.rewarded?<> · <RewardAmount value={p.rewarded}/></>:null}</span></button>)}{!data.items.length&&<p>还没有小练习，选一门主课开始。</p>}</details>{selected&&data.items.some(p=>p.id===selected)&&<PracticeDetail key={selected} offer={data.offer} rewardRules={data.rewardRules} item={data.items.find(p=>p.id===selected)!} parent={!!parent} close={()=>setSelected(null)} refresh={async text=>{await load();setNotice(text);window.dispatchEvent(new Event("xiaobu:growth-updated"));}}/>}</>}</section>;
+ const ready=data?.items.filter(p=>p.status==="ready")??[];
+ const filtered=onlyReady&&ready.length>0;
+ const sheets=filtered?ready:[...ready,...(data?.items.filter(p=>p.status!=="ready")??[])];
+ return <section className="practice-center" aria-label="课内小练习">
+   <header className="practice-toolbar">
+     <h2><BookOpen size={20}/>15分钟小练习</h2>
+     {data&&active&&<GrowthRecapCard scope="practice" today={data.today} refresh={load}/>}
+     <TutorialButton topic="practice"/>
+   </header>
+   {error&&<div><p className="form-error" role="alert">{error}</p><button className="button primary compact" onClick={()=>void load()}>重新读取</button></div>}
+   {notice&&<p className="reading-notice" role="status">{notice}</p>}
+   {!data?<p role="status">正在打开小练习…</p>:<>
+     <section className={room.desk+" practice-desk"} aria-label="出题与交卷">
+       <div className="practice-reward-line">
+         <strong>{data.nextPoints>0?<>下一份可得 <EarningAmount value={data.nextPoints} date={data.today}/></>:data.rewardRules.dailyPoints?data.rewardRules.firstPoints&&data.rewardRules.laterPoints?"今天的基础奖励已领满":"今天下一份不加小脚步":"小练习基础奖励已关闭"}</strong>
+         <button className="text-button" aria-expanded={rulesOpen} onClick={()=>setRulesOpen(!rulesOpen)}>规则<ChevronDown size={15}/></button>
+       </div>
+       {rulesOpen&&<div className="practice-rules">
+         {data.rewardRules.dailyPoints>0&&<p>{practiceRateLabel(data.rewardRules)}。按交卷日计算，课业和托班三科共享，做完即可，不要求全对。</p>}
+         {data.rewardRules.boost?.enabled&&<p>每连续完成 {data.rewardRules.boost.days} 天，赠一张 {data.rewardRules.boost.hours} 小时加速卡。</p>}
+         <p>题单来自课内错题。拍照交卷时拍全二维码和作答页，系统会自动识别卷号。</p>
+       </div>}
+       <div className={room.launch+" practice-launch"}>
+         <button className="button primary" aria-expanded={choosing} onClick={()=>setChoosing(!choosing)}>
+           {choosing?<><ChevronUp size={18}/>收起选科</>:<><Plus size={18}/>选科出题</>}
+         </button>
+         <ScanUpload key={data.viewer.id} launchLabel="拍照交卷" concealed={choosing} onStart={()=>setChoosing(false)}
+           items={data.items.filter(p=>p.paper&&["ready","failed","graded"].includes(p.status))}
+           lookup={async id=>{const item=await call("items/"+id,undefined,"GET");if(item.status==="expired")throw Error("这份小练习已过期，请使用新题单。");return item;}}
+           submit={async(id,photos)=>{
+            const item=data.items.find(p=>p.id===id)??await call("items/"+id,undefined,"GET") as PracticeView;
+            const previous=item.photos.map(p=>p.id);
+            if(previous.length+photos.length>3)throw Error("加上已交页面超过 3 张，请在「我的题单」中打开对应练习，移除旧页后再交。");
+            if(previous.length&&!window.confirm("将保留已交的 "+previous.length+" 张，共交 "+(photos.length+previous.length)+" 张。重新批改可能改变结果，已结算的奖励不会重复发放。替换旧页请在题单内操作。"))throw Error("已取消补交，照片已保留。");
+            await call("items/"+id+"/submit",{photos,previous,keep:previous});await load();
+           }}/>
+       </div>
+       {choosing&&<div className="practice-subjects">
+         <p>{data.profile?`${data.profile.grade}年级第${data.profile.semester}学期 · 只用课内错题`:"请家长先填写学习档案"}</p>
+         {data.subjects.map(s=>{
+           const existing=data.items.find(p=>p.subject===s.subject&&p.date===data.today);
+           return <article key={s.subject}>
+             <h3>{s.subject}</h3>
+             <div>{s.curricular} 道课内错题{s.unknown>0&&<small>{s.unknown} 道待分类</small>}</div>
+             <button className="button primary" disabled={busy||!existing&&(!s.curricular||!data.profile)}
+               onClick={()=>{
+                 if(existing){setSelected(existing.id);return;}
+                 setBusy(true);setError("");
+                 void call("generate",{subject:s.subject}).then(async p=>{await load();setOnlyReady(false);setSelected(p.id);})
+                   .catch(e=>setError(message(e))).finally(()=>setBusy(false));
+               }}>
+               {existing?"今日题单":s.curricular?"开始出题":"暂无错题"}
+             </button>
+             {s.pendingSources?.length && openSource ? <details className="practice-scope-sources">
+               <summary>查看待补归属的原作业</summary>
+               {s.pendingSources.map(source=><button key={source.id} type="button" className="text-button" onClick={()=>openSource(source)}>
+                 {source.date} · {source.title}
+               </button>)}
+             </details>:null}
+           </article>;
+         })}
+         {parent&&<p>可在原作业补充分类，在学习档案补充教材版本和进度。</p>}
+       </div>}
+     </section>
+     <div className="practice-list-title">
+       <h3>我的题单 · {data.items.length} 份</h3>
+       {ready.length>0&&<button type="button" title={filtered?"查看全部题单":"只看待交题单"} aria-pressed={filtered} onClick={()=>setOnlyReady(!filtered)}>
+         <ListFilter size={16}/>{filtered?"查看全部":`待交卷 ${ready.length} 份`}
+       </button>}
+     </div>
+     <div className="practice-history">
+       {sheets.map(p=><SheetRow key={p.id} item={p} open={()=>setSelected(p.id)}/>)}
+       {!data.items.length&&<p>还没有题单，点「选科出题」准备第一份练习。</p>}
+     </div>
+     {selected&&data.items.some(p=>p.id===selected)&&<PracticeDetail key={selected} offer={data.offer} rewardRules={data.rewardRules} item={data.items.find(p=>p.id===selected)!} parent={!!parent} close={()=>setSelected(null)} refresh={async text=>{await load();setNotice(text);window.dispatchEvent(new Event("xiaobu:growth-updated"));}}/>}
+   </>}
+ </section>;
 }
+
+function SheetRow({item:p,open}:{item:PracticeView;open:()=>void}){
+ const answers=p.status==="graded"?p.result?.answers:undefined;
+ const correct=answers?.filter(a=>a.verdict==="correct").length??0;
+ const wrong=answers?.filter(a=>a.verdict==="wrong").length??0;
+ const pending=answers?.filter(a=>a.verdict==="uncertain").length??0;
+ const blank=answers?.filter(a=>a.verdict==="blank").length??0;
+ const review=!!answers&&(pending>0||blank>0||!p.result?.scopeComplete);
+ const state=review?"review":p.status==="graded"?"done":p.status;
+ const status=review?"待核对":p.status==="graded"?"已批改":p.status==="ready"?"待交卷":labels[p.status];
+ const summary=[correct&&`答对 ${correct} 题`,wrong&&`${wrong} 题需订正`,pending&&`${pending} 题待确认`,blank&&`${blank} 题未作答`].filter(Boolean).join(" · ");
+ return <button type="button" className="practice-history-row" data-status={state} aria-haspopup="dialog" onClick={open}>
+   <span className="practice-sheet-meta">
+     <b>{p.subject}</b><span>{p.date} · {sheetCode(p.id)}</span>
+     <span className={room.sheetState} data-state={state}>{status}</span>
+   </span>
+   {p.paper&&<strong>{p.paper.title}</strong>}
+   {p.status==="ready"&&p.expiresOn&&<span className="practice-sheet-info"><Clock3 size={14}/>交卷截止 {p.expiresOn}（含当天）</span>}
+   {(!!summary||p.rewarded>0)&&<span className="practice-sheet-info">
+     {summary&&<span>{summary}</span>}{p.rewarded>0&&<RewardAmount value={p.rewarded}/>}
+   </span>}
+   <ChevronRight size={18} aria-hidden="true"/>
+ </button>;
+}
+
 function PracticeWritingStatus({queued}:{queued:boolean}) {
   return <div className={queued?"practice-writing queued":"practice-writing"} role="status">
     <span className="practice-writing-art" aria-hidden="true">

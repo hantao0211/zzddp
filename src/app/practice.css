@@ -4,16 +4,70 @@
 .practice-heading p,.curriculum-card header p{color:var(--muted);font-size:14px}
 .practice-heading .xiaobu-mascot{width:64px;height:64px}
 
-.practice-subjects{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:14px;margin:24px 0}
-.practice-subjects article{border:1px solid var(--border);border-top:5px solid var(--journal-sage);border-radius:16px;padding:20px;min-width:0;background:var(--journal-paper)}
-.practice-subjects article:nth-child(2){border-top-color:var(--journal-pink)}
-.practice-subjects article:nth-child(3){border-top-color:var(--journal-lilac)}
-.practice-subjects small{display:block;color:var(--muted);margin-bottom:16px}
-.practice-subjects button{width:100%;margin-top:10px;white-space:normal}
-.practice-history{margin-top:26px}
-.practice-history summary{display:flex;align-items:center;gap:8px;cursor:pointer}
-.practice-history-row{display:flex;align-items:center;justify-content:space-between;gap:12px;text-align:left;width:100%;padding:16px 0;background:none;color:var(--ink);border-bottom:1px solid var(--border);line-height:1.8;flex-wrap:wrap}
-.practice-history-row span:last-child{color:var(--muted);font-size:13px}
+.practice-toolbar,.practice-toolbar h2,.practice-list-title,.practice-list-title button,
+.practice-reward-line,.practice-reward-line strong,.practice-sheet-meta,.practice-sheet-info {
+ display:flex;align-items:center;gap:6px;min-width:0;
+}
+.practice-center {line-height:1.55;container-type:inline-size}
+.practice-toolbar {margin-bottom:10px;flex-wrap:wrap}
+.practice-toolbar h2 {margin:0 auto 0 0;font-size:19px;line-height:1.4}
+.practice-toolbar h2 svg,.practice-history-row>svg {color:var(--accent-dark)}
+.practice-toolbar>.growth-recap.card {padding:0;margin:0;border:none;background:none;box-shadow:none;min-width:0}
+.practice-toolbar>.growth-recap>h2 {display:none}
+.practice-toolbar .recap-entries .recap-choice {padding:0;min-height:44px}
+.practice-toolbar .recap-entries .recap-choice-face {font-size:14px;padding:6px}
+.practice-toolbar .study-help {background:var(--accent-soft);color:var(--accent-dark);border:none;width:44px;height:44px}
+.practice-center .practice-desk {border:0;gap:6px;padding:4px 12px 12px}
+.practice-reward-line {justify-content:space-between;font-size:14px}
+.practice-reward-line strong {flex-wrap:wrap;gap:2px 6px}
+.practice-reward-line .reading-token {white-space:nowrap;color:var(--accent-dark)}
+.practice-reward-line .text-button {flex:none;color:var(--accent-dark)}
+.practice-reward-line button[aria-expanded=true] svg {transform:rotate(180deg)}
+.practice-rules,.practice-subjects {font-size:14px;line-height:1.6}
+.practice-rules p,.practice-subjects p {margin:0 0 6px}
+.practice-desk .button {font-size:14px;gap:6px}
+.practice-desk .xb-scan-upload {grid-column:1/-1;min-width:0;font-size:14px}
+.practice-desk .xb-scan-upload .practice-photo-grid {grid-template-columns:repeat(3,minmax(0,1fr));gap:6px}
+.practice-desk .practice-photo-grid img {height:106px;object-fit:contain}
+.practice-subjects {margin-top:6px}
+.practice-subjects article {display:grid;grid-template-columns:auto 1fr auto;align-items:center;gap:4px 10px;padding:8px 0;border-top:1px solid var(--border)}
+.practice-subjects h3 {margin:0;font-size:16px}
+.practice-subjects small {display:block;font-size:13px;color:var(--muted)}
+.practice-subjects .button {padding:7px 14px;min-height:44px}
+.practice-subjects .practice-scope-sources {grid-column:1/-1;margin:0}
+.practice-list-title {justify-content:space-between;min-height:46px;margin:9px 0 4px}
+.practice-list-title h3 {font-size:17px;margin:0}
+.practice-list-title button {color:var(--muted);background:none;min-height:44px;font-size:14px;padding:0 4px}
+.practice-list-title button[aria-pressed=true] {color:var(--accent-dark);font-weight:650}
+.practice-history {display:grid;gap:9px}
+.practice-history-row {position:relative;display:grid;grid-template-columns:minmax(0,1fr);align-content:start;gap:5px;text-align:left;border:none;background:var(--journal-lilac);color:var(--ink);padding:11px 13px;border-radius:14px;line-height:1.5;width:100%;min-width:0}
+.practice-history-row[data-status=done] {background:var(--journal-sage)}
+.practice-history-row:is([data-status=failed],[data-status=review]) {background:var(--journal-pink)}
+.practice-history-row[data-status=expired] {background:var(--field-bg);color:var(--muted)}
+.practice-sheet-meta,.practice-sheet-info {font-size:13px;flex-wrap:wrap;color:var(--muted);font-variant-numeric:tabular-nums}
+.practice-sheet-meta b {color:var(--ink);font-size:15px}
+.practice-sheet-meta>span:last-child,.practice-sheet-info [data-reward-amount] {margin-left:auto}
+.practice-history-row>strong {font-weight:650;font-size:15px;padding-right:20px;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden;overflow-wrap:anywhere}
+.practice-history-row>svg {position:absolute;right:10px;top:43px}
+.practice-history-row:not(:has(strong)) {padding-right:32px}
+.practice-history-row:not(:has(strong))>svg {top:calc(50% - 9px)}
+.practice-history-row:hover {box-shadow:inset 0 0 0 1px var(--accent)}
+@container (max-width:330px){
+ .practice-toolbar h2 {font-size:17px}
+ .practice-toolbar h2 svg {display:none}
+ .practice-subjects article {gap:4px 6px;font-size:13px}
+ .practice-subjects .button {padding-inline:7px;font-size:13px}
+ .practice-sheet-meta {font-size:12px;gap:4px}
+ .practice-history-row {padding-inline:10px}
+}
+@container (min-width:630px){
+ .practice-center .practice-desk {grid-template-columns:minmax(0,1fr) 310px;align-items:center;padding:12px 14px;gap:8px 20px}
+ .practice-desk>.practice-launch {grid-column:2;grid-row:1}
+ .practice-center .practice-desk:has(.xb-scan-upload) {grid-template-columns:minmax(0,1fr)}
+ .practice-desk>.practice-launch:has(.xb-scan-upload) {grid-column:1;grid-row:auto}
+ .practice-rules,.practice-subjects {grid-column:1/-1}
+ .practice-history {grid-template-columns:repeat(2,minmax(0,1fr))}
+}
 .practice-dialog{max-width:850px}
 .practice-status-note{padding:16px;background:var(--journal-sage);border-radius:12px;margin-bottom:20px}
 .practice-question-preview{padding-left:24px;margin:18px 0}
@@ -61,7 +115,7 @@
 .mistake-scope-dialog p{overflow-wrap:anywhere}
 .mistake-retest{font-size:13px;line-height:1.9;color:var(--muted);margin-top:12px}
 .grade-photo img{max-width:100%;height:auto;border-radius:12px}
-@media(max-width:700px){.practice-subjects{grid-template-columns:1fr}.practice-subjects article{padding:16px}.practice-subjects article h3{font-size:18px}.practice-heading h2{font-size:19px}.practice-photo-grid{grid-template-columns:repeat(2,minmax(0,1fr))}.practice-heading .xiaobu-mascot{width:48px;height:48px}.curriculum-library .reading-fields{grid-template-columns:1fr}.practice-results article{padding:14px}}
+@media(max-width:700px){.practice-heading h2{font-size:19px}.practice-photo-grid{grid-template-columns:repeat(2,minmax(0,1fr))}.practice-heading .xiaobu-mascot{width:48px;height:48px}.curriculum-library .reading-fields{grid-template-columns:1fr}.practice-results article{padding:14px}}
 
 .practice-scope-sources{font-size:14px;margin-block-start:10px;overflow-wrap:anywhere}
 .practice-scope-sources summary{cursor:pointer;color:var(--accent)}
@@ -193,10 +247,6 @@
 .xb-room-original .xb-paper-marks {min-width:0}
 .xb-room-original .xb-paper-marks figure {overflow:hidden;border-radius:10px}
 .xb-room-original .xb-paper-marks figure b {font-size:clamp(18px,5cqw,36px)}
-.practice-daily-reward {margin:12px 0;padding:12px 14px;border-radius:14px;background:var(--accent-soft);line-height:1.6;color:var(--ink);}
-.practice-daily-reward strong {display:flex;flex-wrap:wrap;align-items:center;gap:5px;}
-.practice-daily-reward p {margin:5px 0 0;font-size:.94rem;}
-.practice-daily-reward > small {display:block;color:var(--muted);font-size:.85rem;margin-top:3px;}
 @media screen {
  .reading-dialog.practice-print-dialog[data-room] .button.secondary {
    background:var(--button-plum-bg);border-color:var(--button-plum-bg);color:var(--button-on-solid);
@@ -205,8 +255,6 @@
    background:var(--button-plum-hover);border-color:var(--button-plum-hover);
  }
 }
-.practice-daily-reward .reading-token {white-space:nowrap;}
-.practice-daily-reward .reading-token small {display:inline;}
 
 .mistake-heading {display:flex;justify-content:space-between;gap:4px 8px;align-items:center;flex-wrap:wrap;margin-bottom:6px}
 .mistake-heading h2 {margin:0}
@@ -255,3 +303,10 @@
 .practice-upload .hw-add-files .text-button {display:flex;align-items:center;justify-content:center;gap:5px;min-height:44px;font-size:14px;padding:4px;background:var(--button-tool-bg);color:var(--button-tool-ink);border-radius:10px;text-decoration:none}
 .practice-upload > .button.primary {width:100%;margin-top:10px}
 .practice-upload .form-error {margin-top:8px}
+
+.practice-daily-reward {margin:12px 0;padding:12px 14px;border-radius:14px;background:var(--accent-soft);line-height:1.6;color:var(--ink);}
+.practice-daily-reward strong {display:flex;flex-wrap:wrap;align-items:center;gap:5px;}
+.practice-daily-reward p {margin:5px 0 0;font-size:.94rem;}
+.practice-daily-reward > small {display:block;color:var(--muted);font-size:.85rem;margin-top:3px;}
+.practice-daily-reward .reading-token {white-space:nowrap;}
+.practice-daily-reward .reading-token small {display:inline;}

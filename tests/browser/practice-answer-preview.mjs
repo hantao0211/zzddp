@@ -34,14 +34,16 @@ try {
     return send(paper);
    }
    if(path.endsWith('/status')) return send({authenticated:true,available:true,accounts:true,viewer});
-   if(path.endsWith('/practice/state')) return send({today:date,viewer,profile:{grade:4,semester:1},subjects:[{subject:'英语',curricular:1,unknown:0,rewardEligible:true}],items:[{...item,status:practiceStatus,paper:practiceStatus==="ready"?item.paper:null}]});
+   if(path.endsWith('/practice/state')) return send({today:date,viewer,profile:{grade:4,semester:1},nextPoints:2,rewardRules:{firstPoints:2,laterPoints:1,dailyPoints:5,boost:{enabled:false}},offer:{points:2,boosted:false},subjects:[{subject:'英语',curricular:1,unknown:0,rewardEligible:true}],items:[{...item,status:practiceStatus,paper:practiceStatus==="ready"?item.paper:null}]});
    if(path.endsWith('/learning/state')) return send({date,dates:[date],pending:false,status:'idle',quota:{calls:0,limit:100},uploads:[],report:null});
    if(path.endsWith('/practice/exams')) return send({items:[],total:0,stage:{grade:4,semester:1}});
    return send({items:[]});
   });
   await page.goto(base+'/?studyDate='+date);
   await page.getByRole('button',{name:/15分钟小练习/}).first().click();
-  await page.getByRole('button',{name:'打开今日练习'}).click();
+  await page.locator(".practice-launch").waitFor();
+  if(await page.getByRole("button",{name:"选科出题"}).count())await page.getByRole("button",{name:"选科出题"}).click();
+  await page.getByRole('button',{name:'今日题单'}).click();
   if(role==='parent') {
    const detail=page.locator('.practice-dialog'), pencil=detail.locator('.practice-writing-pencil');
    await detail.getByText('练习已排队',{exact:true}).waitFor();

@@ -32,14 +32,16 @@ for (const engine of [chromium, webkit]) {
     if (path.endsWith("/document")) return route.fulfill({contentType:"application/pdf", body:pdfSample});
 
     const data = path.endsWith("/status") ? {authenticated:true,available:true,accounts:true,viewer}
-      :path.endsWith("/practice/state") ? {today:date,viewer,profile:{grade:4,semester:1},subjects:[{subject:"数学",curricular:1,unknown:0,rewardEligible:true}],items:[item]}
+      :path.endsWith("/practice/state") ? {today:date,viewer,profile:{grade:4,semester:1},nextPoints:2,rewardRules:{firstPoints:2,laterPoints:1,dailyPoints:5,boost:{enabled:false}},offer:{points:2,boosted:false},subjects:[{subject:"数学",curricular:1,unknown:0,rewardEligible:true}],items:[item]}
       :path.endsWith("/learning/state") ? {date,dates:[date],pending:false,status:"idle",quota:{calls:0,limit:100},uploads:[],report:null}
       :{items:[],total:0};
     return route.fulfill({json:data});
   });
   await page.goto(new URL("/?studyDate="+date,base).href);
   await page.getByRole("button",{name:/15分钟小练习/}).first().click();
-  await page.getByRole("button",{name:"打开今日练习"}).click();
+  await page.locator(".practice-launch").waitFor();
+  if(await page.getByRole("button",{name:"选科出题"}).count())await page.getByRole("button",{name:"选科出题"}).click();
+  await page.getByRole("button",{name:"今日题单"}).click();
   await page.getByRole("button",{name:"打印预览"}).click();
   await page.evaluate(() => {
     window.print = () => { window.__printCount = (window.__printCount || 0) + 1; };
@@ -96,7 +98,9 @@ for (const engine of [chromium, webkit]) {
   });
   await page.reload();
   await page.getByRole("button",{name:/15分钟小练习/}).first().click();
-  await page.getByRole("button",{name:"打开今日练习"}).click();
+  await page.locator(".practice-launch").waitFor();
+  if(await page.getByRole("button",{name:"选科出题"}).count())await page.getByRole("button",{name:"选科出题"}).click();
+  await page.getByRole("button",{name:"今日题单"}).click();
   await page.getByRole("button",{name:"打印预览"}).click();
   const pdfRoute = "**/items/*/document?format=pdf";
   await page.route(pdfRoute, route => route.fulfill({status:503,json:{error:"模拟导出失败，请稍后再试。"}}),{times:1});

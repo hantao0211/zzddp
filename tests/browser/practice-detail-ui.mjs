@@ -48,7 +48,7 @@ try {
     if(p.endsWith("/status"))return send({authenticated:true,available:true,accounts:true,viewer});
     if(p.endsWith("/practice/state"))return send({today:date,viewer,items,profile:{grade:4,semester:1},
       rewardRules:{dailyPoints:5,firstPoints:2,laterPoints:1,boost:{enabled:false}},nextPoints:2,
-      subjects:[{subject:"英语",curricular:1,unknown:0}],offer:{}});
+      subjects:[{subject:"语文",curricular:19,unknown:0},{subject:"数学",curricular:36,unknown:0},{subject:"英语",curricular:28,unknown:3}],offer:{}});
     if(p.endsWith("/practice/exams"))return send({items:[],total:0,stage:{grade:4,semester:1}});
     if(p.endsWith("/learning/state"))return send({date,dates:[date],pending:false,status:"idle",quota:{calls:0,limit:100},uploads:[],report:null});
     if(p.startsWith("/assistant-api/tutorials/"))return r.respond({status:302,headers:{Location:p.slice(14)}});
@@ -61,7 +61,23 @@ try {
     await page.goto(origin+"/?studyDate="+date);
     await (await page.waitForSelector("button::-p-text(15分钟小练习)",{visible:true})).click();
     await page.waitForSelector(".practice-history-row");
-    await page.evaluate(()=>document.querySelector(".practice-history-row").closest("details").open=true);
+    const openChoice=".practice-launch > button:first-child";
+    await page.evaluate(()=>window.scrollTo(0,0));
+    const dims=await page.evaluate(()=>{
+      const rect=s=>document.querySelector(s).getBoundingClientRect();
+      return [rect(".practice-history-row").bottom,rect(".practice-desk").height,document.documentElement.scrollWidth-innerWidth];
+    });
+    assert.ok(dims[0]<760 && dims[2]<=1);
+    await page.click(".practice-list-title button");
+    await page.waitForFunction(()=>document.querySelectorAll(".practice-history-row").length===1);
+    await page.click(".practice-list-title button");
+    await page.waitForFunction(()=>document.querySelectorAll(".practice-history-row").length===2);
+    await page.click(".practice-reward-line button");
+    await page.waitForSelector(".practice-rules");
+    await page.click(".practice-reward-line button");
+    await page.click(openChoice);
+    await page.waitForSelector(".practice-subjects");
+    await page.click(openChoice);
     for (const [i,item] of items.entries()) {
       await (await page.$$(".practice-history-row"))[i].click();
       await page.waitForSelector(".practice-dialog[open]",{visible:true});
@@ -110,10 +126,8 @@ try {
   await page.setViewport({width:390,height:844,isMobile:true,hasTouch:true});
   await page.goto(origin+"/?studyDate="+date);
   await (await page.waitForSelector("button::-p-text(15分钟小练习)",{visible:true})).click();
-  await (await page.waitForSelector("button::-p-text(打开今日练习)",{visible:true})).click();
-  await page.waitForSelector(".practice-upload");
-  const add=async (numbers,camera=true)=>page.evaluate(async(ns,camera)=>{
-    const input=document.querySelector(".practice-upload input"+(camera?"[capture]":":not([capture])"));
+  const add=async (numbers,camera=true,scan=false)=>page.evaluate(async(ns,camera,scan)=>{
+    const input=document.querySelector(scan?'.practice-launch input[aria-label="选择答卷照片"]':".practice-upload input"+(camera?"[capture]":":not([capture])"));
     const transfer=new DataTransfer();
     for(const n of ns) {
       const canvas=document.createElement("canvas");
@@ -126,7 +140,21 @@ try {
     }
     input.files=transfer.files;
     input.dispatchEvent(new Event("change",{bubbles:true}));
-  },numbers,camera);
+  },numbers,camera,scan);
+  const picker=await page.waitForSelector(".practice-launch > button:first-child");
+  await picker.click();
+  await page.waitForSelector(".practice-subjects");
+  await add([8,9],false,true);
+  await page.waitForSelector(".xb-scan-upload select",{visible:true,timeout:15000});
+  assert.equal(await page.$(".practice-subjects"),null);
+  await picker.click();
+  await page.waitForSelector(".practice-subjects");
+  await (await page.waitForSelector("button::-p-text(继续交卷)",{visible:true})).click();
+  await page.waitForFunction(()=>document.querySelectorAll(".xb-scan-upload img").length===2);
+  await page.click(".xb-scan-upload > button.secondary");
+  await picker.click();
+  await (await page.waitForSelector("button::-p-text(今日题单)",{visible:true})).click();
+  await page.waitForSelector(".practice-upload");
   const count=async n=>page.waitForFunction(n=>document.querySelectorAll(".practice-upload .practice-photo-grid img").length===n,n===0?{}:{timeout:9000},n);
   await add([1]);await count(1);
   await add([1]);await page.waitForSelector(".practice-upload [role=alert]");await count(1);
@@ -166,6 +194,12 @@ try {
   assert.equal(posted.length,4);
   assert.deepEqual(posted[3].keep,["saved-1-0","saved-3-0"]);
   assert.deepEqual(posted[3].photos.map(p=>p.name),["page-3.jpg"]);
+  await page.click('[aria-label="关闭小练习"]');
+  items[0].status="graded";
+  items[0].result={scopeComplete:true,answers:[{verdict:"correct"},{verdict:"wrong"},{verdict:"uncertain"}]};
+  await page.waitForFunction(()=>document.querySelector(".practice-history-row")?.textContent.includes("1 题待确认"),{timeout:10000});
+  const info=await page.$eval(".practice-history-row",el=>el.textContent);
+  for(const text of ["答对 1 题","1 题需订正","1 题待确认","待核对","+2"])assert.ok(info.includes(text));
   console.log("Practice camera, gallery, append, remove and completed resubmission OK");
 
 } finally {
