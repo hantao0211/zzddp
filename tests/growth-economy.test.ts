@@ -312,3 +312,69 @@ test('monthly gift policy rejects shopping gifts and free counts above the total
   assert.throws(()=>f.store.saveReward({title:'模拟礼物',cost:7,monthlyFreeCount:3,monthLimit:2},parent.id),/总次数/);
  }finally{f.close();}
 });
+
+const tierCard={title:"模拟分档购物",kind:"shopping",cost:1,monthlyBudgetCents:3000,tiers:{widthCents:1000,steps:[3,5,7]}};
+test("tiered shopping prices split orders by month, guards stale quotes and caps, and refunds the marginal cost",()=>{
+ const f=fixture();
+ try{
+  const r=f.store.saveReward(tierCard,parent.id);
+  const buy=(amountCents:number,expectedCost:number,card=f.store.shop.reward(r.id),id=randomUUID())=>{
+   f.store.redeem(id,r.id,child,{revision:card.revision,quote:card.redemptionQuote,amountCents,expectedCost});
+   return id;
+  };
+  const a=buy(500,2);
+  buy(500,2,r,a);
+  assert.throws(()=>buy(500,2,r),/刷新/);
+  assert.throws(()=>buy(500,0),/分档价格/);
+  assert.equal(f.store.balance(),98);
+  buy(1,0);
+  buy(499,1);
+  const b=buy(1500,9);
+  assert.equal(f.store.balance(),88);
+  assert.throws(()=>buy(501,4),/额度/);
+  buy(500,3);
+  assert.equal(f.store.balance(),85);
+  assert.equal(f.store.shop.reward(r.id).usage.remainingCents,0);
+  f.store.decide(a,"rejected",parent.id);
+  assert.equal(f.store.balance(),88);
+  assert.equal(f.store.redemptions().find(x=>x.id===a)?.refundedPoints,3);
+  f.store.decide(b,"rejected",parent.id);
+  assert.equal(f.store.balance(),97);
+  assert.equal(f.store.shop.reward(r.id).usage.remainingCents,2000);
+ }finally{f.close();}
+});
+test("tiered monthly totals survive corrections and reset at Shanghai midnight, old refunds stay in their month",()=>{
+ const f=fixture();
+ try{
+  f.time("2026-11-30T23:59:59+08:00");
+  const old=f.store.saveReward({...offer,useDays:1},parent.id),fixed=randomUUID();
+  f.store.redeem(fixed,old.id,child);
+  const r=f.store.saveReward({...tierCard,revision:old.revision,changeReason:"更新计价",useDays:1},parent.id,old.id);
+  const first=randomUUID();
+  f.store.redeem(first,r.id,child,{revision:r.revision,quote:r.redemptionQuote,amountCents:1000,expectedCost:3});
+  f.store.decide(first,"approved",parent.id);
+  const next=f.store.saveReward({...tierCard,revision:r.revision,changeReason:"更新说明",description:"新的说明"},parent.id,r.id);
+  assert.equal(next.usage.groupCents,1000);
+  const options={revision:next.revision,quote:next.redemptionQuote,amountCents:1000,expectedCost:5};
+  f.store.redeem(randomUUID(),r.id,child,options);
+  assert.equal(f.store.balance(),82);
+  f.time("2026-12-01T00:00:00+08:00");
+  assert.throws(()=>f.store.redeem(randomUUID(),r.id,child,options),/刷新/);
+  const now=f.store.shop.reward(r.id);
+  assert.equal(now.usage.remainingCents,3000);
+  f.store.redeem(randomUUID(),r.id,child,{...options,quote:now.redemptionQuote,expectedCost:3});
+  assert.equal(f.store.balance(),84);
+  assert.equal(f.store.redemptions().find(x=>x.id===first)?.refundedPoints,5);
+  f.store.decide(fixed,"rejected",parent.id);
+  assert.equal(f.store.balance(),94);
+  assert.equal(f.store.shop.reward(r.id).usage.groupCents,1000);
+ }finally{f.close();}
+});
+test("tier schedules require increasing positive integer prices and a matching monthly budget",()=>{
+ const f=fixture();
+ try{
+  for(const change of [{kind:"fixed"},{valueCents:100},{monthlyBudgetCents:4000},{tiers:{widthCents:1000,steps:[2,2,3]}},{tiers:{widthCents:1000,steps:[0,1,2]}}]){
+   assert.throws(()=>f.store.saveReward({...tierCard,...change},parent.id));
+  }
+ }finally{f.close();}
+});

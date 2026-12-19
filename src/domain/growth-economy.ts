@@ -2,7 +2,14 @@ import { z } from "zod";
 import { DaySchema } from "./calendar";
 
 export const DEFAULT_OFFER_DAYS = 45;
+const ShoppingTiersSchema = z.object({
+  widthCents: z.number().int().min(1).max(10000000),
+  steps: z.array(z.number().int().min(1).max(100000)).min(2).max(20)
+    .refine(values => values.every((v,i) => !i || v > values[i-1]), "各档小脚步需要逐档增加"),
+}).strict();
+export type ShoppingTiers = z.infer<typeof ShoppingTiersSchema>;
 export const OfferFields = {
+  tiers: ShoppingTiersSchema.optional(),
   durationMinutes: z.number().int().min(1).max(1440).nullable().optional(),
   offerDays: z.number().int().min(1).max(366).default(DEFAULT_OFFER_DAYS),
   useDays: z.number().int().min(1).max(366).default(45),
@@ -19,13 +26,28 @@ export const OfferPolicySchema = z.object(OfferFields).strict();
 export type OfferPolicy = z.infer<typeof OfferPolicySchema>;
 export type RewardUsage = { monthCount:number; yearCount:number; monthCents:number; groupCents:number; remainingCents:number|null; monthFreeCount?:number };
 export type RewardContract = OfferPolicy & { title:string; description:string; cost:number; expiresOn:string|null; startsOn:string; version:number; active:boolean; giftMonth?:string; changeReason?:string; changedAt?:string };
-export const RedemptionInputSchema = z.object({id:z.string().uuid(),rewardId:z.string().uuid(),revision:z.string().regex(/^[a-f0-9]{64}$/).optional(),quote:z.string().regex(/^[a-f0-9]{64}$/).optional(),amountCents:z.number().int().min(1).max(10000000).optional()}).strict();
+export const RedemptionInputSchema = z.object({id:z.string().uuid(),rewardId:z.string().uuid(),revision:z.string().regex(/^[a-f0-9]{64}$/).optional(),quote:z.string().regex(/^[a-f0-9]{64}$/).optional(),expectedCost:z.number().int().min(0).max(2000000).optional(),amountCents:z.number().int().min(1).max(10000000).optional()}).strict();
 export type RedemptionInput = z.infer<typeof RedemptionInputSchema>;
 export const addDays = (day:string,days:number) => new Date(Date.parse(day+"T00:00:00Z")+days*86400000).toISOString().slice(0,10);
 export const monthEnd = (day:string) => new Date(Date.UTC(Number(day.slice(0,4)),Number(day.slice(5,7)),0)).toISOString().slice(0,10);
 export function weekOf(day:string){const date=new Date(day+"T00:00:00Z");return addDays(day,-((date.getUTCDay()+6)%7));}
 export const money = (cents:number) => (cents/100).toLocaleString("zh-CN",{maximumFractionDigits:2});
-export function shoppingCost(amount:number,previous:number,rate:number){return Math.ceil((previous+amount)/rate)-Math.ceil(previous/rate);}
+// Round the monthly total only once, even when a tier is split across several orders.
+function shoppingTotal(cents:number,rate:number,tiers?:ShoppingTiers){
+  if(!tiers)return Math.ceil(cents/rate);
+  const {widthCents,steps}=tiers;
+  if(cents>widthCents*steps.length || cents<0)throw new RangeError("购物金额超出计价范围");
+  let total=0;
+  for(const price of steps){
+    if(cents<=widthCents)return total+Math.ceil(cents*price/widthCents);
+    total+=price;
+    cents-=widthCents;
+  }
+  return total;
+}
+export function shoppingCost(amount:number,previous:number,rate:number,tiers?:ShoppingTiers){
+  return shoppingTotal(previous+amount,rate,tiers)-shoppingTotal(previous,rate,tiers);
+}
 
 export const ACTIVITY_KEYS = ["english-reading","housework","badminton","english-class"] as const;
 const ActivityKeySchema = z.union([z.enum(ACTIVITY_KEYS), z.string().uuid()]);

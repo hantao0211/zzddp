@@ -66,7 +66,7 @@ export class ReadingHTTP{
  const image=path.match(/^\/images\/([a-f0-9-]{36})$/);if(image&&req.method==="GET"){const data=this.store.image(image[1]);await sendPrivatePhoto(req,res,data,url.searchParams.get("size"),studyPreview(this.store.db,url,"reading",image[1]));return;}
  if(path==="/reward-timers"&&req.method==="GET"){send(res,{items:this.store.redemptions(viewer).filter(r=>r.durationMinutes)});return;}
  const rewardTimer=path.match(/^\/redemptions\/([a-f0-9-]{36})\/timer$/);if(rewardTimer&&req.method==="POST"){send(res,this.store.shop.timers.change(rewardTimer[1],await body(),viewer));return;}
- if(path==="/redemptions"&&req.method==="POST"){const v=RedemptionInputSchema.parse(await body());send(res,this.store.redeem(v.id,v.rewardId,viewer,{revision:v.revision,quote:v.quote,amountCents:v.amountCents}));return;}
+ if(path==="/redemptions"&&req.method==="POST"){const v=RedemptionInputSchema.parse(await body());send(res,this.store.redeem(v.id,v.rewardId,viewer,{revision:v.revision,quote:v.quote,expectedCost:v.expectedCost,amountCents:v.amountCents}));return;}
  if(path==="/activities"&&req.method==="POST"){send(res,this.store.activities.submit(await body(),viewer));return;}
  const activity=path.match(/^\/activities\/([a-f0-9-]{36})$/);if(activity&&req.method==="PATCH"){const v=z.object({status:z.enum(["approved","rejected"]),note:z.string().trim().max(300).default("")}).strict().parse(await body());send(res,this.store.activities.decide(activity[1],v.status,v.note,viewer));return;}
  if(path==="/wishes"&&req.method==="POST"){send(res,this.store.submitWish(await body(),viewer));return;}

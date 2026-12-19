@@ -162,3 +162,11 @@
 .redemption-record .redemption-facts { margin: 0 0 10px; }
 .redemption-record .economy-actions { margin-bottom: 10px; }
 .reading-redemption-history[open] > summary { margin-bottom: 4px; }
+
+.tier-quote { display: grid; gap: 6px; font-size: 14px; font-variant-numeric: tabular-nums; }
+.tier-quote p { margin: 0; }
+.tier-quote ol { display: grid; grid-template-columns: repeat(auto-fit,minmax(min(45px,18%),1fr)); gap: 4px; padding: 0; margin: 0; list-style: none; }
+.tier-quote li { padding: 6px 0; text-align: center; font-size: 12px; border-radius: 9px; background: var(--bg); }
+.tier-quote b { display: block; font-size: 14px; }
+.tier-quote .tier-current { color: var(--accent-dark); background: var(--accent-soft); box-shadow: inset 0 0 0 1px currentColor; }
+.tier-quote small { color: var(--muted); font-size: 13px; }

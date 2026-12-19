@@ -35,6 +35,7 @@ export function RewardTerms({reward:r,history=false}:{reward:Terms;history?:bool
       <TermRow label="申请截止">{offerDate(r.expiresOn)}</TermRow>
       {!!r.version && !("legacy" in r && r.legacy) && <TermRow label="使用期限">家长同意后 {r.useDays} 天内使用</TermRow>}
       {!!r.valueCents&&<TermRow label="单次上限">{money(r.valueCents)} 元</TermRow>}
+      {r.tiers&&history&&<TermRow label="分档计价">每 {money(r.tiers.widthCents)} 元一档，依次为 {r.tiers.steps.join("、")} 个小脚步。每月累计按比例向上取整。</TermRow>}
       {r.kind==="shopping"&&r.monthlyBudgetCents!=null&&<TermRow label="每月额度">{money(r.monthlyBudgetCents)} 元</TermRow>}
       {!!r.version&&!history&&<TermRow label="当前约定">第{r.version}版</TermRow>}
     </dl>
