@@ -220,6 +220,12 @@ try {
     await page.locator("button::-p-text(15分钟小练习)").click();
     await page.locator(".practice-history-row").click();
     await page.waitForSelector(".practice-parts");
+    const headings=await page.$eval(".practice-dialog",dialog=>{
+      const row=dialog.querySelector(".practice-results article > header");
+      return [getComputedStyle(dialog.querySelector(":scope > header")).position,
+        getComputedStyle(row).position,getComputedStyle(row).backgroundColor];
+    });
+    assert.deepEqual(headings,["sticky","static","rgba(0, 0, 0, 0)"]);
     assert.equal((await page.$$(".practice-parts li")).length,5);
     assert.match(await page.$eval('.practice-parts li[data-verdict="wrong"]',el=>el.textContent),/（3）第2空.*应填 9/);
     await page.locator("details.xb-paper-marks summary").click();
