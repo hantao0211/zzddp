@@ -168,17 +168,22 @@ function SheetRow({item:p,open}:{item:PracticeView;open:()=>void}){
  const blank=answers?.filter(a=>a.verdict==="blank").length??0;
  const review=!!answers&&(pending>0||blank>0||!p.result?.scopeComplete);
  const state=review?"review":p.status==="graded"?"done":p.status;
- const status=review?"待核对":p.status==="graded"?"已批改":p.status==="ready"?"待交卷":sheetStatus(p);
+ const status=review?"待核对":p.status==="graded"?"已批改":p.status==="ready"?"待交卷"
+   :p.status==="generating"?"出题中":p.status==="failed"&&p.paper?"批改中断":sheetStatus(p);
  const summary=[correct&&`答对 ${correct} 题`,wrong&&`${wrong} 题需订正`,pending&&`${pending} 题待确认`,blank&&`${blank} 题未作答`].filter(Boolean).join(" · ");
+ const compactSummary=p.rewarded>0 && [correct,wrong,pending,blank].filter(Boolean).length>2
+   ? [correct&&`对 ${correct}`,wrong&&`错 ${wrong}`,pending&&`待核 ${pending}`,blank&&`未答 ${blank}`].filter(Boolean).join(" · ") : "";
  return <button type="button" className="practice-history-row" data-status={state} aria-haspopup="dialog" onClick={open}>
    <span className="practice-sheet-meta">
      <b>{p.subject}</b><span>{p.date} · {sheetCode(p.id)}</span>
      <span className={room.sheetState} data-state={state}>{status}</span>
    </span>
-   {p.paper&&<strong>{p.paper.title}</strong>}
-   {p.status==="ready"&&p.expiresOn&&<span className="practice-sheet-info"><Clock3 size={14}/>交卷截止 {p.expiresOn}（含当天）</span>}
+   <strong>{p.paper?.title || [p.profileLabel,p.subject+"课内小练习"].filter(Boolean).join(" · ")}</strong>
+   {(p.status==="ready"||p.status==="expired")&&p.expiresOn&&<span className="practice-sheet-info"><Clock3 size={14}/>交卷截止 {p.expiresOn}（含当天）</span>}
    {(!!summary||p.rewarded>0)&&<span className="practice-sheet-info">
-     {summary&&<span>{summary}</span>}{p.rewarded>0&&<RewardAmount value={p.rewarded}/>}
+     {summary&&<span className={compactSummary?"practice-counts-full":undefined}>{summary}</span>}
+     {compactSummary&&<span className="practice-counts-short">{compactSummary}</span>}
+     {p.rewarded>0&&<RewardAmount value={p.rewarded}/>}
    </span>}
    <ChevronRight size={18} aria-hidden="true"/>
  </button>;

@@ -165,6 +165,45 @@ try {
     }
     console.log("Practice detail OK",width);
   }
+  // Status, title length and pagination must not change the card size.
+  {
+    const old=items.slice();
+    const mixed=["ready","ready","graded","graded","generating","expired","graded"];
+    items.splice(0,items.length,...mixed.map((status,i)=>({
+      ...old[0],id:(20000000+i)+"-1111-4111-8111-111111111111",status,
+      paper:status==="generating"?null:{...old[0].paper,title:i%2?"四年级上册语文课内错题针对性练习（5题，预计14分钟，仅复习来源错题）":"数学运算练习"},
+      subject:i%2?"语文":"数学",rewarded:i===2||i===3?2:0,
+      result:status==="graded"?{scopeComplete:true,answers:(i===3?["correct","wrong","uncertain","blank"]:["correct","wrong"]).map(verdict=>({verdict}))}:null
+    })));
+    await page.setViewport({width:390,height:844,isMobile:true,hasTouch:true});
+    await page.goto(origin+"/?studyDate="+date,{waitUntil:"domcontentloaded",timeout:80000});
+    await page.locator("button::-p-text(15分钟小练习)").click();
+    await page.locator(".practice-expired-toggle input").click();
+    await page.waitForSelector('.practice-history-row[data-status="expired"]');
+    const sizes=()=>page.evaluate(()=>Array.from(document.querySelectorAll(".practice-history-row")).map(row=>{
+      const rect=row.getBoundingClientRect();
+      return {height:rect.height,overflow:row.scrollWidth-row.clientWidth,
+        bottom:row.querySelector(".practice-sheet-info")?.getBoundingClientRect().bottom-rect.top};
+    }));
+    for(const width of [320,390,430,700,768,1024]){
+      await page.setViewport({width,height:844,isMobile:true,hasTouch:true});
+      await page.evaluate(async()=>{await document.fonts.ready;});
+      const cards=await sizes();
+      assert.equal(cards.length,6);
+      assert.ok(cards.every(c=>Math.abs(c.height-cards[0].height)<1 && c.overflow<=1),JSON.stringify(cards));
+      assert.ok(cards.every(c=>!c.bottom||Math.abs(c.bottom-cards[0].bottom)<1),JSON.stringify(cards));
+      await page.waitForSelector(".practice-pages button:last-child:enabled");
+      await page.evaluate(()=>document.querySelector(".practice-pages button:last-child").click());
+      await page.waitForFunction(()=>document.querySelectorAll(".practice-history-row").length===1);
+      const [last]=await sizes();
+      assert.ok(Math.abs(last.height-cards[0].height)<1,JSON.stringify({width,cards,last}));
+      await page.waitForSelector(".practice-pages button:first-child:enabled");
+      await page.evaluate(()=>document.querySelector(".practice-pages button:first-child").click());
+      await page.waitForSelector('.practice-history-row[data-status="expired"]');
+      console.log("Uniform practice cards",width,cards[0].height);
+    }
+    items.splice(0,items.length,...old);
+  }
   // One wrong blank in a two-blank subquestion. The heading must not get a cross.
   {
     const original=items[0];
@@ -181,10 +220,10 @@ try {
     await page.locator("button::-p-text(15分钟小练习)").click();
     await page.locator(".practice-history-row").click();
     await page.waitForSelector(".practice-parts");
-    assert.equal((await page.$(".practice-parts li")).length,5);
+    assert.equal((await page.$$(".practice-parts li")).length,5);
     assert.match(await page.$eval('.practice-parts li[data-verdict="wrong"]',el=>el.textContent),/（3）第2空.*应填 9/);
     await page.locator("details.xb-paper-marks summary").click();
-    const marks=await page.$eval(".xb-paper-marks figure b",els=>els.map(el=>[el.textContent,el.style.left,el.ariaLabel]));
+    const marks=await page.$$eval(".xb-paper-marks figure b",els=>els.map(el=>[el.textContent,el.style.left,el.ariaLabel]));
     assert.deepEqual(marks.map(m=>m[0]),["✓","✓","✓","×","✓"]);
     assert.match(marks[3][2],/（3）第2空/);
     assert.equal(marks[3][1],"74%");
@@ -197,7 +236,7 @@ try {
     await page.waitForFunction(()=>window.savedMarks.length===5);
     assert.deepEqual(await page.evaluate(()=>window.savedMarks),marks.map(m=>m[0]));
     await page.locator(".xb-mark-actions button:first-child").click();
-    assert.equal((await page.$(".xb-paper-marks figure b")).length,0);
+    assert.equal((await page.$$(".xb-paper-marks figure b")).length,0);
     items[0]=original;
     console.log("Per-blank results, original overlay, saved JPEG and unmarked original OK");
   }
