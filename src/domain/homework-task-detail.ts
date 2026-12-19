@@ -68,8 +68,19 @@ export function homeworkTaskDetail(snapshot: HomeworkSnapshot, original: DailyRe
   }
   const homework = resolve([...task.evidence, ...taskUploadReceipt(snapshot,task).uploads.flatMap(u=>u.files.filter(f=>f.stored).flatMap(f=>f.pages.map(p=>({fileId:p.id,page:p.number,excerpt:"上传时已指定给这项作业。"}))))], "homework");
   const review=reviewConcerns(taskSubmission(task)==="self"?[]:task.missing,homework.photos);
-  return { requirement: assignmentRequirement(task.requirement) || task.title, ...review, homework,
-    memo: resolve(task.memoEvidence, "memo"), parts: task.writtenCompletion?.parts.filter(p => p.status !== "answered") || [] };
+  const check = task.writtenCompletion;
+  const parts = check?.parts.filter(p => p.status !== "answered") || [];
+  // A generic OCR warning can coexist with a complete check of the writing.
+  // Keep separate scope concerns and any unreviewed photo in the full view.
+  const onlyBlanks = check?.version === "written-v2" && check.status === "incomplete" && check.scopeComplete === true
+    && parts.length > 0 && parts.every(p => p.status === "blank")
+    && (task.coverage === "complete" || (task.coverage === "uncertain" && task.missing.length > 0))
+    && task.missing.every(text => text.trim() === genericBlur)
+    && !homework.unavailable && homework.photos.length > 0
+    && homework.photos.every(photo => check.parts.some(p => p.evidence.fileId === photo.pageId))
+    && check.parts.every(p => homework.photos.some(photo => photo.pageId === p.evidence.fileId));
+  return { requirement: assignmentRequirement(task.requirement) || task.title, ...review, homework, onlyBlanks, parts,
+    memo: resolve(task.memoEvidence, "memo") };
 }
 
 /** Link one completion concern to a unique reviewed answer on its own page. */

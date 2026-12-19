@@ -74,3 +74,24 @@ test("an unknown page never links to a different photo or hides a separate missi
   assert.deepEqual(unclearAreas,[{number:0,photo:undefined,locations:["第5页 · 第2空"]}]);
   assert.deepEqual(concerns,["作业照片第6页未上传。","第4题未作答、另有一处模糊。","照片1第1页：第6题模糊。"]);
 });
+
+test("show only located blanks when all pages have a writing check, even with a generic OCR warning", () => {
+  const s = fixture(), task = s.report!.tasks[0];
+  task.title = "阅读练习"; task.requirement = "完成阅读练习"; task.format = "written";
+  task.coverage = "uncertain";
+  task.missing = ["照片有关键内容看不清，暂时无法检查；不需要补拍封面。"];
+  task.writtenCompletion = {version:"written-v2",status:"incomplete",scopeComplete:true,reason:"漏答一处",parts:[
+    {label:"阅读第一题",status:"answered",evidence:ev("first-page","有浅色铅笔字",2)},
+    {label:"阅读第二题",status:"blank",evidence:ev("second-page","空白",2)}
+  ]};
+  const detail = () => homeworkTaskDetail(s,task);
+  assert.equal(detail().onlyBlanks,true);
+  assert.deepEqual(detail().parts.map(p=>p.label),["阅读第二题"]);
+  task.missing.push("末页未拍到");
+  assert.equal(detail().onlyBlanks,false);
+  task.missing.pop();
+  task.writtenCompletion.parts[0].status="unclear";
+  assert.equal(detail().onlyBlanks,false);
+  task.writtenCompletion.parts.shift();
+  assert.equal(detail().onlyBlanks,false, "an unchecked page still needs the full explanation");
+});

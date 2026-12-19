@@ -76,3 +76,7 @@
 .hw-holiday-records summary{cursor:pointer;font-size:.94rem;color:var(--accent);padding:10px 0}
 .hw-holiday-records>div{display:flex;align-items:center;gap:8px;flex-wrap:wrap;border-top:1px solid var(--border);padding:6px 0}
 .hw-holiday-records>div>button:first-child{text-align:left;overflow-wrap:anywhere;white-space:normal}
+
+.task-status-completion .task-blank-list{padding:0;list-style:none}
+.task-blank-list li{display:grid;grid-template-columns:minmax(0,1fr) auto;align-items:center;gap:10px;padding:6px 0;border-bottom:1px solid var(--theme-border,#eadde5)}
+.task-blank-list li button{margin:0;min-height:44px;white-space:nowrap}
