@@ -223,7 +223,83 @@ test("parent correction preserves original AI result and audit, and a later rete
  assert.equal(f.store.candidates().some(c=>c.origin==="practice"),false);
  }finally{f.close();}});
 test("blank retests remain separate from uncertain and excluded from confirmed pass rates",async()=>{const f=setup();try{const source=f.seed(),ai=fakeAI("blank"),worker=new PracticeWorker(f.store,()=>ai.ai),p=f.store.create("数学",child);await worker.tick();f.store.submit(p.id,{photos:[{name:"空白答卷",image:jpeg()}]},child);await worker.tick();const s=f.store.stats(source,"curricular");assert.equal(s.blank,3);assert.equal(s.uncertain,0);assert.equal(s.passRate,null);assert.equal(s.lastVerdict,"blank");assert.equal(f.reading.balance(),0);}finally{f.close();}});
-test("failed generation requires parent retry, remains bounded, and never publishes unverified questions",async()=>{const f=setup();try{f.seed();const good=fakeAI(),bad:StructuredAI={async run(task,schema,metadata,images){if(task==="verify_practice")return schema.parse({approved:false,checks:[]});return good.ai.run(task,schema,metadata,images);}},worker=new PracticeWorker(f.store,()=>bad),p=f.store.create("数学",child);await worker.tick();assert.equal(f.store.view(p.id).status,"failed");assert.equal(f.store.view(p.id).paper,null);assert.equal(await worker.tick(),false);assert.throws(()=>f.store.retry(p.id,child),/家长/);f.store.retry(p.id,parent);await worker.tick();assert.equal(f.store.view(p.id).retryAllowed,false);assert.throws(()=>f.store.retry(p.id,parent),/上限/);assert.equal(good.calls.length,2);assert.equal(f.reading.balance(),0);}finally{f.close();}});
+for(const mode of ["accept","refuse","tamper","mismatch"] as const){
+ test("practice repairs only rejected IDs and verifies the assembled sheet: "+mode,async()=>{
+  const f=setup();
+  try{
+   f.seed();const p=f.store.create("数学",child),base=fakeAI();
+   let checks=0,repairs=0,scope="",original:PracticePaper;
+   const ai:StructuredAI={async run(task,schema,metadata:any,images){
+    if(task==="generate_practice"&&!metadata.repair){
+     scope=metadata.scopeRule;
+     assert.match(scope,/课内的来源错题/);
+     assert.match(metadata.currentScope,/仅复习来源/);
+     original=await base.ai.run(task,PracticePaperSchema,metadata,[]);
+     original.questions[1].question="先算加法，再进行尚未学过的额外运算。";
+     return schema.parse(original);
+    }
+    if(task==="generate_practice"){
+     repairs++;
+     assert.equal(metadata.scopeRule,scope);
+     assert.deepEqual(metadata.repair.map((r:any)=>r.question.id),["q2"]);
+     const q=original.questions[1];
+     return schema.parse({questions:[{...q,id:mode==="tamper"?"q1":q.id,question:"1+1等于几？",explanation:"两个1相加等于2。"}]});
+    }
+    assert.equal(task,"verify_practice");
+    assert.equal(metadata.scopeRule,scope);
+    assert.match(metadata.instructions,/不能额外要求约成最简分数/);
+    checks++;
+    if(checks===2){
+     assert.deepEqual(metadata.candidate.questions[0],original.questions[0]);
+     assert.deepEqual(metadata.candidate.questions[2],original.questions[2]);
+     assert.equal(metadata.candidate.questions[1].question,"1+1等于几？");
+    }
+    const pass=checks===2&&mode==="accept";
+    const answers=metadata.candidate.questions.map((q:any)=>({
+     questionId:mode==="mismatch"?"q1":q.id,correct:q.id!=="q2"||pass,
+     reason:"模拟范围检查",issue:"scope",
+    }));
+    return schema.parse({approved:pass,checks:answers.reverse()});
+   }};
+   const worker=new PracticeWorker(f.store,()=>ai);
+   await worker.tick();
+   const view=f.store.view(p.id);
+   assert.equal(view.status,mode==="accept"?"ready":"failed",view.note);
+   assert.equal(checks,mode==="accept"||mode==="refuse"?2:1);
+   assert.equal(repairs,mode==="mismatch"?0:1);
+   if(mode==="refuse")assert.match(view.note,/第 2 题超出已确认的学习范围/);
+   if(mode!=="accept"){assert.equal(view.paper,null);assert.equal(view.rewardEligible,false);assert.equal(view.rewardPoints,0);}
+   assert.equal(f.reading.balance(),0);
+  }finally{f.close();}
+ });
+}
+
+test("pre-fix scope rejection can reuse the second draft once, only on a parent request",async()=>{
+ const f=setup();
+ try{
+  f.seed();const p=f.store.create("数学",child),row=f.store.row(p.id),base=fakeAI();
+  const draft=await base.ai.run("generate_practice",PracticePaperSchema,{subject:"数学",mistakes:JSON.parse(row.sources)},[]);
+  const cache=f.store.db.prepare("INSERT INTO analysis_cache VALUES(?,?)");
+  cache.run("practice-generate-v1:"+p.id+":2",JSON.stringify(draft));
+  cache.run("practice-verify-v2:"+p.id+":2:old",JSON.stringify({approved:false,checks:[]}));
+  f.store.db.prepare("UPDATE practice_tasks SET status='failed',attempts=2 WHERE id=?").run(p.id);
+  const worker=new PracticeWorker(f.store,()=>base.ai);base.calls.length=0;
+  assert.equal(await worker.tick(),false);
+  assert.equal(f.store.view(p.id).retryAllowed,true);
+  assert.throws(()=>f.store.retry(p.id,child),/家长/);
+  f.store.retry(p.id,parent);
+  assert.throws(()=>f.store.retry(p.id,parent),/上限/);
+  await worker.tick();
+  assert.deepEqual(base.calls,["verify_practice"]);
+  assert.equal(f.store.view(p.id).status,"ready");
+  assert.deepEqual(JSON.parse(f.store.row(p.id).paper!),draft);
+  assert.equal(f.reading.balance(),0);
+  assert.equal(f.store.create("数学",child).id,p.id);
+  assert.equal(f.store.db.prepare("SELECT count(*) n FROM analysis_cache WHERE key=?").get("practice-verify-v2:"+p.id+":2:old")!.n,1);
+ }finally{f.close();}
+});
+
+test("failed generation requires parent retry, remains bounded, and never publishes unverified questions",async()=>{const f=setup();try{f.seed();const good=fakeAI(),bad:StructuredAI={async run(task,schema,metadata,images){if(task==="verify_practice")return schema.parse({approved:false,checks:[]});return good.ai.run(task,schema,metadata,images);}},worker=new PracticeWorker(f.store,()=>bad),p=f.store.create("数学",child);await worker.tick();assert.equal(f.store.view(p.id).status,"failed");assert.equal(f.store.view(p.id).paper,null);assert.equal(await worker.tick(),false);assert.throws(()=>f.store.retry(p.id,child),/家长/);f.store.retry(p.id,parent);await worker.tick();assert.equal(f.store.view(p.id).retryAllowed,true);f.store.retry(p.id,parent);await worker.tick();assert.equal(f.store.view(p.id).retryAllowed,false);assert.throws(()=>f.store.retry(p.id,parent),/上限/);assert.equal(good.calls.length,3);assert.equal(f.reading.balance(),0);}finally{f.close();}});
 test("invalid grading is not cached; a parent retry can recover without a new upload",async()=>{const f=setup();try{f.seed();const good=fakeAI();let malformed=true;const ai:StructuredAI={async run(task,schema,metadata,images){const v:any=await good.ai.run(task,schema,metadata,images);if(task==="grade_practice"&&malformed)v.answers[0].questionId="invented";return v;}},worker=new PracticeWorker(f.store,()=>ai),p=f.store.create("数学",child);await worker.tick();f.store.submit(p.id,{photos:[{name:"答卷",image:jpeg()}]},child);await worker.tick();assert.equal(f.store.view(p.id).status,"failed");malformed=false;f.store.retry(p.id,parent);await worker.tick();assert.equal(f.store.view(p.id).status,"graded");assert.equal(f.reading.balance(),2);assert.equal(f.store.photos(p.id).length,1);}finally{f.close();}});
 import {CurriculumStore} from "../src/server/practice/materials";
 import {PracticeHTTP} from "../src/server/practice/http";
@@ -885,7 +961,7 @@ for(const approved of [true,false])test(`legacy draft is rechecked once with com
   const draft=await provider.ai.run("generate_practice",PracticePaperSchema,{subject:"数学",mistakes:sources},[]);
   const old=JSON.stringify({approved:false,checks:[]});f.homework.db.prepare('INSERT INTO analysis_cache VALUES(?,?)').run(`practice-generate-v1:${p.id}:1`,JSON.stringify(draft));f.homework.db.prepare('INSERT INTO analysis_cache VALUES(?,?)').run(`practice-verify-v1:${p.id}:1`,old);f.homework.db.prepare("UPDATE practice_tasks SET status='failed',attempts=1 WHERE id=?").run(p.id);
   f.store.retry(p.id,parent);const called:string[]=[];const ai:StructuredAI={async run(task,schema,metadata:any){called.push(task);assert.equal(task,"verify_practice","saved draft must not be regenerated");assert.deepEqual(metadata.candidate,draft);assert.equal(metadata.sourceMistakes[0].answer,"2");assert.equal(metadata.sourceMistakes[0].retest.attempts,0);return schema.parse({approved,checks:draft.questions.map(q=>({questionId:q.id,correct:approved,reason:approved?"来源证据完整，独立解答一致。":"独立解答与候选答案不同，仍拒绝。"}))});}};
-  await new PracticeWorker(f.store,()=>ai).tick();assert.deepEqual(called,["verify_practice"]);assert.equal(f.store.view(p.id).status,approved?"ready":"failed");if(!approved){assert.equal(f.store.view(p.id).paper,null);assert.equal(f.store.view(p.id).retryAllowed,false);}
+  await new PracticeWorker(f.store,()=>ai).tick();assert.deepEqual(called,["verify_practice"]);assert.equal(f.store.view(p.id).status,approved?"ready":"failed");if(!approved){assert.equal(f.store.view(p.id).paper,null);assert.equal(f.store.view(p.id).retryAllowed,true);}
   assert.equal(f.homework.db.prepare('SELECT result FROM analysis_cache WHERE key=?').get(`practice-verify-v1:${p.id}:1`)!.result,old);assert.equal(f.homework.db.prepare("SELECT count(*) n FROM analysis_cache WHERE key LIKE ?").get(`practice-verify-v2:${p.id}:2:%`)!.n,1);assert.equal(f.reading.balance(),0);
  }finally{f.close();}
 });

@@ -35,6 +35,13 @@ try {
     if(u.origin!==origin)return r.abort();
     if(!p.startsWith("/assistant-api/"))return r.continue();
     const send=data=>r.respond({contentType:"application/json",body:JSON.stringify(data)});
+    if(p.endsWith("/retry")){
+      assert.equal(viewer.role,"parent");
+      assert.equal(items[0].status,"failed");
+      assert.ok(items[0].retryAllowed);
+      items[0]={...items[0],status:"queued",note:"",retryAllowed:false};
+      return send(items[0]);
+    }
     if(p.endsWith("/submit")){
       const body=JSON.parse(r.postData());
       posted.push(body);
@@ -63,7 +70,7 @@ try {
     await page.setViewport({width,height:844,isMobile:width<600,hasTouch:width<600});
     await page.emulateMediaFeatures([{name:"prefers-color-scheme",value:width===430||width===320?"dark":"light"}]);
     await page.goto(origin+"/?studyDate="+date);
-    await (await page.waitForSelector("button::-p-text(15分钟小练习)",{visible:true})).click();
+    await page.locator("button::-p-text(15分钟小练习)").click();
     await page.waitForSelector(".practice-history-row");
     const expiredToggle=".practice-expired-toggle input";
     assert.equal(await page.$eval(expiredToggle,el=>el.checked),false);
@@ -158,12 +165,40 @@ try {
     }
     console.log("Practice detail OK",width);
   }
+  const sample=items[0];
+  for(const role of ["child","parent","limit"]){
+    await page.goto("about:blank");
+    viewer.role=role==="child"?"child":"parent";
+    items[0]={...sample,status:"failed",paper:null,stage:"generation",attempts:role==="limit"?3:2,
+      retryAllowed:role!=="limit",note:"这次题目未通过独立校验，未发布练习；请家长稍后重试。"};
+    await page.setViewport({width:390,height:844,isMobile:true,hasTouch:true});
+    await page.goto(origin+"/?studyDate="+date);
+    await page.locator("button::-p-text(15分钟小练习)").click();
+    await page.locator(".practice-history-row[data-status=failed]").click();
+    await page.waitForSelector(".practice-dialog[open]");
+    const text=await page.$eval(".practice-dialog",el=>el.textContent);
+    assert.doesNotMatch(text,/现在完成|小脚步|稍后重试/);
+    assert.match(text,role==="limit"?/已达出题上限/:role==="child"?/请家长重新出题/:/重新出题/);
+    assert.equal(!!await page.$(".practice-dialog .button.primary"),role==="parent");
+    await page.click('[aria-label="关闭小练习"]');
+    await page.click(".practice-launch > button:first-child");
+    await page.waitForSelector(".practice-subjects");
+    const selector=".practice-subjects article:last-of-type button";
+    assert.equal(await page.$eval(selector,b=>b.textContent),role==="parent"?"重新出题":"今日题单");
+    if(role==="parent"){
+      await page.click(selector);
+      await page.waitForSelector(".practice-dialog[open] .practice-writing");
+      assert.equal(await page.$(".practice-dialog .practice-daily-reward"),null);
+    }
+  }
+  items[0]=sample;
+  console.log("Practice generation retry UI OK");
   items.push(...Array.from({length:12},(_,i)=>({...items[0],id:(10000000+i)+"-1111-4111-8111-111111111111",
     date:"2026-12-01",status:i<6?"ready":"graded"})));
   for(const width of [320,390,1024]){
     await page.setViewport({width,height:844,isMobile:width<600,hasTouch:width<600});
     await page.goto(origin+"/?studyDate="+date);
-    await (await page.waitForSelector("button::-p-text(15分钟小练习)",{visible:true})).click();
+    await page.locator("button::-p-text(15分钟小练习)").click();
     const prev=".practice-pages button:first-child",next=".practice-pages button:last-child";
     const checkPage=async (n,total,count)=>page.waitForFunction((n,total,count)=>
       document.querySelector(".practice-pages span")?.textContent===n+" / "+total&&
@@ -200,7 +235,7 @@ try {
   items.splice(2);
   await page.setViewport({width:390,height:844,isMobile:true,hasTouch:true});
   await page.goto(origin+"/?studyDate="+date);
-  await (await page.waitForSelector("button::-p-text(15分钟小练习)",{visible:true})).click();
+  await page.locator("button::-p-text(15分钟小练习)").click();
   const add=async (numbers,camera=true,scan=false)=>page.evaluate(async(ns,camera,scan)=>{
     const input=document.querySelector(scan?'.practice-launch input[aria-label="选择答卷照片"]':".practice-upload input"+(camera?"[capture]":":not([capture])"));
     const transfer=new DataTransfer();

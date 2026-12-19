@@ -22,6 +22,7 @@ import type { HomeworkScopeSource } from "@/domain/homework-scope";
 import type {StudentProfileView} from "@/domain/student-profile";
 const call=(path:string,value?:unknown,method="POST")=>accountRequest("learning/practice/"+path,value,method);
 const message=(e:unknown)=>e instanceof Error?e.message:"操作未完成，请稍后重试。";
+const sheetStatus=(p:PracticeView)=>!p.paper&&p.status==="failed"?"出题未成功":labels[p.status];
 const labels={expired:"已过期",queued:"排队中",generating:"正在出题与校验",ready:"题单已准备好",grading:"正在批改",graded:"批改已完成",failed:"处理尚未完成"};
 type State=ReturnType<typeof practiceHistory<PracticeView>> & {offer:PracticeOffer;nextPoints:number;rewardRules:import("@/domain/reward-settings").PracticeRewardRules;today:string;viewer:{id:string;role:string};profile:StudentProfileView|null;subjects:{subject:PracticeSubject;curricular:number;extracurricular:number;unknown:number;pendingSources?:HomeworkScopeSource[];rewardEligible:boolean}[]};
 export function PracticeCenter({active=true,openSource}:{active?:boolean;openSource?:(source:HomeworkScopeSource)=>void}){const activeRef=useRef(active);activeRef.current=active;const[data,setData]=useState<State|null>(null),[selected,setSelected]=useState<string|null>(null),[busy,setBusy]=useState(false),[error,setError]=useState(""),[notice,setNotice]=useState("");const live=useRef(true),earned=useRef(""),reading=useRef<AbortController|null>(null);
@@ -106,17 +107,18 @@ export function PracticeCenter({active=true,openSource}:{active?:boolean;openSou
          <p>{data.profile?`${data.profile.grade}年级第${data.profile.semester}学期 · 只用课内错题`:"请家长先填写学习档案"}</p>
          {data.subjects.map(s=>{
            const existing=available.find(p=>p.subject===s.subject&&p.date===data.today);
+           const retry=parent&&existing?.retryAllowed&&!existing.paper;
            return <article key={s.subject}>
              <h3>{s.subject}</h3>
              <div>{s.curricular} 道课内错题{s.unknown>0&&<small>{s.unknown} 道待分类</small>}</div>
              <button className="button primary" disabled={busy||!existing&&(!s.curricular||!data.profile)}
                onClick={()=>{
-                 if(existing){select(existing.id);return;}
+                 if(existing&&!retry){select(existing.id);return;}
                  setBusy(true);setError("");
-                 void call("generate",{subject:s.subject}).then(async p=>{select(p.id);await load({...query.current,page:1,onlyReady:false});})
+                 void (retry?call("items/"+existing.id+"/retry",{}):call("generate",{subject:s.subject})).then(async p=>{select(p.id);await load({...query.current,page:1,onlyReady:false});})
                    .catch(e=>setError(message(e))).finally(()=>setBusy(false));
                }}>
-               {existing?"今日题单":s.curricular?"开始出题":"暂无错题"}
+               {retry?"重新出题":existing?"今日题单":s.curricular?"开始出题":"暂无错题"}
              </button>
              {s.pendingSources?.length && openSource ? <details className="practice-scope-sources">
                <summary>查看待补归属的原作业</summary>
@@ -166,7 +168,7 @@ function SheetRow({item:p,open}:{item:PracticeView;open:()=>void}){
  const blank=answers?.filter(a=>a.verdict==="blank").length??0;
  const review=!!answers&&(pending>0||blank>0||!p.result?.scopeComplete);
  const state=review?"review":p.status==="graded"?"done":p.status;
- const status=review?"待核对":p.status==="graded"?"已批改":p.status==="ready"?"待交卷":labels[p.status];
+ const status=review?"待核对":p.status==="graded"?"已批改":p.status==="ready"?"待交卷":sheetStatus(p);
  const summary=[correct&&`答对 ${correct} 题`,wrong&&`${wrong} 题需订正`,pending&&`${pending} 题待确认`,blank&&`${blank} 题未作答`].filter(Boolean).join(" · ");
  return <button type="button" className="practice-history-row" data-status={state} aria-haspopup="dialog" onClick={open}>
    <span className="practice-sheet-meta">
@@ -216,9 +218,10 @@ function PracticeDetail({item:p,parent,close,refresh,rewardRules,offer}:{offer:P
        <button className="icon-button" disabled={busy} aria-label="关闭小练习" onClick={close}><X/></button>
      </div>
    </header>
-   <div className="reading-dialog-body"><p>{p.date} · {p.profileLabel}{!preparing&&" · "+labels[p.status]}</p>
+   <div className="reading-dialog-body"><p>{p.date} · {p.profileLabel}{!preparing&&" · "+sheetStatus(p)}</p>
  {preparing&&<PracticeWritingStatus queued={p.status==="queued"}/>}
- {p.note&&<p className="practice-status-note">{p.note}</p>}{error&&<p className="form-error" role="alert">{error}</p>}{p.status==="expired"?<p className="reading-muted">出卷后 14 天内未交卷，已过期。可以回看题目，如需练习请使用新题单。</p>:p.rewarded>0?<p className="reading-notice"><Check size={18}/>完成奖励已到账 <StepAmount value={p.rewarded} signed/></p>:p.rewardSettled?<p className="reading-muted">本份已计入完成记录，未额外发放小脚步。</p>:p.status==="grading"||p.photos.length>0?<p className="reading-muted">按交卷日结算，确认完成后显示本份奖励。</p>:!p.rewardEligible?<p className="reading-muted">今天下一份不加小脚步，仍记录完成。</p>:<p className="practice-daily-reward"><strong>现在完成，可得 <EarningAmount value={p.rewardPoints??rewardRules.firstPoints}/></strong><small>完成并交卷即可，不要求全对。</small></p>}
+ {p.note&&<p className="practice-status-note">{!p.paper?p.note.replace("；请家长稍后重试。","。"):p.note}</p>}{error&&<p className="form-error" role="alert">{error}</p>}
+ {p.paper&&(p.status==="expired"?<p className="reading-muted">出卷后 14 天内未交卷，已过期。可以回看题目，如需练习请使用新题单。</p>:p.rewarded>0?<p className="reading-notice"><Check size={18}/>完成奖励已到账 <StepAmount value={p.rewarded} signed/></p>:p.rewardSettled?<p className="reading-muted">本份已计入完成记录，未额外发放小脚步。</p>:p.status==="grading"||p.photos.length>0?<p className="reading-muted">按交卷日结算，确认完成后显示本份奖励。</p>:!p.rewardEligible?<p className="reading-muted">今天下一份不加小脚步，仍记录完成。</p>:<p className="practice-daily-reward"><strong>现在完成，可得 <EarningAmount value={p.rewardPoints??rewardRules.firstPoints}/></strong><small>完成并交卷即可，不要求全对。</small></p>)}
  {p.status==="ready"&&p.expiresOn&&<p className="reading-muted">交卷截止 {p.expiresOn}（含当天）· 有效期 14 天</p>}
  {p.sources.length>0&&<details><summary>这次练习来自哪些错题</summary>{p.sources.map(s=><article className="practice-question-preview" key={s.id}><strong>{s.title}</strong><p>{s.question}</p><p>知识点：{s.knowledgePoints.join("、")}</p>{s.photoUrl&&<PhotoPreviewButton src={s.photoUrl} alt={`${s.title}的来源照片`}>查看来源原图</PhotoPreviewButton>}</article>)}</details>}
  {p.paper && <>
@@ -248,7 +251,9 @@ function PracticeDetail({item:p,parent,close,refresh,rewardRules,offer}:{offer:P
  {!!p.photos.length&&<details><summary>这次对应的答卷 · {p.photos.length}张</summary><div className="practice-photo-grid">{p.photos.map(photo=><PhotoPreviewButton key={photo.id} className="photo-preview-thumbnail" src={"/assistant-api/learning/practice/photos/"+photo.id} alt={photo.name}><StudyImage decoding="async" src={"/assistant-api/learning/practice/photos/"+photo.id+"?size=thumb"} alt={photo.name} loading="lazy" /><span>查看完整答卷</span></PhotoPreviewButton>)}</div></details>}
  <PracticeMarks item={p}/>
  {p.status==="graded"&&p.result&&<section className="practice-results"><h3>逐题结果</h3><p className="reading-muted">复测通过率只统计已确认的对错；待确认的题先核对，不直接算错。</p>{p.result.answers.map((a,i)=><article key={a.questionId} className={"practice-verdict-"+a.verdict}><header><strong>第{i+1}题</strong><span>{{correct:"正确",wrong:"需要订正",blank:"未作答",uncertain:"待确认"}[a.verdict]}</span></header><p>{p.paper?.questions.find(q=>q.id===a.questionId)?.question}</p><p>识别到的作答：{a.studentAnswer||"未填写或未识别清楚"}</p>{a.verdict!=="uncertain"&&<p>参考答案：{a.expectedAnswer}</p>}<p>{a.explanation}</p>{parent&&<button className="text-button" onClick={()=>setReview(a)}>家长核对／更正</button>}</article>)}</section>}
- {parent&&p.status==="failed"&&p.retryAllowed&&<button className="button primary" disabled={busy} onClick={()=>void run(()=>call(`items/${p.id}/retry`,{}),"已重新排队，本轮最多尝试两次。")}><RefreshCw size={18}/>重试未完成处理</button>}{p.status==="failed"&&!parent&&<p className="reading-muted">请家长看看未完成原因并决定是否重试。</p>}{parent&&p.photos.length>0&&!working&&!p.rewarded&&p.rewardEligible&&<button className="text-button" disabled={busy} onClick={()=>{const reason=prompt("请核对完整答卷，说明确认实际完成的依据（这不会把待确认答案改为正确）：");if(reason?.trim())void run(()=>call(`items/${p.id}/complete`,{reason:reason.trim().slice(0,500)}),"已按家长确认记录完成，奖励仍受家长设置的三科合计每日上限限制。");}}>识别有疑问，家长确认实际完成</button>}
+ {parent&&p.status==="failed"&&p.retryAllowed&&<button className="button primary" disabled={busy} onClick={()=>void run(()=>call(`items/${p.id}/retry`,{}),p.paper?"已重新排队批改。":"已重新排队出题。")}><RefreshCw size={18}/>{p.paper?"重试未完成处理":"重新出题"}</button>}
+ {p.status==="failed"&&p.retryAllowed&&!parent&&<p className="reading-muted">{p.paper?"请家长核对后重试。":"可以请家长重新出题。"}</p>}
+ {p.status==="failed"&&!p.paper&&!p.retryAllowed&&<p className="reading-muted">这份题单已达出题上限，可以先做其他题单。</p>}{parent&&p.photos.length>0&&!working&&!p.rewarded&&p.rewardEligible&&<button className="text-button" disabled={busy} onClick={()=>{const reason=prompt("请核对完整答卷，说明确认实际完成的依据（这不会把待确认答案改为正确）：");if(reason?.trim())void run(()=>call(`items/${p.id}/complete`,{reason:reason.trim().slice(0,500)}),"已按家长确认记录完成，奖励仍受家长设置的三科合计每日上限限制。");}}>识别有疑问，家长确认实际完成</button>}
  </div>{preview && p.status!=="expired" && (preview === "worksheet" || parent) && p.paper && <PracticePrintPreview offer={p.status==="ready"?offer:undefined} rewardRules={rewardRules} itemId={p.id} answerItemId={preview === "answers" ? p.id : undefined} paper={p.paper} date={p.date} profileLabel={p.profileLabel} close={() => {
    setPreview(null);
    (preview === "answers" ? answerButton : printButton).current?.focus({ preventScroll: true });
