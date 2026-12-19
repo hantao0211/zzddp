@@ -1,4 +1,6 @@
 import { inkDetailSheet } from "../src/server/practice/exam-ink-detail";
+import { practiceHistoryState } from "../src/server/practice/history";
+
 import { inflateSync } from "node:zlib";
 import { questionFromParts, assembleReadings, cropGeometry } from "../src/server/practice/exam-local-reading";
 import { examDateLabel } from "../src/domain/exam-date";
@@ -33,6 +35,51 @@ import type {Viewer} from "../src/domain/accounts";
 import {HomeworkExecution} from "../src/server/homework/execution";
 const child:Viewer={id:randomUUID(),username:"child",name:"模拟孩子",role:"child"},parent:Viewer={id:randomUUID(),username:"parent",name:"模拟家长",role:"parent"};
 function setup(){const dir=mkdtempSync(join(tmpdir(),"practice-test-"));let now=Date.parse("2026-11-23T10:00:00+08:00");const homework=new HomeworkStore(join(dir,"learning"),()=>now),reading=new ReadingStore(join(dir,"reading"),()=>now);saveStudentProfile(reading,{grade:4,semester:2,region:"模拟地区",school:"模拟学校"},parent.id);const store=new PracticeStore(homework,reading);const seed=(subject="数学",title="课堂练习",id: string=randomUUID())=>{const q={id,kind:"objective",label:"第1题",question:"1+1等于几？",studentAnswer:"3",expectedAnswer:"2",verdict:"wrong",confidence:"high",explanation:"1加1等于2。",knowledgePoints:["整数加法"],cause:"计算错误",causeExplanation:"可能需要重新核对计算。",nextStep:"再算一次。",evidence:[{fileId:"synthetic-page",page:1,excerpt:"模拟"}],sourcePartLabels:[],verification:"agreed"};homework.db.prepare("INSERT INTO grading_mistakes(id,first_date,last_date,subject,title,page_id,payload) VALUES(?,?,?,?,?,?,?)").run(id,reading.today(),reading.today(),subject,title,"synthetic-page",JSON.stringify(q));return id;};return{dir,homework,reading,store,seed,time:(day:string)=>now=Date.parse(day+"T10:00:00+08:00"),close(){homework.close();reading.close();rmSync(dir,{recursive:true,force:true});}};}
+test("practice history filters before pagination, covers older sheets and retains open details",()=>{
+ const f=setup();
+ try {
+   const insert=f.store.db.prepare(`INSERT INTO practice_tasks
+     (id,date,subject,status,stage,profile,sources,paper,actor,created_at,updated_at)
+     VALUES (?,?,'数学',?,'generation','{"grade":4,"semester":2}','[]','{"questions":[]}',?,?,?)`);
+   const ids=Array.from({length:68},(_,i)=>{
+     const day=new Date(Date.parse(f.store.today())-i*86400000).toISOString().slice(0,10);
+     const id=randomUUID();
+     insert.run(id,day,i%2===1&&i<14||i===67?"ready":"graded",child.id,day,day);
+     return id;
+   });
+   function read(query:string) {
+     const state=practiceHistoryState(f.store,new URLSearchParams(query));
+     assert.ok(state.history);
+     return {...state,history:state.history};
+   }
+   assert.equal(practiceHistoryState(f.store,new URLSearchParams()).items.length,60);
+   const first=read("page=1");
+   assert.equal(first.history.pages,12);
+   assert.equal(first.history.total,67);
+   assert.equal(first.history.ready,7);
+   assert.equal(first.history.hasExpired,true);
+   assert.deepEqual(first.items.map(i=>i.id),[1,3,5,7,9,11].map(i=>ids[i]));
+   assert.equal(first.history.pinned[0].id,ids[0]);
+   const last=read("page=999&selected="+ids[5]);
+   assert.deepEqual(last.items.map(i=>i.id),[ids[66]]);
+   assert.ok(last.history.pinned.some(i=>i.id===ids[5]));
+   assert.equal(last.history.page,12);
+   assert.equal(last.history.targets.some(i=>i.id===ids[67]),false);
+   const all=Array.from({length:12},(_,i)=>read("expired=1&page="+(i+1)).items).flat();
+   assert.equal(new Set(all.map(i=>i.id)).size,68);
+   assert.equal(all.at(-1)?.status,"expired");
+   assert.deepEqual(read("page=2&ready=1&expired=1").items.map(i=>i.id),[ids[13]]);
+   f.store.db.prepare("UPDATE practice_tasks SET status='grading' WHERE id=?").run(ids[13]);
+   const changed=read("page=2&ready=1&selected="+ids[13]);
+   assert.equal(changed.history.page,1);
+   assert.ok(changed.history.pinned.some(i=>i.id===ids[13]&&i.status==="grading"));
+   f.time("2027-01-01");
+   assert.equal(read("page=2&ready=1").history.onlyReady,false);
+   assert.equal(read("page=-5").history.page,1);
+   assert.equal(f.reading.balance(),0);
+ } finally { f.close(); }
+});
+
 const jpeg=(n=1)=>Buffer.from([255,216,255,224,n,2,3,4]).toString("base64");
 
 test("homework uploads have a curricular default and an explicit extracurricular choice", () => {

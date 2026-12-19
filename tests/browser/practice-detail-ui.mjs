@@ -10,6 +10,7 @@ try {
   await new Promise(done=>server.listen(0,"127.0.0.1",done));
   const origin = "http://127.0.0.1:" + server.address().port;
   const page = await browser.newPage();
+  const {practiceHistory}=await import("../../src/domain/practice-history.ts");
   page.setDefaultTimeout(6000);
   const date = "2026-12-19";
   const viewer = {id:"test",role:"parent",name:"模拟家长"};
@@ -46,7 +47,10 @@ try {
     if(p.includes("/practice/photos/"))return r.respond({contentType:"image/gif",body:Buffer.from("R0lGODlhAQABAAD/ACwAAAAAAQABAAACADs=","base64")});
     if(p.endsWith("/document"))return r.respond({contentType:"application/pdf",body:"%PDF-1.7 synthetic"});
     if(p.endsWith("/status"))return send({authenticated:true,available:true,accounts:true,viewer});
-    if(p.endsWith("/practice/state"))return send({today:date,viewer,items,profile:{grade:4,semester:1},
+    if(p.endsWith("/practice/state"))return send({today:date,viewer,
+      ...practiceHistory(items,date,{page:Number(u.searchParams.get("page"))||1,
+        showExpired:u.searchParams.get("expired")==="1",onlyReady:u.searchParams.get("ready")==="1"},
+        u.searchParams.get("selected")),profile:{grade:4,semester:1},
       rewardRules:{dailyPoints:5,firstPoints:2,laterPoints:1,boost:{enabled:false}},nextPoints:2,
       subjects:[{subject:"语文",curricular:19,unknown:0},{subject:"数学",curricular:36,unknown:0},{subject:"英语",curricular:28,unknown:3}],offer:{}});
     if(p.endsWith("/practice/exams"))return send({items:[],total:0,stage:{grade:4,semester:1}});
@@ -154,6 +158,46 @@ try {
     }
     console.log("Practice detail OK",width);
   }
+  items.push(...Array.from({length:12},(_,i)=>({...items[0],id:(10000000+i)+"-1111-4111-8111-111111111111",
+    date:"2026-12-01",status:i<6?"ready":"graded"})));
+  for(const width of [320,390,1024]){
+    await page.setViewport({width,height:844,isMobile:width<600,hasTouch:width<600});
+    await page.goto(origin+"/?studyDate="+date);
+    await (await page.waitForSelector("button::-p-text(15分钟小练习)",{visible:true})).click();
+    const prev=".practice-pages button:first-child",next=".practice-pages button:last-child";
+    const checkPage=async (n,total,count)=>page.waitForFunction((n,total,count)=>
+      document.querySelector(".practice-pages span")?.textContent===n+" / "+total&&
+      document.querySelectorAll(".practice-history-row").length===count,{},n,total,count);
+    await checkPage(1,3,6);
+    assert.ok(await page.$eval(prev,b=>b.disabled));
+    await page.click(next);
+    await checkPage(2,3,6);
+    await page.waitForFunction(()=>document.querySelector(".practice-list-title").getBoundingClientRect().top>=-1);
+    assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1));
+    await page.click(".practice-history-row");
+    await page.waitForSelector(".practice-dialog[open]");
+    assert.match(await page.$eval("#practice-detail-title",el=>el.textContent),/10000005/);
+    await page.click('[aria-label="关闭小练习"]');
+    await checkPage(2,3,6);
+    await page.click(next);
+    await checkPage(3,3,1);
+    assert.ok(await page.$eval(next,b=>b.disabled));
+    await page.click(prev);
+    await checkPage(2,3,6);
+    await page.click(".practice-list-title button");
+    await checkPage(1,2,6);
+    await page.click(next);
+    await checkPage(2,2,1);
+    await page.click(".practice-expired-toggle input");
+    await checkPage(1,3,6);
+    await page.click(next);
+    await checkPage(2,3,6);
+    await page.waitForSelector(".practice-history-row[data-status=expired]");
+    await page.click(".practice-expired-toggle input");
+    await checkPage(1,3,6);
+    console.log("Practice pagination OK",width);
+  }
+  items.splice(2);
   await page.setViewport({width:390,height:844,isMobile:true,hasTouch:true});
   await page.goto(origin+"/?studyDate="+date);
   await (await page.waitForSelector("button::-p-text(15分钟小练习)",{visible:true})).click();

@@ -3,7 +3,7 @@ import {StudyImage} from "./photo-preview";
 import {RewardAmount} from "./reward-amount";
 import {GrowthRecapCard} from "./growth-recap";
 import {useEffect,useRef,useState} from "react";
-import {Printer,Plus,ListFilter,ChevronUp,ChevronDown,ChevronRight,BookOpen,RefreshCw,X,Check,Clock3} from "lucide-react";
+import {Printer,Plus,ListFilter,ChevronUp,ChevronDown,ChevronLeft,ChevronRight,BookOpen,RefreshCw,X,Check,Clock3} from "lucide-react";
 import {accountRequest} from "./account-login";
 import {EarningAmount} from "./earning-amount";
 import {StepAmount} from "./growth-tokens";
@@ -16,25 +16,58 @@ import {ScanUpload} from "./practice-scan-upload";
 import {practiceRateLabel,type PracticeRates,type PracticeOffer,sheetCode} from "@/domain/practice-room";
 import {PracticeAnswerUpload} from "./practice-answer-upload";
 import { formatPracticeQuestionText } from "@/domain/practice-question-text";
+import {firstPracticePage,practiceHistory,type PracticeQuery} from "@/domain/practice-history";
 import type {PracticeView,PracticeSubject,PracticeAnswer} from "@/domain/practice";
 import type { HomeworkScopeSource } from "@/domain/homework-scope";
 import type {StudentProfileView} from "@/domain/student-profile";
 const call=(path:string,value?:unknown,method="POST")=>accountRequest("learning/practice/"+path,value,method);
 const message=(e:unknown)=>e instanceof Error?e.message:"操作未完成，请稍后重试。";
 const labels={expired:"已过期",queued:"排队中",generating:"正在出题与校验",ready:"题单已准备好",grading:"正在批改",graded:"批改已完成",failed:"处理尚未完成"};
-type State={offer:PracticeOffer;nextPoints:number;rewardRules:import("@/domain/reward-settings").PracticeRewardRules;today:string;viewer:{id:string;role:string};profile:StudentProfileView|null;subjects:{subject:PracticeSubject;curricular:number;extracurricular:number;unknown:number;pendingSources?:HomeworkScopeSource[];rewardEligible:boolean}[];items:PracticeView[]};
-export function PracticeCenter({active=true,openSource}:{active?:boolean;openSource?:(source:HomeworkScopeSource)=>void}){const activeRef=useRef(active);activeRef.current=active;const[data,setData]=useState<State|null>(null),[selected,setSelected]=useState<string|null>(null),[busy,setBusy]=useState(false),[error,setError]=useState(""),[notice,setNotice]=useState("");const live=useRef(true),earned=useRef(""),reading=useRef(false);
+type State=ReturnType<typeof practiceHistory<PracticeView>> & {offer:PracticeOffer;nextPoints:number;rewardRules:import("@/domain/reward-settings").PracticeRewardRules;today:string;viewer:{id:string;role:string};profile:StudentProfileView|null;subjects:{subject:PracticeSubject;curricular:number;extracurricular:number;unknown:number;pendingSources?:HomeworkScopeSource[];rewardEligible:boolean}[]};
+export function PracticeCenter({active=true,openSource}:{active?:boolean;openSource?:(source:HomeworkScopeSource)=>void}){const activeRef=useRef(active);activeRef.current=active;const[data,setData]=useState<State|null>(null),[selected,setSelected]=useState<string|null>(null),[busy,setBusy]=useState(false),[error,setError]=useState(""),[notice,setNotice]=useState("");const live=useRef(true),earned=useRef(""),reading=useRef<AbortController|null>(null);
  const [rulesOpen,setRulesOpen]=useState(false);
  const [choosing,setChoosing]=useState(false);
- const [onlyReady,setOnlyReady]=useState(false);
- const [showExpired,setShowExpired]=useState(false);
- async function load(){if(reading.current)return;reading.current=true;try{const state=await call("state",undefined,"GET") as State;if(!live.current)return;setData(state);if(!state.items.some(p=>p.status==="ready"))setOnlyReady(false);setError("");const signature=state.items.map(p=>p.id+":"+p.rewarded).join("|");if(earned.current&&earned.current!==signature)window.dispatchEvent(new Event("xiaobu:growth-updated"));earned.current=signature;}catch(e){if(live.current)setError(message(e));}finally{reading.current=false;}}
- useEffect(()=>{live.current=true;void load();const timer=setInterval(()=>{if(activeRef.current&&!document.hidden)void load();},5000);const clear=()=>{setData(null);setSelected(null);setRulesOpen(false);setChoosing(false);setOnlyReady(false);setShowExpired(false);setNotice("");setError("");void load();};window.addEventListener("xiaobu:session-changed",clear);return()=>{live.current=false;clearInterval(timer);window.removeEventListener("xiaobu:session-changed",clear);};},[]);
+ const query=useRef(firstPracticePage);
+ const selectedRef=useRef<string|null>(null);
+ function select(id:string|null){selectedRef.current=id;setSelected(id);}
+ const listTitle=useRef<HTMLDivElement>(null);
+ const [turning,setTurning]=useState(false);
+ async function load(next?:PracticeQuery,turn=false){
+   const target=next??query.current;
+   const params=new URLSearchParams({page:String(target.page),ready:target.onlyReady?"1":"0",expired:target.showExpired?"1":"0"});
+   if(selectedRef.current)params.set("selected",selectedRef.current);
+   reading.current?.abort();
+   const request=reading.current=new AbortController();
+   setTurning(turn);
+   try{
+     const state=await accountRequest("learning/practice/state?"+params,undefined,"GET",request.signal) as State;
+     if(!live.current||request.signal.aborted)return;
+     // A previous service version may still return its unpaged state during rollout.
+     if(!state.history)Object.assign(state,practiceHistory(state.items,state.today,target,selectedRef.current??undefined));
+     const {page,onlyReady,showExpired}=state.history;
+     query.current={page,onlyReady,showExpired};
+     setData(state);setError("");
+     const signature=state.today+":"+state.history.rewardTotal;
+     if(earned.current&&earned.current!==signature)window.dispatchEvent(new Event("xiaobu:growth-updated"));
+     earned.current=signature;
+     if(turn)requestAnimationFrame(()=>{
+       const title=listTitle.current;
+       if(title&&title.getBoundingClientRect().top<0)title.scrollIntoView({block:"start"});
+     });
+   }catch(e){if(live.current&&!request.signal.aborted)setError(message(e));}
+   finally{if(reading.current===request){reading.current=null;setTurning(false);}}
+ }
+ useEffect(()=>{
+   live.current=true;void load();
+   const timer=setInterval(()=>{if(activeRef.current&&!document.hidden&&!reading.current)void load();},5000);
+   const clear=()=>{setData(null);select(null);setRulesOpen(false);setChoosing(false);setNotice("");setError("");earned.current="";query.current=firstPracticePage;void load();};
+   window.addEventListener("xiaobu:session-changed",clear);
+   return()=>{live.current=false;reading.current?.abort();clearInterval(timer);window.removeEventListener("xiaobu:session-changed",clear);};
+ },[]);
  const parent=data?.viewer.role==="parent"||data?.viewer.role==="admin";
- const ready=data?.items.filter(p=>p.status==="ready")??[];
- const filtered=onlyReady&&ready.length>0;
- const hasExpired=data?.items.some(p=>p.status==="expired");
- const sheets=filtered?ready:[...ready,...(data?.items.filter(p=>p.status!=="ready"&&(showExpired||p.status!=="expired"))??[])];
+ const history=data?.history;
+ const available=data?[...data.history.pinned,...data.items]:[];
+ const detail=available.find(p=>p.id===selected);
  return <section className="practice-center" aria-label="课内小练习">
    <header className="practice-toolbar">
      <h2><BookOpen size={20}/>15分钟小练习</h2>
@@ -43,7 +76,7 @@ export function PracticeCenter({active=true,openSource}:{active?:boolean;openSou
    </header>
    {error&&<div><p className="form-error" role="alert">{error}</p><button className="button primary compact" onClick={()=>void load()}>重新读取</button></div>}
    {notice&&<p className="reading-notice" role="status">{notice}</p>}
-   {!data?<p role="status">正在打开小练习…</p>:<>
+   {!data||!history?<p role="status">正在打开小练习…</p>:<>
      <section className={room.desk+" practice-desk"} aria-label="出题与交卷">
        <div className="practice-reward-line">
          <strong>{data.nextPoints>0?<>下一份可得 <EarningAmount value={data.nextPoints} date={data.today}/></>:data.rewardRules.dailyPoints?data.rewardRules.firstPoints&&data.rewardRules.laterPoints?"今天的基础奖励已领满":"今天下一份不加小脚步":"小练习基础奖励已关闭"}</strong>
@@ -59,7 +92,7 @@ export function PracticeCenter({active=true,openSource}:{active?:boolean;openSou
            {choosing?<><ChevronUp size={18}/>收起选科</>:<><Plus size={18}/>选科出题</>}
          </button>
          <ScanUpload key={data.viewer.id} launchLabel="拍照交卷" concealed={choosing} onStart={()=>setChoosing(false)}
-           items={data.items.filter(p=>p.paper&&["ready","failed","graded"].includes(p.status))}
+           items={history.targets}
            lookup={async id=>{const item=await call("items/"+id,undefined,"GET");if(item.status==="expired")throw Error("这份小练习已过期，请使用新题单。");return item;}}
            submit={async(id,photos)=>{
             const item=data.items.find(p=>p.id===id)??await call("items/"+id,undefined,"GET") as PracticeView;
@@ -72,15 +105,15 @@ export function PracticeCenter({active=true,openSource}:{active?:boolean;openSou
        {choosing&&<div className="practice-subjects">
          <p>{data.profile?`${data.profile.grade}年级第${data.profile.semester}学期 · 只用课内错题`:"请家长先填写学习档案"}</p>
          {data.subjects.map(s=>{
-           const existing=data.items.find(p=>p.subject===s.subject&&p.date===data.today);
+           const existing=available.find(p=>p.subject===s.subject&&p.date===data.today);
            return <article key={s.subject}>
              <h3>{s.subject}</h3>
              <div>{s.curricular} 道课内错题{s.unknown>0&&<small>{s.unknown} 道待分类</small>}</div>
              <button className="button primary" disabled={busy||!existing&&(!s.curricular||!data.profile)}
                onClick={()=>{
-                 if(existing){setSelected(existing.id);return;}
+                 if(existing){select(existing.id);return;}
                  setBusy(true);setError("");
-                 void call("generate",{subject:s.subject}).then(async p=>{await load();setOnlyReady(false);setSelected(p.id);})
+                 void call("generate",{subject:s.subject}).then(async p=>{select(p.id);await load({...query.current,page:1,onlyReady:false});})
                    .catch(e=>setError(message(e))).finally(()=>setBusy(false));
                }}>
                {existing?"今日题单":s.curricular?"开始出题":"暂无错题"}
@@ -96,24 +129,31 @@ export function PracticeCenter({active=true,openSource}:{active?:boolean;openSou
          {parent&&<p>可在原作业补充分类，在学习档案补充教材版本和进度。</p>}
        </div>}
      </section>
-     <div className="practice-list-title">
-       <h3>我的题单 · {sheets.length} 份</h3>
-       {hasExpired&&<label className="practice-expired-toggle">
-         <input type="checkbox" checked={showExpired&&!filtered} onChange={event=>{
-           setShowExpired(event.target.checked);
-           setOnlyReady(false);
+     <div ref={listTitle} className="practice-list-title">
+       <h3>我的题单 · {history.total} 份</h3>
+       {history.hasExpired&&<label className="practice-expired-toggle">
+         <input type="checkbox" checked={history.showExpired&&!history.onlyReady} onChange={event=>{
+           void load({...firstPracticePage,showExpired:event.target.checked});
          }}/>
          显示已过期
        </label>}
-       {ready.length>0&&<button type="button" title={filtered?"查看全部题单":"只看待交题单"} aria-pressed={filtered} onClick={()=>setOnlyReady(!filtered)}>
-         <ListFilter size={16}/>{filtered?"查看全部":`待交卷 ${ready.length} 份`}
+       {history.ready>0&&<button type="button" title={history.onlyReady?"查看全部题单":"只看待交题单"} aria-pressed={history.onlyReady}
+         onClick={()=>void load({...query.current,page:1,onlyReady:!history.onlyReady})}>
+         <ListFilter size={16}/>{history.onlyReady?"查看全部":`待交卷 ${history.ready} 份`}
        </button>}
      </div>
-     <div className="practice-history">
-       {sheets.map(p=><SheetRow key={p.id} item={p} open={()=>setSelected(p.id)}/>)}
-       {!sheets.length&&<p>{hasExpired?"题单都已过期，勾选「显示已过期」可回看。":"还没有题单，点「选科出题」准备第一份练习。"}</p>}
+     <div className="practice-history" aria-busy={turning}>
+       {data.items.map(p=><SheetRow key={p.id} item={p} open={()=>select(p.id)}/>)}
+       {!history.total&&<p>{history.hasExpired?"题单都已过期，勾选「显示已过期」可回看。":"还没有题单，点「选科出题」准备第一份练习。"}</p>}
      </div>
-     {selected&&data.items.some(p=>p.id===selected)&&<PracticeDetail key={selected} offer={data.offer} rewardRules={data.rewardRules} item={data.items.find(p=>p.id===selected)!} parent={!!parent} close={()=>setSelected(null)} refresh={async text=>{await load();setNotice(text);window.dispatchEvent(new Event("xiaobu:growth-updated"));}}/>}
+     {history.pages>1&&<nav className="practice-pages" aria-label="题单翻页">
+       <button type="button" className="text-button" disabled={turning||history.page===1}
+         onClick={()=>void load({...query.current,page:history.page-1},true)}><ChevronLeft size={16}/>上一页</button>
+       <span role="status">{history.page} / {history.pages}</span>
+       <button type="button" className="text-button" disabled={turning||history.page===history.pages}
+         onClick={()=>void load({...query.current,page:history.page+1},true)}>下一页<ChevronRight size={16}/></button>
+     </nav>}
+     {detail&&<PracticeDetail key={detail.id} offer={data.offer} rewardRules={data.rewardRules} item={detail} parent={!!parent} close={()=>select(null)} refresh={async text=>{await load();setNotice(text);window.dispatchEvent(new Event("xiaobu:growth-updated"));}}/>}
    </>}
  </section>;
 }

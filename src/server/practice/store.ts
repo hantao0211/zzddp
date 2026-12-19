@@ -37,7 +37,7 @@ export class PracticeStore{
  get db(){return this.homework.db;}today(){return this.reading.today();}time(){return this.reading.time();}
  // While a published sheet has no submission, updated_at is its publication
  // timestamp (including a late successful retry). The request date can be older.
- submissionWindow(row:PracticeRow){
+ submissionWindow(row:Pick<PracticeRow,"version"|"status"|"updated_at"|"date"> & {paper:string|null|number}){
   if(!row.paper||row.version!==0||row.status!=="ready")return {expired:false,expiresOn:undefined};
   const issued=Date.parse(row.updated_at);
   const day=Number.isFinite(issued)?shanghaiDay(issued):row.date;

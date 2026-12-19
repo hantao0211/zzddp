@@ -1,4 +1,5 @@
 import {submitFamilyPages} from "./answer-pages";
+import {practiceHistoryState} from "./history";
 import {openTripPreviews,studyPreview} from "../trip-preview-cache";
 import {sendPrivatePhoto} from "../private-photo";
 import {SeasonStore} from "./season";
@@ -163,7 +164,7 @@ export class PracticeHTTP{
  if (path === "/state" && req.method === "GET") {
   const today = this.store.today();
   const candidates = this.store.candidates();
-  const items=this.store.list();
+  const historyState=practiceHistoryState(this.store,url.searchParams);
   const nextPoints=this.store.rewards.next(today);
   const subjects = PracticeSubjectSchema.options.map(subject => {
     const mistakes = candidates.filter(item => item.subject === subject);
@@ -174,7 +175,7 @@ export class PracticeHTTP{
       extracurricular: mistakes.filter(item => item.scope === "extracurricular").length, unknown: pending.length,
       ...(pendingSources.length ? { pendingSources } : {}), rewardEligible: nextPoints>0 };
   });
-  send(res, { today, rewardRules:practiceRewardRules(this.store.reading), viewer: { id: viewer.id, role: viewer.role }, profile: studentProfile(this.store.reading), subjects, items, nextPoints, offer:this.store.rewards.offer(today,nextPoints) });
+  send(res, { today, rewardRules:practiceRewardRules(this.store.reading), viewer: { id: viewer.id, role: viewer.role }, profile: studentProfile(this.store.reading), subjects, ...historyState, nextPoints, offer:this.store.rewards.offer(today,nextPoints) });
   return;
  }
  if(path==="/generate"&&req.method==="POST"){const v=z.object({subject:PracticeSubjectSchema}).strict().parse(await body(req));send(res,this.store.create(v.subject,viewer));return;}
