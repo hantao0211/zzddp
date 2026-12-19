@@ -244,3 +244,14 @@
   .practice-dialog #practice-detail-title {font-size:16px}
   .practice-detail-tools {gap:5px}
 }
+
+.practice-dialog .practice-upload {padding:14px;background:var(--journal-sage);border:0;border-radius:14px}
+.practice-upload h3 {display:flex;gap:7px;align-items:center;font-size:16px;line-height:1.5;margin:0 0 6px}
+.practice-upload h3 small {margin-left:auto;font-weight:500;font-size:13px;white-space:nowrap}
+.practice-upload .practice-photo-grid {gap:8px;margin:12px 0 4px}
+.practice-upload .practice-photo-grid img {height:104px;margin:0;background:var(--journal-paper)}
+.practice-upload .practice-photo-grid .text-button {width:100%;min-height:40px;font-size:13px;padding:0;gap:2px}
+.practice-upload .hw-add-files {display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px;margin:10px 0 0}
+.practice-upload .hw-add-files .text-button {display:flex;align-items:center;justify-content:center;gap:5px;min-height:44px;font-size:14px;padding:4px;background:var(--button-tool-bg);color:var(--button-tool-ink);border-radius:10px;text-decoration:none}
+.practice-upload > .button.primary {width:100%;margin-top:10px}
+.practice-upload .form-error {margin-top:8px}

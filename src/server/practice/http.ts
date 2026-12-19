@@ -1,3 +1,4 @@
+import {submitFamilyPages} from "./answer-pages";
 import {openTripPreviews,studyPreview} from "../trip-preview-cache";
 import {sendPrivatePhoto} from "../private-photo";
 import {SeasonStore} from "./season";
@@ -183,7 +184,7 @@ export class PracticeHTTP{
  const file=path.match(/^\/files\/([a-f0-9-]{36})$/);if(file&&req.method==="GET"){const f=this.materials.file(file[1]);if(!f.stored)throw new HomeworkError(404,"原件尚未完整保存。");res.writeHead(200,{"Content-Type":f.mime,"Content-Length":f.bytes,"Content-Disposition":"attachment; filename*=UTF-8''"+encodeURIComponent(f.name).replace(/['()*]/g,c=>"%"+c.charCodeAt(0).toString(16)),"Content-Security-Policy":"default-src 'none'; sandbox","Cross-Origin-Resource-Policy":"same-origin"});const stream=createReadStream(this.materials.path(f.id));stream.on("error",()=>res.destroy());res.on("close",()=>stream.destroy());stream.pipe(res);return;}
  const item=path.match(/^\/items\/([a-f0-9-]{36})(?:\/(submit|retry|document|complete|answers)(?:\/([^/]+))?)?$/);
  if(item){const id=item[1],action=item[2];if(!action&&req.method==="GET"){send(res,this.store.view(id));return;}
- if(action==="submit"&&req.method==="POST"){send(res,this.store.submit(id,await body(req),viewer));return;}
+ if(action==="submit"&&req.method==="POST"){send(res,submitFamilyPages(this.store,id,await body(req),viewer));return;}
  if(action==="document"&&req.method==="GET"){
   const answers=url.searchParams.get("answers")==="1";
   if(answers&&!isParent(viewer))throw new HomeworkError(403,"参考答案仅供家长查看。");

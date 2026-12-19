@@ -25,6 +25,8 @@ try {
     Object.defineProperty(navigator,"canShare",{value:()=>true});
     Object.defineProperty(navigator,"share",{value:async()=>{}});
   });
+  const posted=[];
+  page.on("dialog",d=>d.accept());
   await page.setRequestInterception(true);
   page.on("request",r=>{
     const u=new URL(r.url()),p=u.pathname;
@@ -32,6 +34,16 @@ try {
     if(u.origin!==origin)return r.abort();
     if(!p.startsWith("/assistant-api/"))return r.continue();
     const send=data=>r.respond({contentType:"application/json",body:JSON.stringify(data)});
+    if(p.endsWith("/submit")){
+      const body=JSON.parse(r.postData());
+      posted.push(body);
+      if(posted.length===2)return r.respond({status:409,contentType:"application/json",body:JSON.stringify({error:"模拟提交失败"})});
+      items[0].photos=[...items[0].photos.filter(photo=>body.keep.includes(photo.id)),...body.photos.map((photo,i)=>({id:"saved-"+posted.length+"-"+i,name:photo.name}))];
+      items[0].status="grading";
+      items[0].stage="grading";
+      return send(items[0]);
+    }
+    if(p.includes("/practice/photos/"))return r.respond({contentType:"image/gif",body:Buffer.from("R0lGODlhAQABAAD/ACwAAAAAAQABAAACADs=","base64")});
     if(p.endsWith("/document"))return r.respond({contentType:"application/pdf",body:"%PDF-1.7 synthetic"});
     if(p.endsWith("/status"))return send({authenticated:true,available:true,accounts:true,viewer});
     if(p.endsWith("/practice/state"))return send({today:date,viewer,items,profile:{grade:4,semester:1},
@@ -95,6 +107,67 @@ try {
     }
     console.log("Practice detail OK",width);
   }
+  await page.setViewport({width:390,height:844,isMobile:true,hasTouch:true});
+  await page.goto(origin+"/?studyDate="+date);
+  await (await page.waitForSelector("button::-p-text(15分钟小练习)",{visible:true})).click();
+  await (await page.waitForSelector("button::-p-text(打开今日练习)",{visible:true})).click();
+  await page.waitForSelector(".practice-upload");
+  const add=async (numbers,camera=true)=>page.evaluate(async(ns,camera)=>{
+    const input=document.querySelector(".practice-upload input"+(camera?"[capture]":":not([capture])"));
+    const transfer=new DataTransfer();
+    for(const n of ns) {
+      const canvas=document.createElement("canvas");
+      canvas.width=360;canvas.height=460;
+      const ctx=canvas.getContext("2d");
+      ctx.fillStyle="white";ctx.fillRect(0,0,360,460);
+      ctx.fillStyle="black";ctx.font="bold 32px sans-serif";ctx.fillText("Page "+n,48,90);
+      const blob=await new Promise(done=>canvas.toBlob(done,"image/jpeg"));
+      transfer.items.add(new File([blob],"page-"+n+".jpg",{type:blob.type}));
+    }
+    input.files=transfer.files;
+    input.dispatchEvent(new Event("change",{bubbles:true}));
+  },numbers,camera);
+  const count=async n=>page.waitForFunction(n=>document.querySelectorAll(".practice-upload .practice-photo-grid img").length===n,n===0?{}:{timeout:9000},n);
+  await add([1]);await count(1);
+  await add([1]);await page.waitForSelector(".practice-upload [role=alert]");await count(1);
+  await add([2]);await count(2);
+  await add([3,4],false);await page.waitForSelector(".practice-upload [role=alert]");await count(2);
+  await add([3],false);await count(3);
+  assert.ok(!await page.$(".practice-upload input"));
+  await page.click('[aria-label="移除新选第2张"]');await count(2);
+  await page.click('[aria-label="移除新选第2张"]');await count(1);
+  await page.click(".practice-upload > .primary");
+  await page.waitForSelector('[aria-label="移除已交第1张"]');
+  assert.deepEqual(posted[0].photos.map(p=>p.name),["page-1.jpg"]);
+  await add([2]);await count(2);
+  assert.ok(await page.$eval(".practice-upload > .primary",button=>button.disabled));
+  items[0].status="graded";
+  items[0].result={scopeComplete:false,answers:[]};
+  await page.waitForSelector(".practice-upload > .primary:enabled",{timeout:10000});
+  await page.click(".practice-upload > .primary");
+  await page.waitForSelector(".practice-upload [role=alert]");await count(2);
+  await page.click(".practice-upload > .primary");
+  await page.waitForSelector('[aria-label="移除已交第2张"]');
+  assert.equal(posted.length,3);
+  assert.deepEqual(posted[1],posted[2]);
+  assert.deepEqual(posted[2].keep,["saved-1-0"]);
+  assert.deepEqual(posted[2].photos.map(p=>p.name),["page-2.jpg"]);
+  await page.click('[aria-label="移除已交第1张"]');await count(1);
+  await (await page.waitForSelector("button::-p-text(恢复旧页)")).click();await count(2);
+  items[0].status="graded";
+  items[0].rewarded=2;
+  items[0].rewardSettled=true;
+  items[0].result={scopeComplete:true,answers:[]};
+  await page.waitForSelector(".practice-reopen",{timeout:10000});
+  await page.click(".practice-reopen");await count(2);
+  await add([3]);await count(3);
+  await page.click(".practice-upload > .primary");
+  await page.waitForSelector('[aria-label="移除已交第3张"]');
+  assert.equal(posted.length,4);
+  assert.deepEqual(posted[3].keep,["saved-1-0","saved-3-0"]);
+  assert.deepEqual(posted[3].photos.map(p=>p.name),["page-3.jpg"]);
+  console.log("Practice camera, gallery, append, remove and completed resubmission OK");
+
 } finally {
   await browser.close();
   server.close();

@@ -14,7 +14,7 @@ import {TutorialButton} from "./study-tutorial";
 import {PracticeMarks} from "./practice-marks";
 import {ScanUpload} from "./practice-scan-upload";
 import {practiceRateLabel,type PracticeRates,type PracticeOffer,sheetCode} from "@/domain/practice-room";
-import {matchPracticePages} from "./practice-photos";
+import {PracticeAnswerUpload} from "./practice-answer-upload";
 import { formatPracticeQuestionText } from "@/domain/practice-question-text";
 import type {PracticeView,PracticeSubject,PracticeAnswer} from "@/domain/practice";
 import type { HomeworkScopeSource } from "@/domain/homework-scope";
@@ -34,14 +34,20 @@ export function PracticeCenter({active=true,openSource}:{active?:boolean;openSou
    <small>按交卷日计算，课业和托班三科共享。做完即可，不要求全对。</small>
  </div>{active&&<GrowthRecapCard scope="practice" today={data.today} refresh={load}/>}<details className="practice-history"><summary><Camera size={18}/>拍照交卷 · 自动识别卷号</summary>
  <ScanUpload key={data.viewer.id} items={data.items.filter(p=>p.paper&&["ready","failed","graded"].includes(p.status))}
-  lookup={async id=>{const item=await call("items/"+id,undefined,"GET");if(item.status==="expired")throw Error("这份小练习已过期，请使用新题单。");return item;}} submit={async(id,photos)=>{await call("items/"+id+"/submit",{photos});await load();}}/>
+  lookup={async id=>{const item=await call("items/"+id,undefined,"GET");if(item.status==="expired")throw Error("这份小练习已过期，请使用新题单。");return item;}} submit={async(id,photos)=>{
+   const item=data.items.find(p=>p.id===id)??await call("items/"+id,undefined,"GET") as PracticeView;
+   const previous=item.photos.map(p=>p.id);
+   if(previous.length+photos.length>3)throw Error("加上已交页面超过 3 张，请在近期小练习打开题单，移除旧页后再交。");
+   if(previous.length&&!window.confirm("将保留已交的 "+previous.length+" 张，共交 "+(photos.length+previous.length)+" 张。重新批改可能改变结果，已结算的奖励不会重复发放。替换旧页请在题单内操作。"))throw Error("已取消补交，照片已保留。");
+   await call("items/"+id+"/submit",{photos,previous,keep:previous});await load();
+  }}/>
  </details><div className="practice-subjects">{data.subjects.map(s=>{const existing=data.items.find(p=>p.subject===s.subject&&p.date===data.today);return <article key={s.subject}><h3>{s.subject}</h3><p>{s.curricular}道课内错题 · {s.unknown}道待分类</p><button className="button primary" disabled={busy||!existing&&(!s.curricular||!data.profile)} onClick={()=>{if(existing){setSelected(existing.id);return;}setBusy(true);setError("");void call("generate",{subject:s.subject}).then(async p=>{await load();setSelected(p.id);}).catch(e=>setError(message(e))).finally(()=>setBusy(false));}}>{existing?"打开今日练习":s.curricular?"准备这科练习":"暂无课内错题"}</button>
  {s.pendingSources?.length && openSource ? <details className="practice-scope-sources">
    <summary>查看待补归属的原作业</summary>
    {s.pendingSources.map(source => <button key={source.id} type="button" className="text-button" onClick={() => openSource(source)}>
      {source.date} · {source.title}
    </button>)}
- </details> : null}</article>;})}</div><p className="reading-muted">小练习使用课内错题。旧作业待分类时，家长可到原作业补一次归属。教材版本和当前进度可在学习档案里补充。</p><details className="practice-history"><summary><Clock3 size={18}/>近期小练习 · {data.items.length}份</summary>{data.items.map(p=><button className="practice-history-row" key={p.id} onClick={()=>setSelected(p.id)}><span>{p.date} · {p.subject} · 课内 · {sheetCode(p.id)}</span><span>{p.status==="ready"&&data.nextPoints>0?<>现在完成，可得 <EarningAmount value={data.nextPoints}/></>:labels[p.status]}{p.rewarded?<> · <RewardAmount value={p.rewarded}/></>:null}</span></button>)}{!data.items.length&&<p>还没有小练习，选一门主课开始。</p>}</details>{selected&&data.items.some(p=>p.id===selected)&&<PracticeDetail offer={data.offer} rewardRules={data.rewardRules} item={data.items.find(p=>p.id===selected)!} parent={!!parent} close={()=>setSelected(null)} refresh={async text=>{await load();setNotice(text);window.dispatchEvent(new Event("xiaobu:growth-updated"));}}/>}</>}</section>;
+ </details> : null}</article>;})}</div><p className="reading-muted">小练习使用课内错题。旧作业待分类时，家长可到原作业补一次归属。教材版本和当前进度可在学习档案里补充。</p><details className="practice-history"><summary><Clock3 size={18}/>近期小练习 · {data.items.length}份</summary>{data.items.map(p=><button className="practice-history-row" key={p.id} onClick={()=>setSelected(p.id)}><span>{p.date} · {p.subject} · 课内 · {sheetCode(p.id)}</span><span>{p.status==="ready"&&data.nextPoints>0?<>现在完成，可得 <EarningAmount value={data.nextPoints}/></>:labels[p.status]}{p.rewarded?<> · <RewardAmount value={p.rewarded}/></>:null}</span></button>)}{!data.items.length&&<p>还没有小练习，选一门主课开始。</p>}</details>{selected&&data.items.some(p=>p.id===selected)&&<PracticeDetail key={selected} offer={data.offer} rewardRules={data.rewardRules} item={data.items.find(p=>p.id===selected)!} parent={!!parent} close={()=>setSelected(null)} refresh={async text=>{await load();setNotice(text);window.dispatchEvent(new Event("xiaobu:growth-updated"));}}/>}</>}</section>;
 }
 function PracticeWritingStatus({queued}:{queued:boolean}) {
   return <div className={queued?"practice-writing queued":"practice-writing"} role="status">
@@ -58,14 +64,14 @@ function PracticeWritingStatus({queued}:{queued:boolean}) {
   </div>;
 }
 
-function PracticeDetail({item:p,parent,close,refresh,rewardRules,offer}:{offer:PracticeOffer;rewardRules:PracticeRates;item:PracticeView;parent:boolean;close:()=>void;refresh:(text:string)=>Promise<void>}){const ref=useRef<HTMLDialogElement>(null),[photos,setPhotos]=useState<{name:string;image:string}[]>([]),[busy,setBusy]=useState(false),[error,setError]=useState(""),[review,setReview]=useState<PracticeAnswer|null>(null);
+function PracticeDetail({item:p,parent,close,refresh,rewardRules,offer}:{offer:PracticeOffer;rewardRules:PracticeRates;item:PracticeView;parent:boolean;close:()=>void;refresh:(text:string)=>Promise<void>}){const ref=useRef<HTMLDialogElement>(null),[busy,setBusy]=useState(false),[error,setError]=useState(""),[review,setReview]=useState<PracticeAnswer|null>(null);
  useEffect(()=>{const dialog=ref.current;dialog?.showModal();dialog?.querySelector("h2")?.focus({preventScroll:true});return()=>dialog?.close();},[]);
  async function run(work:()=>Promise<unknown>,text:string){setBusy(true);setError("");try{await work();await refresh(text);}catch(e){setError(message(e));}finally{setBusy(false);}}
  const [preview, setPreview] = useState<"worksheet" | "answers" | null>(null);
  const answerButton = useRef<HTMLButtonElement>(null);
  const printButton = useRef<HTMLButtonElement>(null);
- const preparing=p.status==="queued"||p.status==="generating";
- const working=["queued","generating","grading"].includes(p.status),complete=p.status==="graded"&&p.result?.scopeComplete&&p.result.answers.every(a=>!["blank","uncertain"].includes(a.verdict));
+ const preparing=!p.paper&&(p.status==="queued"||p.status==="generating");
+ const working=["queued","generating","grading"].includes(p.status);
  return <dialog ref={ref} className="reading-dialog practice-dialog" aria-labelledby="practice-detail-title" onCancel={e=>{e.preventDefault();if(!busy)close();}}>
    <header>
      <h2 id="practice-detail-title" tabIndex={-1}>
@@ -100,12 +106,15 @@ function PracticeDetail({item:p,parent,close,refresh,rewardRules,offer}:{offer:P
      </ol>
    </details>
  </>}
- {p.paper&&p.status!=="expired"&&!complete&&<section className="practice-upload"><h3><Camera size={19}/>交这份练习的答卷</h3><p className="reading-muted">一次选择1–3张完整清晰的页面，题号要拍全。补拍时重新选择本次需要批改的完整答卷，旧照片保留在历史里。</p><label>选择答卷照片<input type="file" accept="image/*" multiple disabled={busy||working} onChange={async e=>{const input=e.currentTarget,files=Array.from(input.files||[]);if(!files.length)return;if(files.length>3){setError("每次最多选择3张完整答卷照片。");input.value="";return;}setBusy(true);setError("");try{setPhotos([]);const batch=await matchPracticePages(files,p.id);
- if(!batch.id&&!window.confirm("没有识别到二维码，请确认是 "+p.subject+" "+sheetCode(p.id)+" 的答卷。"))return;
- setPhotos(batch.photos);}catch(e){setError(message(e));}finally{input.value="";setBusy(false);}}}/></label>{photos.length>0&&<><div className="practice-photo-grid">{photos.map((photo,i)=><figure key={i}><img src={"data:image/jpeg;base64,"+photo.image} alt={"待提交答卷第"+(i+1)+"张"}/><figcaption>{photo.name}</figcaption></figure>)}</div><button className="button primary" disabled={busy||working} onClick={()=>void run(async()=>{const result=await call(`items/${p.id}/submit`,{photos});if(result.status==="failed")throw Error("这组照片已保存，但处理尚未完成。请家长重试，或更换清晰的完整答卷。");setPhotos([]);},"答卷已对应到这份练习，批改后自动更新。")}>上传并批改这份练习</button></>}</section>}
+ {p.paper&&p.status!=="expired"&&<PracticeAnswerUpload item={p} busy={busy} setBusy={setBusy}
+   submit={async data=>{
+     const result=await call("items/"+p.id+"/submit",data);
+     if(result.status==="failed")throw Error("这组照片已保存，但处理尚未完成。请家长重试，或更换清晰的答卷。");
+     await refresh("已收到答卷，批改后自动更新。");
+   }}/>}
  {!!p.photos.length&&<details><summary>这次对应的答卷 · {p.photos.length}张</summary><div className="practice-photo-grid">{p.photos.map(photo=><PhotoPreviewButton key={photo.id} className="photo-preview-thumbnail" src={"/assistant-api/learning/practice/photos/"+photo.id} alt={photo.name}><StudyImage decoding="async" src={"/assistant-api/learning/practice/photos/"+photo.id+"?size=thumb"} alt={photo.name} loading="lazy" /><span>查看完整答卷</span></PhotoPreviewButton>)}</div></details>}
  <PracticeMarks item={p}/>
- {p.result&&<section className="practice-results"><h3>逐题结果</h3><p className="reading-muted">复测通过率只统计已确认的对错；待确认的题先核对，不直接算错。</p>{p.result.answers.map((a,i)=><article key={a.questionId} className={"practice-verdict-"+a.verdict}><header><strong>第{i+1}题</strong><span>{{correct:"正确",wrong:"需要订正",blank:"未作答",uncertain:"待确认"}[a.verdict]}</span></header><p>{p.paper?.questions.find(q=>q.id===a.questionId)?.question}</p><p>识别到的作答：{a.studentAnswer||"未填写或未识别清楚"}</p>{a.verdict!=="uncertain"&&<p>参考答案：{a.expectedAnswer}</p>}<p>{a.explanation}</p>{parent&&<button className="text-button" onClick={()=>setReview(a)}>家长核对／更正</button>}</article>)}</section>}
+ {p.status==="graded"&&p.result&&<section className="practice-results"><h3>逐题结果</h3><p className="reading-muted">复测通过率只统计已确认的对错；待确认的题先核对，不直接算错。</p>{p.result.answers.map((a,i)=><article key={a.questionId} className={"practice-verdict-"+a.verdict}><header><strong>第{i+1}题</strong><span>{{correct:"正确",wrong:"需要订正",blank:"未作答",uncertain:"待确认"}[a.verdict]}</span></header><p>{p.paper?.questions.find(q=>q.id===a.questionId)?.question}</p><p>识别到的作答：{a.studentAnswer||"未填写或未识别清楚"}</p>{a.verdict!=="uncertain"&&<p>参考答案：{a.expectedAnswer}</p>}<p>{a.explanation}</p>{parent&&<button className="text-button" onClick={()=>setReview(a)}>家长核对／更正</button>}</article>)}</section>}
  {parent&&p.status==="failed"&&p.retryAllowed&&<button className="button primary" disabled={busy} onClick={()=>void run(()=>call(`items/${p.id}/retry`,{}),"已重新排队，本轮最多尝试两次。")}><RefreshCw size={18}/>重试未完成处理</button>}{p.status==="failed"&&!parent&&<p className="reading-muted">请家长看看未完成原因并决定是否重试。</p>}{parent&&p.photos.length>0&&!working&&!p.rewarded&&p.rewardEligible&&<button className="text-button" disabled={busy} onClick={()=>{const reason=prompt("请核对完整答卷，说明确认实际完成的依据（这不会把待确认答案改为正确）：");if(reason?.trim())void run(()=>call(`items/${p.id}/complete`,{reason:reason.trim().slice(0,500)}),"已按家长确认记录完成，奖励仍受家长设置的三科合计每日上限限制。");}}>识别有疑问，家长确认实际完成</button>}
  </div>{preview && p.status!=="expired" && (preview === "worksheet" || parent) && p.paper && <PracticePrintPreview offer={p.status==="ready"?offer:undefined} rewardRules={rewardRules} itemId={p.id} answerItemId={preview === "answers" ? p.id : undefined} paper={p.paper} date={p.date} profileLabel={p.profileLabel} close={() => {
    setPreview(null);

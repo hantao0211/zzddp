@@ -65,15 +65,14 @@ export function ScanUpload({items,submit,lookup,selected,trialId,sheets,onResult
         }
         throw Error("当前授权中没有这份题单，请联系家长。");
       }
-      if(launchLabel)setFiles(files);
+      setFiles(files);
       setMissing(!batch.id);
-      setTarget(item??(launchLabel&&missing?target:undefined));
+      setTarget(item??(missing?target:undefined));
       setPhotos(batch.photos);setPhase("chosen");
     }catch(e){
       // A rejected addition must not discard the pages already checked.
-      if(!launchLabel)clear();
       setError((e as Error).message);
-      if(launchLabel){setCount(photos.length);setPhase(photos.length?"chosen":"idle");}
+      setCount(photos.length);setPhase(photos.length?"chosen":"idle");
     }
     finally{lock.current=false;}
   }
@@ -107,7 +106,7 @@ export function ScanUpload({items,submit,lookup,selected,trialId,sheets,onResult
     {items.length>0&&<button type="button" className="button secondary" onClick={()=>{clear();if(launchLabel)picker.current?.click();}}>继续交卷</button>}
   </div></>;
   return <>{launcher}<div className="xb-scan-upload">
-    {launchLabel?<div role="status" aria-live="polite">
+    {launchLabel||photos.length>0?<div role="status" aria-live="polite">
       {busy&&<LoaderCircle className="xb-scan-spin" size={17}/>}
       {phase==="reading"?"已选 "+count+" 张 · 正在识别 "+page+"/"+count:
        phase==="uploading"?"正在上传 "+count+" 张照片…":
@@ -119,7 +118,7 @@ export function ScanUpload({items,submit,lookup,selected,trialId,sheets,onResult
         <strong>{phase==="reading"?"已选 "+count+" 张 · 正在识别 "+page+"/"+count:
           phase==="uploading"?"正在上传 "+count+" 张照片…":
           phase==="chosen"?"已选 "+count+" 张照片 · 待上传":"选择答卷照片"}</strong>
-        <small>{busy?"请稍候，无需重复点击。":phase==="chosen"?"点这里重新选择":"一次选 1–3 张，拍全卷号和作答页。"}</small>
+        <small>{busy?"请稍候，无需重复点击。":"可连续拍照或多选 1–3 张，拍全卷号和作答页。"}</small>
       </span>
       <input aria-label="选择答卷照片" disabled={busy} type="file" accept="image/*" multiple
         onChange={e=>{
@@ -138,11 +137,11 @@ export function ScanUpload({items,submit,lookup,selected,trialId,sheets,onResult
       {target&&target.id===trialId&&<p>测试卷将调用 AI 真实批改，按现有预算计费。只保留本次结果，不发奖励。</p>}
       <div className="practice-photo-grid">{photos.map((p,i)=><div key={i}>
         <img src={"data:image/jpeg;base64,"+p.image} alt={"第"+(i+1)+"张答卷"}/>
-        {launchLabel&&<button type="button" disabled={busy} className="text-button" aria-label={"移除第"+(i+1)+"张"}
-          onClick={()=>photos.length===1?clear():void choose(files.filter((_,n)=>n!==i))}><X size={14}/>移除</button>}
+        <button type="button" disabled={busy} className="text-button" aria-label={"移除第"+(i+1)+"张"}
+          onClick={()=>photos.length===1?clear():void choose(files.filter((_,n)=>n!==i))}><X size={14}/>移除</button>
       </div>)}</div>
     </>}
-    {launchLabel&&files.length<3&&<PhotoActions count={files.length} disabled={busy} add={more=>void choose([...files,...more])}/>}
+    {(launchLabel||files.length>0)&&files.length<3&&<PhotoActions count={files.length} disabled={busy} add={more=>void choose([...files,...more])}/>}
     {photos.length>0&&<button type="button" className="button primary" disabled={!target||busy} onClick={()=>void send()}>
         <Upload size={17}/>{busy?"正在上传…":"确认上传并批改"}
       </button>}

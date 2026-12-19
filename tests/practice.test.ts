@@ -22,6 +22,7 @@ import { HomeworkHTTP } from "../src/server/homework/http";
 import {ReadingStore} from "../src/server/reading/store";
 import {studentProfile,saveStudentProfile} from "../src/server/reading/student-profile";
 import {PracticeStore} from "../src/server/practice/store";
+import {submitFamilyPages} from "../src/server/practice/answer-pages";
 import {PracticeWorker,reconcilePractice} from "../src/server/practice/worker";
 import { formatPracticeQuestionText } from "../src/domain/practice-question-text";
 import { handwritingLayout } from "../src/domain/practice-handwriting";
@@ -998,4 +999,54 @@ test("only a newly wrong linked retest reopens a review, including when differen
   assert.equal(get().reviewAgain,true);assert.equal(get(other).reviewed,true);
   assert.equal(all().length,2);
  }finally{f.close();}
+});
+
+test("family supplements keep the current sheet's pages, reject stale or unrelated pages and never double reward",async()=>{
+  const f=setup();
+  try {
+    f.seed();
+    const unclear=fakeAI("uncertain"),worker=new PracticeWorker(f.store,()=>unclear.ai);
+    const paper=f.store.create("数学",child);
+    await worker.tick();
+    const page=(n:number)=>({name:"page-"+n+".jpg",image:jpeg(n)});
+    const submit=(previous:string[],keep:string[],n:number)=>
+      submitFamilyPages(f.store,paper.id,{previous,keep,photos:[page(n)]},child);
+    const first=submit([],[],1);
+    const original=first.photos.map(p=>p.id);
+    assert.equal(original.length,1);
+    assert.throws(()=>submit(original,original,2),/正在批改/);
+    await worker.tick();
+    assert.equal(f.reading.balance(),0);
+    assert.throws(()=>submit([],[],2),/已更新/);
+    assert.throws(()=>submit(original,[randomUUID()],2),/只能保留/);
+    assert.throws(()=>submit(original,original,1),/重复照片/);
+    const second=submit(original,original,2);
+    assert.deepEqual(second.photos.map(p=>p.name),["page-1.jpg","page-2.jpg"]);
+    assert.equal(f.store.photos(paper.id).length,2);
+    await worker.tick();
+    const both=second.photos.map(p=>p.id);
+    assert.throws(()=>submitFamilyPages(f.store,paper.id,{previous:both,keep:both,photos:[page(3),page(4)]},child),/最多/);
+    const corrected=submit(both,[both[0]],3);
+    assert.deepEqual(corrected.photos.map(p=>p.name),["page-1.jpg","page-3.jpg"]);
+    assert.equal(f.store.photos(paper.id).length,3);
+    const complete=fakeAI();
+    await new PracticeWorker(f.store,()=>complete.ai).tick();
+    assert.equal(f.store.view(paper.id).status,"graded");
+    assert.equal(f.reading.balance(),2);
+    const ids=corrected.photos.map(p=>p.id);
+    assert.throws(()=>f.store.submit(paper.id,{photos:[page(4)]},child),/已完成批改/);
+    const oldDay=f.store.row(paper.id).reward_day;
+    f.time("2026-11-24");
+    const extra=submit(ids,ids,4);
+    assert.equal(extra.photos.length,3);
+    const again=fakeAI("wrong");
+    await new PracticeWorker(f.store,()=>again.ai).tick();
+    assert.equal(f.store.view(paper.id).status,"graded");
+    assert.equal(f.store.view(paper.id).result?.answers[0].verdict,"wrong");
+    assert.equal(f.store.row(paper.id).reward_day,oldDay);
+    assert.equal(f.store.view(paper.id).rewarded,2);
+    assert.equal(f.store.rewards.next(f.store.today()),2);
+    f.store.syncRewards();
+    assert.equal(f.reading.balance(),2);
+  } finally { f.close(); }
 });
