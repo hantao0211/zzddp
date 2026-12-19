@@ -139,3 +139,13 @@ test("exam output limits, filtering and missing finish flags have distinct safe 
    await assert.rejects(()=>ai.run("read_marked_exam",MemoRecognitionSchema,{}),(e:unknown)=>e instanceof AIServiceError&&e.code===code&&e.retryable===retryable);
  }
 });
+
+test("background grading gets a longer deadline, timeout and connection loss remain distinguishable",async t=>{
+ const deadlines:number[]=[];
+ const timeout=AbortSignal.timeout.bind(AbortSignal);
+ t.mock.method(AbortSignal,"timeout",(ms:number)=>{deadlines.push(ms);return timeout(ms);});
+ const ai=new VisionAI({provider:"openai",model:"synthetic",apiKey:"test"},async()=>{throw new DOMException("expired","TimeoutError");});
+ for(const task of ["grade_homework","verify_homework_grading","organize_homework"] as const)
+   await assert.rejects(()=>ai.run(task,MemoRecognitionSchema,{}),e=>e instanceof AIServiceError&&e.code==="REQUEST_TIMEOUT"&&e.retryable);
+ assert.deepEqual(deadlines,[180000,180000,90000]);
+});

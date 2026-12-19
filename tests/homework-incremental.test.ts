@@ -26,9 +26,9 @@ function fixture(written=false){
  }};
  const pipeline={async convert(){throw Error("Seeded records need no conversion");},images(pages:{id:string}[]){return pages.map(p=>({fileId:p.id,mimeType:"image/jpeg" as const,base64:"synthetic"}));}};
  let worker=new HomeworkWorker(store,()=>ai,pipeline);
- function seed(kind:"memo"|"homework",subject:Subject|null,seed:string){
+ function seed(kind:"memo"|"homework",subject:Subject|null,seed:string,targetTaskId?:string){
   now+=1000;
-  const upload=store.begin({date,kind,files:[{name:seed+".png",size:1,sha256:hash(seed)}]});
+  const upload=store.begin({date,kind,targetTaskId,files:[{name:seed+".png",size:1,sha256:hash(seed)}]});
   store.stored(upload.files[0].id,"image/png");store.finalize(upload.id);
   const job=store.claim()!;assert.equal(job.upload_id,upload.id);const file=store.files(upload.id)[0],id=file.id+"-p1";store.setPages(file.id,[{id,file_id:file.id,number:1}]);
   const result=kind==="memo"?{date,readable:true,assignments:(["数学","英语","语文"] as Subject[]).map(s=>({subject:s,title:s+"练习",requirement:s+"第1页",format:"written",evidence:[{fileId:id,page:1,excerpt:s}]})),uncertainties:[]}:{pages:[{fileId:id,readable:true,subject,book:"模拟作业",printedPage:seed,content:"模拟作答",uncertainties:[],studyTrace:null}]};
@@ -246,5 +246,27 @@ test("a complete match on a faint page preserves evidence and lets other subject
   assert.equal(faint.evidence[0].fileId,pageId);
   assert.equal(faint.writtenCompletion?.status,"unclear");
   assert.equal(tasks.find(t=>t.subject==="数学")!.writtenCompletion?.status,"done");
+ }finally{f.cleanup();}
+});
+test("a second targeted task does not change the first task's independently established photo scope",async()=>{
+ const f=fixture(true);
+ try{
+  const memo=f.seed("memo",null,"memo");
+  f.store.db.prepare("UPDATE uploads SET result=json_set(result,'$.assignments[1].subject','数学','$.assignments[1].title','另一本练习') WHERE id=?").run(memo.uploadId);
+  await f.drain();
+  const [a,b]=f.store.snapshot(date).report!.tasks;
+  const first=f.seed("homework","数学","book-a",a.id);
+  await f.drain();
+  assert.equal(f.store.snapshot(date).report!.tasks[0].writtenCompletion?.status,"done");
+  f.seed("homework","数学","book-b",b.id);
+  await f.drain();
+  const current=f.store.snapshot(date).report!.tasks;
+  assert.equal(current[0].coverage,"complete");
+  assert.equal(current[0].writtenCompletion?.status,"done");
+  assert.deepEqual(current[0].evidence.map(e=>e.fileId),[first.pageId]);
+  assert.ok(current[1].evidence.every(e=>e.fileId!==first.pageId));
+  const extra=f.seed("homework","数学","book-a-extra",a.id);
+  await f.drain();
+  assert.ok(f.store.snapshot(date).report!.tasks[0].evidence.some(e=>e.fileId===extra.pageId));
  }finally{f.cleanup();}
 });

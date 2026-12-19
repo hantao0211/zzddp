@@ -82,9 +82,14 @@ export class VisionAI implements StructuredAI {
       response = await this.request(isDeepSeek ? "https://api.deepseek.com/chat/completions" : "https://api.openai.com/v1/responses", {
         ...aiTransport(this.config.provider),
         method: "POST", headers: { Authorization: `Bearer ${this.config.apiKey}`, "Content-Type": "application/json" },
-        body: JSON.stringify(body), signal: AbortSignal.timeout(90_000),
+        // Long, asynchronous grading responses can outlast a normal interactive request.
+        body: JSON.stringify(body), signal: AbortSignal.timeout(task === "grade_homework" || task === "verify_homework_grading" ? 180_000 : 90_000),
       });
-    } catch { throw new AIServiceError("NETWORK_ERROR", true, "AI服务暂时不可达，任务应保留后重试。"); }
+    } catch (error) {
+      if (error instanceof Error && error.name === "TimeoutError")
+        throw new AIServiceError("REQUEST_TIMEOUT", true, "AI请求超时，原件保留，可重试处理。");
+      throw new AIServiceError("NETWORK_ERROR", true, "AI服务暂时不可达，任务应保留后重试。");
+    }
     if (!response.ok) throw new AIServiceError(`HTTP_${response.status}`, response.status === 408 || response.status === 429 || response.status >= 500, `AI服务返回${response.status}，不会将未处理资料标记为已完成。`);
     let payload: { usage?: { input_tokens?: number; output_tokens?: number }; choices?: { finish_reason?: string; message?: { content?: string } }[]; status?: string; incomplete_details?: { reason?: string }; output?: { content?: { type?: string; text?: string }[] }[] };
     try { payload = await response.json(); if (!payload || typeof payload !== "object") throw new Error("Invalid envelope"); }

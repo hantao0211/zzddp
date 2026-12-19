@@ -286,6 +286,28 @@ export class HomeworkWorker {
         return OrganizationSchema.parse(value);
 
       });
+      // A later submission to a different assignment of the same subject
+      // must not redefine an already matched, independently checked scope.
+      // The key includes the complete candidate list, destinations, observations
+      // and policy. Never project from a mixed or unassigned set of pages.
+      if (value.readable && observed.every(p => p.uploadTarget) && new Set(observed.map(p => p.uploadTarget?.taskId)).size > 1) {
+        const matches = value.matches.map(match => {
+          const own = observed.filter(p => p.uploadTarget?.taskId === match.taskId);
+          if (!own.length || own.some(p => !p.readable || p.subject !== p.uploadTarget?.subject ||
+              !match.evidence.some(e => e.fileId === p.fileId)) ||
+              match.missing.some(s => /内容不符|科目不符|明显不符|选错|错传|页码不符|漏拍|缺页/u.test(s.replace(/无证据[^。；]*/gu,"")))) return match;
+          const cached = this.store.db.prepare("SELECT result FROM analysis_cache WHERE key=?").get(this.organizationKey(tasks,own));
+          if (!cached) return match;
+          const single = OrganizationSchema.parse(JSON.parse(String(cached.result)));
+          const prior = single.matches.find(m => m.taskId === match.taskId);
+          if (!single.readable || single.unassigned.length || single.matches.length !== 1 ||
+              prior?.coverage !== "complete" || prior.missing.length ||
+              own.some(p => !prior.evidence.some(e => e.fileId === p.fileId)) ||
+              prior.evidence.some(e => !own.some(p => p.fileId === e.fileId))) return match;
+          return prior;
+        });
+        return {...value,matches};
+      }
       return value;
     });
     for (const value of groupedResults) {
