@@ -258,7 +258,14 @@ export class HomeworkWorker {
         // must not invalidate otherwise correctly cited evidence.
         if(!value.subjects.includes(task.subject))value.subjects.push(task.subject);
         if (m.coverage === "complete" && !m.evidence.length) throw new AIServiceError("MISSING_EVIDENCE", true, "材料齐全必须有对应页面。 ");
-        if (m.coverage === "complete" && m.evidence.some((e) => { const p = observed.find((p) => p.fileId === e.fileId); return !p?.readable || p.subject !== task.subject; })) throw new AIServiceError("UNREADABLE_MATCH", true, "看不清的页面不能认定材料齐全。");
+        // Cited pages are valid, but a local readability conflict cannot
+        // establish completion or justify rerunning every other assignment.
+        if (m.coverage === "complete" && m.evidence.some(e => !observed.find(p => p.fileId === e.fileId)?.readable)) {
+          m.coverage = "uncertain";
+          m.missing.push("照片有关键内容看不清，暂时无法检查；不需要补拍封面。");
+        }
+        if (m.coverage === "complete" && m.evidence.some(e => observed.find(p => p.fileId === e.fileId)?.subject !== task.subject))
+          throw new AIServiceError("UNREADABLE_MATCH", true, "科目尚未确定，不能认定材料齐全。");
         }
         value.matches = value.matches.filter(m => m.evidence.length > 0);
         // A selected destination cannot silently become an unrelated task or disappear.

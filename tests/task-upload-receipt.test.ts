@@ -44,3 +44,20 @@ test('completed organization preserves a genuine incomplete result and deduplica
  const s=fixture(),task=s.report!.tasks[0];s.uploads[0].status='processed';s.report!.organizedUploadIds=['u'];task.coverage='complete';task.evidence=[{fileId:'p',page:1,excerpt:'matched'}];task.writtenCompletion={version:'written-v2',status:'incomplete',parts:[{label:'one',status:'answered',evidence:task.evidence[0]},{label:'two',status:'blank',evidence:task.evidence[0]}],reason:'one blank'};
  const row=homeworkSummary(s)!.rows[0];assert.equal(row.recognition,undefined);assert.equal(row.activity.text,'未做完');assert.equal(homeworkTaskDetail(s,task).homework.photos.length,1);
 });
+test('photos reserved for another assignment do not imply a pending match',()=>{
+ for(const coverage of ['none','uncertain'] as const){
+  const s=fixture(),u=s.uploads[0],t=s.report!.tasks[0];
+  t.coverage=coverage;
+  for(const resolved of ['another',null]){
+   u.resolvedTaskId=resolved;
+   const row=homeworkSummary(s)!.rows[0];
+   assert.equal(row.photo.text,'未上传');
+   assert.equal(row.awaitingPhoto,'upload');
+   assert.equal(row.activity.text,'未上传');
+  }
+  u.target=null;
+  assert.equal(homeworkSummary(s)!.rows[0].awaitingPhoto,'match');
+  u.status='uploading';
+  assert.equal(homeworkSummary(s)!.rows[0].awaitingPhoto,'upload');
+ }
+});

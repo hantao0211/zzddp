@@ -231,3 +231,20 @@ test("a two-page 16-word dictation marked other gets a completion check from the
   assert.deepEqual([first,second].map(u=>f.store.upload(u.uploadId)!.result),extracts);
  }finally{f.cleanup();}
 });
+test("a complete match on a faint page preserves evidence and lets other subjects finish", async()=>{
+ const f=fixture(true);
+ try {
+  f.seed("memo",null,"memo");
+  const {uploadId,pageId}=f.seed("homework","语文","faint");
+  f.seed("homework","数学","clear");
+  f.store.db.prepare("UPDATE uploads SET result=json_set(result,'$.pages[0].readable',json('false')) WHERE id=?").run(uploadId);
+  await f.drain();
+  const s=f.store.snapshot(date),tasks=s.report!.tasks;
+  assert.equal(s.status,"needs_rescan");
+  const faint=tasks.find(t=>t.subject==="语文")!;
+  assert.equal(faint.coverage,"uncertain");
+  assert.equal(faint.evidence[0].fileId,pageId);
+  assert.equal(faint.writtenCompletion?.status,"unclear");
+  assert.equal(tasks.find(t=>t.subject==="数学")!.writtenCompletion?.status,"done");
+ }finally{f.cleanup();}
+});

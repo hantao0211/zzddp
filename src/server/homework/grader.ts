@@ -41,6 +41,7 @@ export class HomeworkGrader {
       const primary = source.pages.find(p => p.id === source.primaryPageId)!;
       let details = source.countDiagram && this.images.countDetails ? await this.images.countDetails(primary) : [];
       const verificationImages = () => [...images(), ...details];
+      const recoveryRound = (pass?: string) => run.recovery_round ? `retry:${run.recovery_round}:${pass ?? "main"}` : pass;
       const first = await this.cached(`grade-first:${GRADING_VERSION}:${run.id}`, async () => {
         const checked = GradingInspectionSchema.superRefine(value => {
           for (const q of value.questions) {
@@ -48,7 +49,7 @@ export class HomeworkGrader {
           }
           if (new Set(value.questions.map(q => q.label)).size !== value.questions.length) throw new AIServiceError("DUPLICATE_GRADING_QUESTION", true, "批改题号重复。");
         });
-        return ai.run("grade_homework", checked, inputSource, verificationImages);
+        return ai.run("grade_homework", checked, inputSource, verificationImages, {round:recoveryRound()});
       });
       const questions = gradedAssignmentQuestions(first.questions, source.requirements).map(q => ({ ...q, id: createHash("sha256").update(run.id + ":" + q.label).digest("hex") }));
       const locationVersion = source.pages.length > 1 ? "v3" : "v2";
@@ -63,7 +64,7 @@ export class HomeworkGrader {
           if (value.checks.length !== ids.size || new Set(value.checks.map(q => q.questionId)).size !== ids.size || value.checks.some(q => !ids.has(q.questionId)))
             throw new AIServiceError(focus ? "INVALID_GRADING_FOCUS" : "INVALID_GRADING_VERIFICATION", true, "复核结果没有逐题对应。");
         });
-        return ai.run("verify_homework_grading", checked, metadata, () => [...this.images.images(pages), ...details], {round});
+        return ai.run("verify_homework_grading", checked, metadata, () => [...this.images.images(pages), ...details], {round:recoveryRound(round)});
       };
       const lastFailure = run.attempts>1 ? this.store.db.prepare("SELECT stage,code FROM grading_diagnostics WHERE run_id=?").get(run.id) : null;
       const verify = async (items: Parameters<typeof verifyGroup>[0], round?:string) => {

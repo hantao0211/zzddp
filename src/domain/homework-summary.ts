@@ -17,7 +17,10 @@ export function homeworkSummary(snapshot: HomeworkSnapshot | null) {
     const count = uploads.flatMap(u => u.files).filter(f => f.stored).length;
     return count ? `已上传${count}份` : uploads.length ? "上传未完成" : "未上传";
   };
-  const hasPhotos = snapshot.uploads.some(u => u.kind === "homework" && u.files.some(f => f.stored));
+  // Only general uploads can still be matched to another task. A stale
+  // destination stays reserved until the family resolves it.
+  const hasUnassignedUpload = snapshot.uploads.some(u => u.kind === "homework" && u.date === snapshot.date
+    && !u.target && !u.resolvedTaskId && u.status !== "uploading" && u.files.some(f => f.stored));
   const rows: HomeworkSummaryRow[] = (snapshot.report?.tasks || []).map(original => {
     const task = reviewConclusion(original, snapshot.reviewPolicy);
     if(task.schoolCompletion)return {id:task.id,title:task.title,subject:task.subject,schoolCompleted:true,schoolCompletionToken:task.schoolCompletionToken,photo:{text:"无需照片",tone:"good"},activity:{text:"校内已完成 · 已上交",tone:"good"},photoDetail:"家长确认已在学校完成并上交，无需补传照片。",activityDetail:"家长已确认校内完成并上交，计入当天完成进度。此标记不代表答案全部正确，可撤销。"};
@@ -37,6 +40,7 @@ export function homeworkSummary(snapshot: HomeworkSnapshot | null) {
       return {id:task.id,title:task.title,subject:task.subject,selfTask:true,updating:false,completionToken:task.completionToken,selfConfirmed:!!confirmed,photoCount,uploadLabel:photoCount ? undefined : "选传作业",photo:{text:photoCount?`已收到${photoCount}张`:"照片可选",tone:"good"},activity:{text:confirmed?"已完成（手动）":marked?"已做":"待完成",tone:confirmed||marked?"good":"attention"},photoDetail:photoCount?`已收到这项作业的${photoCount}张补充照片。这项不强制交照片，无需额外补拍。`:"这项通常没有书面成果，不要求交照片。已上传的照片仅作补充参考。",activityDetail:confirmed?`${confirmed.confirmedBy}已确认完成。这是手动完成标记，可在这里撤销确认。`:marked?"已看到学习痕迹，按家庭约定记为已做；也可以自己确认完成。":"做好后点“我完成了”即可，不用为了证明完成而拍照或补写笔记。"};
     }
     const received = taskUploadReceipt(snapshot,task);
+    const hasPhotos = hasUnassignedUpload || received.fileCount > 0;
     const completionConfirmed = !!task.selfCompletion || task.writtenCompletion?.status === "done" || snapshot.completionFeedback?.[task.id]?.latest?.status === "confirmed";
     if (received.fileCount && !completionConfirmed && (received.unrecognized || received.awaitingOrganization || !task.evidence.length)) {
       const processing = received.processing;
@@ -72,7 +76,7 @@ export function homeworkSummary(snapshot: HomeworkSnapshot | null) {
         activityDetail:confirmed?"家长已手动确认这项通知回执完成，可撤销此手动标记。":check?.reason||"这是一项通知回执。签字拍照即可完成，也可由家长直接手动完成；无需抄写通知或补写笔记。",
         uploadLabel:done||updating?undefined:photoCount?"补传照片":"上传作业"};
     }
-    const photo: State = { text: { complete: "已收到", partial: "对应待确认", none: hasPhotos ? "未匹配" : "未上传", uncertain: task.evidence.length ? "已关联" : "待匹配" }[task.coverage], tone: task.coverage === "complete" ? "good" : "attention" };
+    const photo: State = { text: { complete: "已收到", partial: "对应待确认", none: hasPhotos ? "未匹配" : "未上传", uncertain: task.evidence.length ? "已关联" : hasPhotos ? "待匹配" : "未上传" }[task.coverage], tone: task.coverage === "complete" ? "good" : "attention" };
     let activity: State = { text: "尚未判断", tone: "muted" };
     if (needsReviewTraceUpdate(task, snapshot.reviewPolicy)) activity = { text: "需重新整理", tone: "attention" };
     else if (task.reviewActivity?.status === "marked") activity = { text: "已做", tone: "good" };
@@ -83,8 +87,13 @@ export function homeworkSummary(snapshot: HomeworkSnapshot | null) {
       activity = { text: value.status === "done" ? "已做完" : value.status === "incomplete" ? value.parts.every(p => p.status === "blank") ? "未做" : "未做完" : value.status === "missing" ? "缺照片" : "AI未判清", tone: value.status === "done" ? "good" : "attention" };
       if(correctionOnly)activity={text:completionOutdated?"订正待复核":value.status==="done"?"订正已完成":value.status==="incomplete"?"订正待完成":value.status==="missing"?"缺订正照片":"订正待核对",tone:value.status==="done"?"good":"attention"};
     } else if (needsWrittenCompletionUpdate(task, snapshot.writtenCompletionEnabled)) activity = { text: "需检查", tone: "attention" };
-    const photoDetail = task.selectedSubmission ? task.selectedSubmission.note : task.inferredScope ? "已根据对应作业推断本次检查范围，照片已收到。未说明的额外词语或续页不算缺交；答案对错另看批改。" : task.coverage === "complete" ? "已收到与这项作业对应的照片。照片收到与作业做完、答案正确是不同的判断。" : task.coverage === "partial" || task.evidence.length > 0 ? "已关联这项作业的照片，但AI尚未确认是否覆盖全部要求。具体疑点和对应照片见下方；这不等于需要重新上传。" : hasPhotos ? "当天已经有作业照片，但AI还没把照片与这一项对应起来。可能是内容不一致、页码不清，或备忘录识别有误；不代表孩子没做，也不必重复上传所有照片。" : "还没有收到这一天的作业照片。做好后点“交作业”拍照上传，系统会自动对应到清单；这不表示孩子没做。";
+    const photoDetail = task.selectedSubmission ? task.selectedSubmission.note : task.inferredScope ? "已根据对应作业推断本次检查范围，照片已收到。未说明的额外词语或续页不算缺交；答案对错另看批改。" : task.coverage === "complete" ? "已收到与这项作业对应的照片。照片收到与作业做完、答案正确是不同的判断。" : task.coverage === "partial" || task.evidence.length > 0 ? "已关联这项作业的照片，但AI尚未确认是否覆盖全部要求。具体疑点和对应照片见下方；这不等于需要重新上传。" : hasPhotos ? "当天已经有作业照片，但AI还没把照片与这一项对应起来。可能是内容不一致、页码不清，或备忘录识别有误；不代表孩子没做，也不必重复上传所有照片。" : "还没有收到这项作业的照片。做好后点“上传作业”即可。";
     let activityDetail = task.writtenCompletion?.reason || task.reviewActivity?.reason || (isWrittenTask(task) ? "还没有生成这项作业的作答检查结果。对应照片整理完成后，系统会自动检查，不需要家长逐题核对。" : "这一项还没有自动完成检查结果，不表示没做。没有额外书面要求时，不需要为了证明完成而补写笔记。");
+    if (correctionOnly && task.coverage === "uncertain" && task.writtenCompletion?.status === "unclear"
+        && task.writtenCompletion.scopeComplete && task.writtenCompletion.parts.length
+        && task.writtenCompletion.parts.every(part => part.status === "answered")) {
+      activityDetail = "已检查的部分都有作答，还需核对是否覆盖全部订正要求。" + (task.missing.length ? "具体位置见下方「待核对的范围」。" : "");
+    }
     if(completionOutdated)activityDetail="这是一项订正任务，旧检查尚未区分原答与订正。下面条目需要重看，不能据此认定原题没做或要求补做整卷。";
     if (snapshot.reviewPolicy && usesReviewTraces(task) && task.reviewActivity?.status === "marked" && !task.writtenCompletion) activityDetail = "已看到对应页面的圈画、注音或批注等学习痕迹，按家庭约定记为已做；不需要补充复习方式、笔记或未布置题目的答案。";
     if ((isWrittenTask(task) || task.reviewActivity) && (task.coverage === "none" || task.coverage === "uncertain") && !task.evidence.length) {

@@ -29,13 +29,14 @@ export function hasCountingDiagram(text: string) {
   return /数一数|图案|分组|圈一圈|圈出|每.{1,4}一份|(?:图形|图中|下图|图上).{0,12}(数量|个数|共有|一共|多少|分数)/u.test(text);
 }
 export type GradingSource = { dictationReferenceIds?: string[]; regradesRunId?: string; assignmentSheets?: (string | null)[]; countDiagram?: boolean; familyRules?: HomeworkRule[]; date: string; title: string; subject: string; assigned: boolean; requirements: string[]; taskIds: string[]; primaryPageId: string; pages: { id: string; file_id: string; number: number }[]; expectedLabels: string[] };
-export type GradingRun = { id: string; primary_page_id?: string; source: string; status: string; attempts: number; result: string | null; note: string };
+export type GradingRun = { id: string; recovery_round?: number | null; primary_page_id?: string; source: string; status: string; attempts: number; result: string | null; note: string };
 const digest = (v: unknown) => createHash("sha256").update(JSON.stringify(v)).digest("hex");
 export class GradingStore {
   private pageHashes = new Map<string, { stamp: string; hash: string }>();
   constructor(readonly store: HomeworkStore) {
     store.db.exec(`CREATE TABLE IF NOT EXISTS grading_rule_origins(memory_id TEXT PRIMARY KEY,run_id TEXT NOT NULL,question_id TEXT NOT NULL);
       CREATE TABLE IF NOT EXISTS grading_runs(id TEXT PRIMARY KEY,date TEXT NOT NULL,primary_page_id TEXT NOT NULL,source TEXT NOT NULL,active INTEGER NOT NULL DEFAULT 1,status TEXT NOT NULL DEFAULT 'queued',attempts INTEGER NOT NULL DEFAULT 0,next_at INTEGER NOT NULL DEFAULT 0,result TEXT,note TEXT NOT NULL DEFAULT '',created_at TEXT NOT NULL,updated_at TEXT NOT NULL);
+      CREATE TABLE IF NOT EXISTS grading_retry_rounds(run_id TEXT PRIMARY KEY REFERENCES grading_runs(id) ON DELETE CASCADE,round INTEGER NOT NULL);
       CREATE TABLE IF NOT EXISTS grading_diagnostics(run_id TEXT PRIMARY KEY REFERENCES grading_runs(id),code TEXT NOT NULL,stage TEXT NOT NULL,attempts INTEGER NOT NULL,failed_at TEXT NOT NULL,source TEXT NOT NULL);
       CREATE TABLE IF NOT EXISTS grading_reviews(id TEXT PRIMARY KEY,run_id TEXT NOT NULL REFERENCES grading_runs(id),question_id TEXT NOT NULL,previous_question TEXT NOT NULL,reason TEXT NOT NULL,created_at TEXT NOT NULL);
       CREATE TABLE IF NOT EXISTS grading_previews(id TEXT PRIMARY KEY,run_id TEXT NOT NULL REFERENCES grading_runs(id),question_id TEXT NOT NULL,base TEXT NOT NULL,payload TEXT NOT NULL,applied INTEGER NOT NULL DEFAULT 0,UNIQUE(run_id,question_id));
@@ -297,7 +298,7 @@ export class GradingStore {
     if (!this.store.autoGradingEnabled) return;
     return this.store.transaction(() => {
       const busy = new Set((this.store.db.prepare("SELECT source,primary_page_id FROM grading_runs WHERE status='running'").all() as { source: string; primary_page_id: string }[]).map(row => this.contentKey(JSON.parse(row.source), row.primary_page_id)));
-      const run = (this.store.db.prepare("SELECT g.* FROM grading_runs g WHERE g.active=1 AND g.status='queued' AND g.next_at<=? AND NOT EXISTS (SELECT 1 FROM grading_runs busy WHERE busy.primary_page_id=g.primary_page_id AND busy.status='running') ORDER BY g.created_at,g.rowid").all(this.store.now()) as GradingRun[]).find(candidate => !busy.has(this.contentKey(JSON.parse(candidate.source), candidate.primary_page_id || candidate.id)));
+      const run = (this.store.db.prepare("SELECT g.*, r.round AS recovery_round FROM grading_runs g LEFT JOIN grading_retry_rounds r ON r.run_id=g.id WHERE g.active=1 AND g.status='queued' AND g.next_at<=? AND NOT EXISTS (SELECT 1 FROM grading_runs busy WHERE busy.primary_page_id=g.primary_page_id AND busy.status='running') ORDER BY g.created_at,g.rowid").all(this.store.now()) as GradingRun[]).find(candidate => !busy.has(this.contentKey(JSON.parse(candidate.source), candidate.primary_page_id || candidate.id)));
       if (!run) return;
       this.store.db.prepare("UPDATE grading_runs SET status='running',attempts=attempts+1,updated_at=? WHERE id=?").run(new Date(this.store.now()).toISOString(), run.id);
       return { ...run, attempts: run.attempts + 1 };
@@ -443,7 +444,11 @@ export class GradingStore {
           const latest = this.store.db.prepare("SELECT id,status FROM grading_runs WHERE date=? AND primary_page_id=? AND active=1").get(date,source.primaryPageId);
           if (latest?.id !== row.id) { if (latest?.status === "queued") count++; continue; }
         }
-        count += Number(retry.run(row.id).changes);
+        if (retry.run(row.id).changes) {
+          // Only an explicit retry renews the alternate provider's allowance.
+          this.store.db.prepare("INSERT INTO grading_retry_rounds(run_id,round) VALUES(?,1) ON CONFLICT(run_id) DO UPDATE SET round=round+1").run(row.id);
+          count++;
+        }
       }
       return count;
     });

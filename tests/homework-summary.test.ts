@@ -132,3 +132,17 @@ test("homework upload prompts respect the day's work and saved submissions", () 
   day.homeworkReward = { eligible: true, earned: true, points: 1 };
   assert.equal(needsHomeworkUpload(day, false), false);
 });
+
+test("correction scope concerns are distinct from unanswered or unreadable parts",()=>{
+  const s=snapshot(),t=s.report!.tasks[1];
+  t.title="订正试卷"; t.requirement="订正试卷，抄题到订正本";
+  t.coverage="uncertain"; t.missing=["需要核对是否抄题"];
+  t.evidence=[{fileId:"page",page:1,excerpt:"模拟订正"}];
+  t.writtenCompletion={version:"correction-v1",status:"unclear",scopeComplete:true,reason:"内容看不清",
+    parts:[{label:"模拟题",status:"answered",evidence:t.evidence[0]}]};
+  const row=()=>homeworkSummary(s)!.rows[1];
+  assert.equal(row().activity.text,"订正待核对");
+  assert.match(row().activityDetail!,/已检查的部分都有作答/);
+  t.writtenCompletion.parts[0].status="unclear";
+  assert.equal(row().activityDetail,"内容看不清");
+});
