@@ -56,7 +56,7 @@ try {
   });
   for (const width of [390,320,375,430,768,1024]) {
     viewer.role=width===375?"child":"parent";
-    await page.setViewport({width,height:844,isMobile:width<600,hasTouch:true});
+    await page.setViewport({width,height:844,isMobile:width<600,hasTouch:width<600});
     await page.emulateMediaFeatures([{name:"prefers-color-scheme",value:width===430||width===320?"dark":"light"}]);
     await page.goto(origin+"/?studyDate="+date);
     await (await page.waitForSelector("button::-p-text(15分钟小练习)",{visible:true})).click();
@@ -86,9 +86,29 @@ try {
     await page.click(".practice-reward-line button");
     await page.waitForSelector(".practice-rules");
     await page.click(".practice-reward-line button");
-    await page.click(openChoice);
+    const buttonColors=()=>page.$$eval(".practice-launch > button",buttons=>
+      buttons.map(button=>getComputedStyle(button).backgroundColor));
+    const [green,pink]=await buttonColors();
+    assert.notEqual(green,pink);
+    const toggle=()=>width<600?page.tap(openChoice):page.click(openChoice);
+    if(width>=600)await page.hover(openChoice);
+    await toggle();
     await page.waitForSelector(".practice-subjects");
-    await page.click(openChoice);
+    const checkSelection=async()=>{
+      // Let the hover transition finish, including simulated hover after a tap.
+      await new Promise(resolve=>setTimeout(resolve,350));
+      const [choice,camera]=await buttonColors();
+      assert.equal(camera,pink);
+      if(width<600)assert.equal(choice,green);
+      else {
+        const [r,g,b]=choice.match(/\d+/g).map(Number);
+        assert.ok(g>r&&g>b,"Desktop hover should stay green: "+choice);
+      }
+    };
+    await checkSelection();
+    await toggle();
+    await page.waitForSelector(".practice-subjects",{hidden:true});
+    await checkSelection();
     for (const [i,item] of items.entries()) {
       await (await page.$$(".practice-history-row"))[i].click();
       await page.waitForSelector(".practice-dialog[open]",{visible:true});

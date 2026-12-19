@@ -94,8 +94,15 @@
 .launch {display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px;}
 .launch > :global(.button) {min-height:46px;padding:8px 6px;border-radius:12px;}
 .launch > :global(.button):only-child {grid-column:1/-1;}
-.launch > :global(.button):first-child {background:var(--button-green-bg);border-color:transparent;color:var(--button-on-solid);}
-.launch > :global(.button):first-child:hover {background:#435e47;}
+.launch > :global(.button):first-child {
+  /* Touch browsers can keep :hover after a tap. Keep the shared primary styles green. */
+  --button-primary-bg:var(--button-green-bg);
+  --button-primary-hover:var(--button-green-bg);
+  background:var(--button-green-bg);border-color:transparent;color:var(--button-on-solid);
+}
+@media (hover:hover) and (pointer:fine) {
+  .launch > :global(.button):first-child:hover {--button-primary-hover:#435e47;background:var(--button-primary-hover);}
+}
 .wrap :global(.xb-scan-upload) {grid-column:1/-1;border-top:1px solid var(--border);padding:12px 0 0;font-size:14px;}
 .wrap :global(.xb-scan-upload .hw-add-files) {display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px;margin:0;}
 .wrap :global(.hw-add-files .text-button) {justify-content:center;min-height:44px;}
