@@ -51,3 +51,26 @@ test("selected submission keeps raw image notes available behind details, withou
  const s=fixture(),t=s.report!.tasks[0];t.selectedSubmission={version:"selected-destination-v1",pageIds:["first-page","second-page"],note:"按指定作业接收。"};s.uploads[1].issues=[{pageId:"first-page",message:"本子编号未拍到。"}];
  const d=homeworkTaskDetail(s,t);assert.deepEqual(d.homework.photos[0].issues,[]);assert.deepEqual(d.homework.photos[0].notes,["本子编号未拍到。"]);assert.deepEqual(s.uploads[1].issues,[{pageId:"first-page",message:"本子编号未拍到。"}]);assert.deepEqual(d.concerns,["关键边缘看不清"]);
 });
+
+test("stored readability findings use gallery order and list the locations without duplicate warnings",()=>{
+  const s=fixture(),task=s.report!.tasks[0];
+  const id="12345678-1234-4000-8000-123456789abc-p2";
+  s.uploads[2].files[0].pages[0].id=id;
+  task.evidence[2].fileId=id;
+  const finding=id+"第2页：第3题右侧、第5题铅笔字及第9题最后一行不清，影响这些作答的完整辨读；不是缺页。";
+  task.missing=[finding,finding,"照片有关键内容看不清，暂时无法检查；不需要补拍封面。"];
+  const original=structuredClone(task);
+  const detail=homeworkTaskDetail(s,task);
+  assert.deepEqual(detail.concerns,[]);
+  assert.deepEqual(detail.unclearAreas,[{number:2,photo:detail.homework.photos[1],locations:["第3题右侧","第5题铅笔字","第9题最后一行"]}]);
+  assert.equal(detail.unclearAreas[0].photo?.pageId,id);
+  assert.deepEqual(task,original);
+});
+test("an unknown page never links to a different photo or hides a separate missing page",()=>{
+  const s=fixture(),task=s.report!.tasks[0];
+  const id="12345678-1234-4000-8000-123456789abc-p5";
+  task.missing=[id+"第5页：第2空看不清。",id+"第6页未上传。","第4题未作答、另有一处模糊。","照片1第1页：第6题模糊。"];
+  const {concerns,unclearAreas}=homeworkTaskDetail(s,task);
+  assert.deepEqual(unclearAreas,[{number:0,photo:undefined,locations:["第5页 · 第2空"]}]);
+  assert.deepEqual(concerns,["作业照片第6页未上传。","第4题未作答、另有一处模糊。","照片1第1页：第6题模糊。"]);
+});

@@ -92,7 +92,7 @@ export function homeworkSummary(snapshot: HomeworkSnapshot | null) {
     if (correctionOnly && task.coverage === "uncertain" && task.writtenCompletion?.status === "unclear"
         && task.writtenCompletion.scopeComplete && task.writtenCompletion.parts.length
         && task.writtenCompletion.parts.every(part => part.status === "answered")) {
-      activityDetail = "已检查的部分都有作答，还需核对是否覆盖全部订正要求。" + (task.missing.length ? "具体位置见下方「待核对的范围」。" : "");
+      activityDetail = "已检查的部分都有作答，还需核对是否覆盖全部订正要求。" + (task.missing.length ? "具体位置见下方提示。" : "");
     }
     if(completionOutdated)activityDetail="这是一项订正任务，旧检查尚未区分原答与订正。下面条目需要重看，不能据此认定原题没做或要求补做整卷。";
     if (snapshot.reviewPolicy && usesReviewTraces(task) && task.reviewActivity?.status === "marked" && !task.writtenCompletion) activityDetail = "已看到对应页面的圈画、注音或批注等学习痕迹，按家庭约定记为已做；不需要补充复习方式、笔记或未布置题目的答案。";
