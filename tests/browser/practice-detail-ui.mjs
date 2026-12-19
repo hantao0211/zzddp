@@ -61,6 +61,10 @@ try {
     await page.goto(origin+"/?studyDate="+date);
     await (await page.waitForSelector("button::-p-text(15分钟小练习)",{visible:true})).click();
     await page.waitForSelector(".practice-history-row");
+    const expiredToggle=".practice-expired-toggle input";
+    assert.equal(await page.$eval(expiredToggle,el=>el.checked),false);
+    assert.equal(await page.$(".practice-history-row[data-status=expired]"),null);
+    assert.match(await page.$eval(".practice-list-title h3",el=>el.textContent),/1 份/);
     const openChoice=".practice-launch > button:first-child";
     await page.evaluate(()=>window.scrollTo(0,0));
     const dims=await page.evaluate(()=>{
@@ -68,8 +72,15 @@ try {
       return [rect(".practice-history-row").bottom,rect(".practice-desk").height,document.documentElement.scrollWidth-innerWidth];
     });
     assert.ok(dims[0]<760 && dims[2]<=1);
+    await page.click(".practice-expired-toggle");
+    await page.waitForSelector(".practice-history-row[data-status=expired]");
+    assert.match(await page.$eval(".practice-list-title h3",el=>el.textContent),/2 份/);
+    await page.click(expiredToggle);
+    await page.waitForSelector(".practice-history-row[data-status=expired]",{hidden:true});
+    await page.click(expiredToggle);
     await page.click(".practice-list-title button");
     await page.waitForFunction(()=>document.querySelectorAll(".practice-history-row").length===1);
+    assert.equal(await page.$eval(expiredToggle,el=>el.checked),false);
     await page.click(".practice-list-title button");
     await page.waitForFunction(()=>document.querySelectorAll(".practice-history-row").length===2);
     await page.click(".practice-reward-line button");

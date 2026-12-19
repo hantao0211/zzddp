@@ -27,12 +27,14 @@ export function PracticeCenter({active=true,openSource}:{active?:boolean;openSou
  const [rulesOpen,setRulesOpen]=useState(false);
  const [choosing,setChoosing]=useState(false);
  const [onlyReady,setOnlyReady]=useState(false);
+ const [showExpired,setShowExpired]=useState(false);
  async function load(){if(reading.current)return;reading.current=true;try{const state=await call("state",undefined,"GET") as State;if(!live.current)return;setData(state);if(!state.items.some(p=>p.status==="ready"))setOnlyReady(false);setError("");const signature=state.items.map(p=>p.id+":"+p.rewarded).join("|");if(earned.current&&earned.current!==signature)window.dispatchEvent(new Event("xiaobu:growth-updated"));earned.current=signature;}catch(e){if(live.current)setError(message(e));}finally{reading.current=false;}}
- useEffect(()=>{live.current=true;void load();const timer=setInterval(()=>{if(activeRef.current&&!document.hidden)void load();},5000);const clear=()=>{setData(null);setSelected(null);setRulesOpen(false);setChoosing(false);setOnlyReady(false);setNotice("");setError("");void load();};window.addEventListener("xiaobu:session-changed",clear);return()=>{live.current=false;clearInterval(timer);window.removeEventListener("xiaobu:session-changed",clear);};},[]);
+ useEffect(()=>{live.current=true;void load();const timer=setInterval(()=>{if(activeRef.current&&!document.hidden)void load();},5000);const clear=()=>{setData(null);setSelected(null);setRulesOpen(false);setChoosing(false);setOnlyReady(false);setShowExpired(false);setNotice("");setError("");void load();};window.addEventListener("xiaobu:session-changed",clear);return()=>{live.current=false;clearInterval(timer);window.removeEventListener("xiaobu:session-changed",clear);};},[]);
  const parent=data?.viewer.role==="parent"||data?.viewer.role==="admin";
  const ready=data?.items.filter(p=>p.status==="ready")??[];
  const filtered=onlyReady&&ready.length>0;
- const sheets=filtered?ready:[...ready,...(data?.items.filter(p=>p.status!=="ready")??[])];
+ const hasExpired=data?.items.some(p=>p.status==="expired");
+ const sheets=filtered?ready:[...ready,...(data?.items.filter(p=>p.status!=="ready"&&(showExpired||p.status!=="expired"))??[])];
  return <section className="practice-center" aria-label="课内小练习">
    <header className="practice-toolbar">
      <h2><BookOpen size={20}/>15分钟小练习</h2>
@@ -95,14 +97,21 @@ export function PracticeCenter({active=true,openSource}:{active?:boolean;openSou
        </div>}
      </section>
      <div className="practice-list-title">
-       <h3>我的题单 · {data.items.length} 份</h3>
+       <h3>我的题单 · {sheets.length} 份</h3>
+       {hasExpired&&<label className="practice-expired-toggle">
+         <input type="checkbox" checked={showExpired&&!filtered} onChange={event=>{
+           setShowExpired(event.target.checked);
+           setOnlyReady(false);
+         }}/>
+         显示已过期
+       </label>}
        {ready.length>0&&<button type="button" title={filtered?"查看全部题单":"只看待交题单"} aria-pressed={filtered} onClick={()=>setOnlyReady(!filtered)}>
          <ListFilter size={16}/>{filtered?"查看全部":`待交卷 ${ready.length} 份`}
        </button>}
      </div>
      <div className="practice-history">
        {sheets.map(p=><SheetRow key={p.id} item={p} open={()=>setSelected(p.id)}/>)}
-       {!data.items.length&&<p>还没有题单，点「选科出题」准备第一份练习。</p>}
+       {!sheets.length&&<p>{hasExpired?"题单都已过期，勾选「显示已过期」可回看。":"还没有题单，点「选科出题」准备第一份练习。"}</p>}
      </div>
      {selected&&data.items.some(p=>p.id===selected)&&<PracticeDetail key={selected} offer={data.offer} rewardRules={data.rewardRules} item={data.items.find(p=>p.id===selected)!} parent={!!parent} close={()=>setSelected(null)} refresh={async text=>{await load();setNotice(text);window.dispatchEvent(new Event("xiaobu:growth-updated"));}}/>}
    </>}

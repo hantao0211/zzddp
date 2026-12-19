@@ -35,8 +35,15 @@
 .practice-subjects small {display:block;font-size:13px;color:var(--muted)}
 .practice-subjects .button {padding:7px 14px;min-height:44px}
 .practice-subjects .practice-scope-sources {grid-column:1/-1;margin:0}
-.practice-list-title {justify-content:space-between;min-height:46px;margin:9px 0 4px}
-.practice-list-title h3 {font-size:17px;margin:0}
+.practice-list-title {flex-wrap:wrap;row-gap:0;justify-content:space-between;min-height:46px;margin:9px 0 4px}
+.practice-list-title h3 {font-size:17px;margin:0 auto 0 0}
+.practice-list-title .practice-expired-toggle {display:inline-flex;align-items:center;gap:5px;min-height:44px;margin:0;cursor:pointer;font-size:14px;color:var(--muted)}
+.practice-expired-toggle input[type=checkbox] {width:16px;height:16px;min-height:0;margin:0;accent-color:var(--accent);cursor:pointer}
+@container (max-width:355px){
+ .practice-list-title h3 {font-size:15px}
+ .practice-list-title .practice-expired-toggle,.practice-center .practice-list-title button {font-size:13px;padding-inline:0}
+ .practice-list-title:has(.practice-expired-toggle) button svg {display:none}
+}
 .practice-list-title button {color:var(--muted);background:none;min-height:44px;font-size:14px;padding:0 4px}
 .practice-list-title button[aria-pressed=true] {color:var(--accent-dark);font-weight:650}
 .practice-history {display:grid;gap:9px}
