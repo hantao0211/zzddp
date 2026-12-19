@@ -16,6 +16,15 @@ try{const[pc,parent]=await context('qa-admin');assert.equal((await api(parent,'r
  assert.equal(await shoppingPrice.textContent(),'每2元×1');
  await grid.getByRole('button',{name:'查看日常购物卡详情'}).tap();
  const shoppingDialog=child.getByRole('dialog',{name:'兑换 · 日常购物卡'});
+ for(const colorScheme of ['dark','light']){
+   await child.emulateMedia({colorScheme});
+   const colors=await shoppingDialog.evaluate(dialog=>{
+     const rgb=el=>getComputedStyle(el).backgroundColor.match(/[\d.]+/g).map(Number);
+     return {title:rgb(dialog.querySelector(':scope > header')),paper:rgb(dialog)};
+   });
+   assert.equal(colors.title[3]??1,1,'The sticky title bar must be opaque');
+   assert.ok(colors.title.slice(0,3).every((channel,i)=>channel<colors.paper[i]),colorScheme+' title should be darker than the paper');
+ }
  const currentTerms=shoppingDialog.locator('.exchange-contract');
  for(const text of [/申请截止/,/天内使用/,/每月额度/,/分次购买/]){
    assert.ok(await currentTerms.getByText(text).first().isVisible());

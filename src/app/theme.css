@@ -2,6 +2,7 @@
    Legacy component colors keep light-mode fallbacks while using these roles at night. */
 :root {
   color-scheme: light;
+  --title-bar-bg: #f3e8df;
   --field-bg: #f4eee5;
   --field-focus-bg: #fff8ef;
   --field-border: #d6c6b6;
@@ -9,6 +10,13 @@
   --field-disabled-bg: #eae2d8;
   --action-bg: #bb536e;
   --action-hover-bg: #963a50;
+}
+
+/* Keep sticky title bars opaque and a shade darker than the surrounding paper.
+   Scope this to title bars, leaving headings inside cards and photo viewers alone. */
+dialog:not(.photo-viewer) > header, .dialog-header, .assistant-settings-heading,
+.admin-app > header, .hw-header, .topbar {
+  background: var(--title-bar-bg);
 }
 
 :is(.study-shell, .reading-dialog, .hw-dialog, .assistant-dialog, .admin-app, .account-login)
@@ -36,6 +44,7 @@ input:is([type=checkbox], [type=radio]), progress { accent-color: var(--accent);
 @media screen and (prefers-color-scheme: dark) {
   :root {
     color-scheme: dark;
+    --title-bar-bg: #1a1519;
     --bg: #1c191d;
     --white: #2b252a;
     --ink: #eee5e7;

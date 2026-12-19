@@ -281,7 +281,7 @@
 .mistake-heading .text-button {display:inline-flex;align-items:center;gap:5px;min-height:40px;font-size:.9rem;background:var(--journal-sage);color:var(--ink);border-radius:10px;padding:5px 10px}
 
 /* Keep the sheet identity separate from the two fixed-size header controls. */
-.practice-dialog > header {background:var(--journal-paper);padding-block:12px}
+.practice-dialog > header {padding-block:12px}
 .practice-dialog #practice-detail-title {display:block;min-width:0;font-size:18px;line-height:1.4;outline:none}
 .practice-dialog #practice-detail-title small {display:block;margin-top:3px;font-size:13px;font-weight:500;color:var(--muted);letter-spacing:.02em}
 .practice-detail-tools {display:flex;flex:none;align-items:center;gap:8px}

@@ -347,7 +347,7 @@
 .reading-dialog::backdrop, .hw-dialog::backdrop, .assistant-dialog::backdrop { background: #493a3d66; }
 .reading-dialog :is(input, select, textarea), .hw-dialog :is(input, select, textarea) { background: var(--theme-surface, #fffefa); }
 .reading-dialog :is(button, a, input, select, textarea, summary):focus-visible, .hw-dialog :is(button, a, input, select, textarea, summary):focus-visible { outline: 3px solid var(--accent); outline-offset: 3px; }
-.assistant-header, .assistant-messages, .assistant-compose, .assistant-settings { background: var(--journal-paper); }
+.assistant-messages, .assistant-compose, .assistant-settings { background: var(--journal-paper); }
 .assistant-avatar { background: var(--journal-pink); color: var(--accent-dark); }
 .assistant-context-bar { background: var(--theme-warm-soft, #f3eddf); }
 .assistant-message.assistant > div { background: var(--theme-green-soft, #edf1e6); }
