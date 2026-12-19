@@ -275,7 +275,7 @@ const mottoLines = [
 ] as const;
 
 const gardenNames = {spring:"春日花园",summer:"夏日花园",autumn:"秋日花园",winter:"冬日花园"};
-export function JournalGarden({ viewerKey, season, hint, sticker, onChoose, plant, choosePlant, allowReadingReminder, remindUpload, progress }: { viewerKey: string; season: GardenSeason; plant: GardenPlant; choosePlant: (next: GardenPlant) => void; progress?: GardenProgress; allowReadingReminder: boolean; remindUpload: boolean; hint: string; sticker: JournalSticker; onChoose: (next: JournalSticker) => void }) {
+export function JournalGarden({ viewerKey, season, hint, sticker, onChoose, plant, choosePlant, allowReadingReminder, remindUpload, progress }: { viewerKey: string | null; season: GardenSeason; plant: GardenPlant; choosePlant: (next: GardenPlant) => void; progress?: GardenProgress; allowReadingReminder: boolean; remindUpload: boolean; hint: string; sticker: JournalSticker; onChoose: (next: JournalSticker) => void }) {
   const [open, setOpen] = useState(false);
   const [speakingReminder, setSpeakingReminder] = useState(false);
   const tools = useRef<HTMLDivElement>(null);
@@ -346,6 +346,6 @@ export function JournalGarden({ viewerKey, season, hint, sticker, onChoose, plan
         <JournalStickerPicker sticker={sticker} onChoose={next => { onChoose(next); closePicker(); }} />
       </div>
     </div>
-    <GardenFriend key={viewerKey + ":" + season} viewerKey={viewerKey} season={season}/>
+    {viewerKey && <GardenFriend key={viewerKey + ":" + season} viewerKey={viewerKey} season={season}/>}
   </section>;
 }

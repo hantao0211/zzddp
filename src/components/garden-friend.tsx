@@ -33,7 +33,15 @@ async function localPicture(file: File) {
 
 export function GardenFriend({ season, viewerKey }: { season: GardenSeason; viewerKey: string }) {
   const key = "xiaobu:journal-decoration:" + viewerKey + ":friend:" + season;
-  const [choice, setChoice] = useState("");
+  // JournalGarden remounts this client-only button for each viewer and season.
+  // Resolve the saved artwork before the first <img> can request the default.
+  const [choice, setChoice] = useState(() => {
+    try {
+      const value = localStorage.getItem(key);
+      if (value === "cookie" || (value && /^data:image\/(webp|png);base64,/.test(value))) return value;
+    } catch { /* Local storage is optional. */ }
+    return "";
+  });
   const [open, setOpen] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
@@ -44,13 +52,7 @@ export function GardenFriend({ season, viewerKey }: { season: GardenSeason; view
   const art = !choice ? season : choice === "cookie" ? cookie : "custom";
   const src = art === "custom" ? choice : "/garden/" + art + ".webp";
 
-  useEffect(() => {
-    try {
-      const value = localStorage.getItem(key);
-      if (value === "cookie" || value && /^data:image\/(webp|png);base64,/.test(value)) setChoice(value);
-    } catch { /* Local storage is optional. */ }
-    return () => { request.current++; };
-  }, [key]);
+  useEffect(() => () => { request.current++; }, []);
 
   function close() {
     request.current++;
