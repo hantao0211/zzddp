@@ -211,3 +211,36 @@
 .mistake-heading {display:flex;justify-content:space-between;gap:4px 8px;align-items:center;flex-wrap:wrap;margin-bottom:6px}
 .mistake-heading h2 {margin:0}
 .mistake-heading .text-button {display:inline-flex;align-items:center;gap:5px;min-height:40px;font-size:.9rem;background:var(--journal-sage);color:var(--ink);border-radius:10px;padding:5px 10px}
+
+/* Keep the sheet identity separate from the two fixed-size header controls. */
+.practice-dialog > header {background:var(--journal-paper);padding-block:12px}
+.practice-dialog #practice-detail-title {display:block;min-width:0;font-size:18px;line-height:1.4;outline:none}
+.practice-dialog #practice-detail-title small {display:block;margin-top:3px;font-size:13px;font-weight:500;color:var(--muted);letter-spacing:.02em}
+.practice-detail-tools {display:flex;flex:none;align-items:center;gap:8px}
+.practice-detail-tools > .icon-button {
+  display:grid;place-items:center;width:44px;height:44px;padding:0;
+  border:0;border-radius:12px;color:var(--button-tool-ink);background:var(--button-tool-bg);
+}
+.practice-detail-tools > .icon-button:hover {background:var(--button-secondary-hover)}
+.practice-dialog .practice-paper-title {font-size:17px;line-height:1.55;margin:10px 0 12px;overflow-wrap:anywhere}
+.practice-paper-actions {display:flex;align-items:stretch;gap:8px;flex-wrap:wrap}
+.practice-dialog .practice-paper-actions > .button {
+  flex:1 1 0;min-width:0;max-width:148px;min-height:44px;gap:5px;padding:8px 4px;
+  font-size:14px;line-height:1.35;white-space:normal;text-align:center;overflow-wrap:anywhere;
+}
+.practice-paper-actions > [role] {flex:0 0 100%;order:1}
+.practice-dialog .practice-paper-actions:has(> .button:nth-child(4 of .button)) > .button {
+  flex-basis:calc(50% - 4px);
+}
+/* With native sharing, saving a PDF adds a fourth action. Keep the two pairs together. */
+@media(min-width:461px) {
+  .practice-paper-actions:has(> .button:nth-child(4 of .button)) {max-width:304px}
+}
+@media(max-width:460px) {
+  .practice-dialog .practice-paper-actions > .button {flex-direction:column;max-width:none;gap:4px}
+  .practice-dialog .practice-paper-actions > .button svg {width:18px;height:18px}
+}
+@media(max-width:360px) {
+  .practice-dialog #practice-detail-title {font-size:16px}
+  .practice-detail-tools {gap:5px}
+}

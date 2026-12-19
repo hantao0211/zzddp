@@ -59,26 +59,37 @@ function PracticeWritingStatus({queued}:{queued:boolean}) {
 }
 
 function PracticeDetail({item:p,parent,close,refresh,rewardRules,offer}:{offer:PracticeOffer;rewardRules:PracticeRates;item:PracticeView;parent:boolean;close:()=>void;refresh:(text:string)=>Promise<void>}){const ref=useRef<HTMLDialogElement>(null),[photos,setPhotos]=useState<{name:string;image:string}[]>([]),[busy,setBusy]=useState(false),[error,setError]=useState(""),[review,setReview]=useState<PracticeAnswer|null>(null);
- useEffect(()=>{ref.current?.showModal();return()=>ref.current?.close();},[]);
+ useEffect(()=>{const dialog=ref.current;dialog?.showModal();dialog?.querySelector("h2")?.focus({preventScroll:true});return()=>dialog?.close();},[]);
  async function run(work:()=>Promise<unknown>,text:string){setBusy(true);setError("");try{await work();await refresh(text);}catch(e){setError(message(e));}finally{setBusy(false);}}
  const [preview, setPreview] = useState<"worksheet" | "answers" | null>(null);
  const answerButton = useRef<HTMLButtonElement>(null);
  const printButton = useRef<HTMLButtonElement>(null);
  const preparing=p.status==="queued"||p.status==="generating";
  const working=["queued","generating","grading"].includes(p.status),complete=p.status==="graded"&&p.result?.scopeComplete&&p.result.answers.every(a=>!["blank","uncertain"].includes(a.verdict));
- return <dialog ref={ref} className="reading-dialog practice-dialog" aria-labelledby="practice-detail-title" onCancel={e=>{e.preventDefault();if(!busy)close();}}><header><h2 id="practice-detail-title">{p.subject} · 课内小练习 · {sheetCode(p.id)}</h2><div className="economy-actions"><TutorialButton topic="practice"/><button className="icon-button" disabled={busy} aria-label="关闭小练习" onClick={close}><X/></button></div></header><div className="reading-dialog-body"><p>{p.date} · {p.profileLabel}{!preparing&&" · "+labels[p.status]}</p>
+ return <dialog ref={ref} className="reading-dialog practice-dialog" aria-labelledby="practice-detail-title" onCancel={e=>{e.preventDefault();if(!busy)close();}}>
+   <header>
+     <h2 id="practice-detail-title" tabIndex={-1}>
+       {p.subject} · 课内小练习
+       <small>卷号 {sheetCode(p.id)}</small>
+     </h2>
+     <div className="practice-detail-tools">
+       <TutorialButton topic="practice"/>
+       <button className="icon-button" disabled={busy} aria-label="关闭小练习" onClick={close}><X/></button>
+     </div>
+   </header>
+   <div className="reading-dialog-body"><p>{p.date} · {p.profileLabel}{!preparing&&" · "+labels[p.status]}</p>
  {preparing&&<PracticeWritingStatus queued={p.status==="queued"}/>}
  {p.note&&<p className="practice-status-note">{p.note}</p>}{error&&<p className="form-error" role="alert">{error}</p>}{p.status==="expired"?<p className="reading-muted">出卷后 14 天内未交卷，已过期。可以回看题目，如需练习请使用新题单。</p>:p.rewarded>0?<p className="reading-notice"><Check size={18}/>完成奖励已到账 <StepAmount value={p.rewarded} signed/></p>:p.rewardSettled?<p className="reading-muted">本份已计入完成记录，未额外发放小脚步。</p>:p.status==="grading"||p.photos.length>0?<p className="reading-muted">按交卷日结算，确认完成后显示本份奖励。</p>:!p.rewardEligible?<p className="reading-muted">今天下一份不加小脚步，仍记录完成。</p>:<p className="practice-daily-reward"><strong>现在完成，可得 <EarningAmount value={p.rewardPoints??rewardRules.firstPoints}/></strong><small>完成并交卷即可，不要求全对。</small></p>}
  {p.status==="ready"&&p.expiresOn&&<p className="reading-muted">交卷截止 {p.expiresOn}（含当天）· 有效期 14 天</p>}
  {p.sources.length>0&&<details><summary>这次练习来自哪些错题</summary>{p.sources.map(s=><article className="practice-question-preview" key={s.id}><strong>{s.title}</strong><p>{s.question}</p><p>知识点：{s.knowledgePoints.join("、")}</p>{s.photoUrl&&<PhotoPreviewButton src={s.photoUrl} alt={`${s.title}的来源照片`}>查看来源原图</PhotoPreviewButton>}</article>)}</details>}
  {p.paper && <>
-   <h3>{p.paper.title}</h3>
-   {p.status!=="expired"&&<div className="economy-actions">
+   <h3 className="practice-paper-title">{p.paper.title}</h3>
+   {p.status!=="expired"&&<div className="practice-paper-actions">
      <button ref={printButton} className="button primary" disabled={busy} aria-haspopup="dialog" onClick={() => setPreview("worksheet")}>
        <Printer size={18} />打印预览
      </button>
-     <PracticePdfDownload key={p.id} itemId={p.id}>下载题单 PDF</PracticePdfDownload>
-     {parent && <button ref={answerButton} className="button secondary" disabled={busy} aria-haspopup="dialog" onClick={() => setPreview("answers")}><BookOpen size={17} />查看参考答案</button>}
+     <PracticePdfDownload key={p.id} itemId={p.id} label="下载题单 PDF">下载 PDF</PracticePdfDownload>
+     {parent && <button ref={answerButton} className="button secondary" aria-label="查看参考答案" disabled={busy} aria-haspopup="dialog" onClick={() => setPreview("answers")}><BookOpen size={17} />参考答案</button>}
    </div>}
    <details className="practice-paper-preview">
      <summary>先看看这套题 · 约{p.paper.questions.reduce((minutes, question) => minutes + question.estimatedMinutes, 0)}分钟</summary>

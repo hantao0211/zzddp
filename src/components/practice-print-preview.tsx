@@ -41,8 +41,8 @@ function PracticePrintSheet({ printed, offer, rewardRules, trial, paper, profile
   </section>;
 }
 
-export function PracticePdfDownload({ itemId, room=false, answers = false, print = false, children }: {
-  itemId: string; room?:boolean; answers?: boolean; print?: boolean; children: string;
+export function PracticePdfDownload({ itemId, room=false, answers = false, print = false, children, label }: {
+  itemId: string; room?:boolean; answers?: boolean; print?: boolean; children: string; label?: string;
 }) {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
@@ -155,7 +155,7 @@ export function PracticePdfDownload({ itemId, room=false, answers = false, print
     {print&&<button type="button" className="button secondary" disabled={busy} onClick={()=>void preparePdf(false)}>
       <Download size={17} aria-hidden="true" />下载 PDF
     </button>}
-    <button ref={trigger} type="button" className={print ? "button primary" : "button secondary"} onClick={() => void preparePdf()} disabled={busy}>
+    <button ref={trigger} type="button" aria-label={busy ? undefined : label} className={print ? "button primary" : "button secondary"} onClick={() => void preparePdf()} disabled={busy}>
       <Icon size={17} aria-hidden="true" />{busy ? "正在生成 PDF…" : children}
     </button>
     {error && <span role="alert" className={print ? "practice-print-status" : undefined}>{error}</span>}
