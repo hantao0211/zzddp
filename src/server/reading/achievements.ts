@@ -1,3 +1,4 @@
+import {editionIsbn,volumeTitle} from "./book-identity";
 import {createHash,randomUUID} from "node:crypto";
 import {isParent,type Viewer} from "../../domain/accounts";
 import {recapRange,recapPeriods,type RecapPeriod} from "../../domain/growth-recap";
@@ -72,7 +73,20 @@ export class ReadingAchievements {
   this.store.db.prepare(`INSERT INTO reading_book_reviews VALUES(?,1,?,?,?,?) ON CONFLICT(book_id) DO UPDATE SET revision=reading_book_reviews.revision+1,rating=excluded.rating,reflection=excluded.reflection,actor_id=excluded.actor_id,updated_at=excluded.updated_at`).run(id,v.rating,v.reflection,viewer.id,this.store.time());
   this.store.audit(viewer.id,"save-book-review",id);return this.book(id);
  });}
- private identity(id:string){const b=this.store.book(id),normalize=(s:string)=>s.normalize("NFKC").replace(/[\s\p{P}]/gu,"").toLowerCase();return createHash("sha256").update(b.isbn?"isbn:"+normalize(b.isbn):"book:"+[b.title,b.author,b.publisher].map(normalize).join("|")).digest("hex");}
+ private identity(id:string){
+  const b=this.store.book(id),digest=(value:string)=>createHash("sha256").update(value).digest("hex");
+  if(!b.isbn)return digest("book:"+[b.title,b.author,b.publisher].map(editionIsbn).join("|"));
+  const isbn=editionIsbn(b.isbn),original=digest("isbn:"+isbn);
+  // Keep the original receipt, including protection against transferring a removed ISBN.
+  // Only a different volume still sharing that ISBN gets its own receipt.
+  const owner=this.store.db.prepare("SELECT b.data FROM reading_book_reward_claims c JOIN books b ON b.id=c.book_id WHERE c.identity_key=? AND c.book_id<>?").get(original,id);
+  if(owner){
+   const other=JSON.parse(String(owner.data));
+   if(editionIsbn(other.isbn)===isbn&&volumeTitle(other.title)!==volumeTitle(b.title))
+    return digest("volume:"+isbn+"|"+volumeTitle(b.title));
+  }
+  return original;
+ }
  book(id:string):BookRewardState {
   const b=this.store.book(id),rules=this.rules(),review=this.review(id);
   const prior=this.store.db.prepare("SELECT claim_key FROM reading_book_reward_claims WHERE book_id=? OR identity_key=?").get(id,this.identity(id)),claim=prior?this.receipt(String(prior.claim_key)):undefined;

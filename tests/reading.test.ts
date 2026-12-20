@@ -313,3 +313,22 @@ test("history streaks span books and pages, deduplicate a day and follow verifie
  f.setTime("2026-11-22T10:00:00+08:00");const last=f.store.save(f.input(),child).log;assert.equal(last.readingStreak,1);
  f.store.wallet.setRules({enabled:true,monthlyCount:1,countRewards:true},parent);const card=f.store.wallet.state().repairCards[0];f.store.wallet.useRepair(card.id,{date:"2026-11-21"},parent);assert.equal(f.store.log(last.id,child).readingStreak,5);assert.equal(f.store.log(ids[0],child).readingStreak,1);
  }finally{f.cleanup();}});
+
+test("volumes can share a set ISBN and retries return only the matching volume",()=>{
+ const f=fixture();try{
+  const isbn="9787000000001",meta={author:"测试作者",publisher:"测试出版",isbn};
+  const first=f.store.addBook({...meta,title:"模拟·旅程（上）",totalPages:180},child.id);
+  f.store.save({...f.input(),bookId:first.id},child);
+  const second=f.store.addBookResult({...meta,title:"模拟·旅程（下）",totalPages:null},child.id);
+  assert.equal(second.alreadyOnShelf,false);assert.notEqual(second.book.id,first.id);
+  assert.equal(second.book.logCount,0);assert.equal(second.book.totalPages,null);
+  const retry=f.store.addBookResult({title:"模拟旅程 (下)",isbn:"978-7-000-00000-1",shelfStatus:"finished"},parent.id);
+  assert.equal(retry.alreadyOnShelf,true);assert.equal(retry.book.id,second.book.id);
+  assert.equal(retry.book.finished,false);assert.equal(f.store.snapshot(child).books.length,3);
+  const edit={...meta,title:second.book.title,totalPages:210,revision:second.book.revision};
+  const edited=f.store.editBook(second.book.id,edit,parent.id);
+  assert.equal(edited.totalPages,210);assert.equal(f.store.book(first.id).logCount,1);
+  assert.throws(()=>f.store.editBook(edited.id,{...edit,title:first.title,revision:edited.revision},parent.id),/已有这本书/);
+  assert.equal(f.store.book(first.id).totalPages,180);
+ }finally{f.cleanup();}
+});

@@ -51,7 +51,7 @@ export class ReadingHTTP{
   finally{this.lookups--;}return;
  }
 
- if(path==="/books"&&req.method==="POST"){send(res,this.store.addBook(await body(),viewer.id));return;}
+ if(path==="/books"&&req.method==="POST"){const {book,alreadyOnShelf}=this.store.addBookResult(await body(),viewer.id);send(res,{...book,alreadyOnShelf});return;}
  const bookInfo=path.match(/^\/books\/([a-f0-9-]{36})$/);if(bookInfo){if(req.method==="GET"){send(res,this.store.book(bookInfo[1]));return;}if(req.method==="PATCH"){send(res,this.store.editBook(bookInfo[1],await body(),viewer.id));return;}}
  const shelf=path.match(/^\/books\/([a-f0-9-]{36})\/status$/);
  if(shelf&&req.method==="POST"){

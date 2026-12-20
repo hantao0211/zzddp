@@ -164,3 +164,18 @@ test("revised minute tiers increase rewards and preserve old claimed tiers",()=>
  const key=s.items[2].key;assert.ok(key.endsWith(":60"));f.store.db.prepare("INSERT INTO reading_achievement_claims VALUES(?,?,?,?,?)").run(key,30,child.id,f.store.time(),"{}");
  s=f.store.achievements.period("term",f.store.today());assert.equal(s.items[2].claimed,true);assert.equal(s.items[2].points,30);const balance=f.store.balance();assert.equal(f.store.achievements.claim({period:"term",day:f.store.today(),target:60},child).pointsAdded,0);assert.equal(f.store.balance(),balance);
  }finally{f.close();}});
+
+test("two volumes under one set ISBN earn separate completion receipts exactly once",()=>{
+ const f=fixture();try{
+  const isbn="9787000000001";
+  for(const title of ["模拟故事上册","模拟故事下册"]){
+   const book=f.store.addBook({title,isbn,totalPages:350},parent.id);
+   assert.equal(f.store.achievements.book(book.id).claimed,false);
+   f.save({bookId:book.id,startPage:331,endPage:350});
+   f.store.achievements.saveReview(book.id,{revision:0,rating:4,reflection:"故事中的朋友互相帮助。"},child);
+   assert.ok(f.store.achievements.claimBook(book.id,child).pointsAdded>0);
+   assert.equal(f.store.achievements.claimBook(book.id,child).pointsAdded,0);
+   assert.equal(f.store.achievements.book(book.id).claimed,true);
+  }
+ }finally{f.close();}
+});

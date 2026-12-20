@@ -1,3 +1,4 @@
+import {sameVolume} from "./book-identity";
 import {summerDay} from "../../domain/season";
 import {ReadingAchievements} from "./achievements";
 import {HomeworkDeadlines} from "./homework-deadlines";
@@ -70,7 +71,26 @@ export class ReadingStore{
   if(value && !allowed)throw new HomeworkError(409,"请先将书籍标为已读完，再填写读完时间。");
   if(value && value>this.today())throw new HomeworkError(400,"读完时间不能晚于今天。");
  }
- addBook(value:unknown,actor:string){const {shelfStatus,...input}=BookCreateSchema.parse(value),catalog=input.catalogId?this.catalog(input.catalogId):null;this.checkFinishDate(input.finishedOn,shelfStatus==="finished");if(input.catalogId&&!catalog)throw new HomeworkError(409,"查书结果已过期，请重新搜索或手动添加。");const data={...input,...(catalog?{title:catalog.title,author:catalog.author,isbn:catalog.isbn,publisher:catalog.publisher,totalPages:input.totalPages||catalog.totalPages}:{}),description:catalog?.description||"",sourceUrl:catalog?.sourceUrl||null};const same=(this.db.prepare("SELECT id,data FROM books").all() as {id:string;data:string}[]).find(r=>{const b=JSON.parse(r.data);return data.isbn?data.isbn===b.isbn:data.title===b.title&&data.author===b.author&&data.publisher===b.publisher;});if(same)return this.book(same.id);if((this.db.prepare("SELECT COUNT(*) AS n FROM books").get() as {n:number}).n>=500)throw new HomeworkError(409,"书架已有500本书，请先整理。");const id=randomUUID();this.transaction(()=>{this.db.prepare("INSERT INTO books VALUES(?,?,0,?)").run(id,JSON.stringify(data),this.time());this.achievements.rememberBook(id,shelfStatus==="finished");if(shelfStatus!=="unread")this.writeShelfStatus(id,shelfStatus);this.audit(actor,"add-book",id);if(shelfStatus==="finished")this.audit(actor,"book-status:finished",id);});return this.book(id);}
+ addBook(value:unknown,actor:string){return this.addBookResult(value,actor).book;}
+ addBookResult(value:unknown,actor:string){
+  const {shelfStatus,...input}=BookCreateSchema.parse(value),catalog=input.catalogId?this.catalog(input.catalogId):null;
+  this.checkFinishDate(input.finishedOn,shelfStatus==="finished");
+  if(input.catalogId&&!catalog)throw new HomeworkError(409,"查书结果已过期，请重新搜索或手动添加。");
+  const data={...input,...(catalog?{title:catalog.title,author:catalog.author,isbn:catalog.isbn,publisher:catalog.publisher,totalPages:input.totalPages||catalog.totalPages}:{}),description:catalog?.description||"",sourceUrl:catalog?.sourceUrl||null};
+  return this.transaction(()=>{
+   const rows=this.db.prepare("SELECT id,data FROM books").all() as {id:string;data:string}[];
+   const same=rows.find(r=>sameVolume(data,JSON.parse(r.data)));
+   if(same)return {book:this.book(same.id),alreadyOnShelf:true};
+   if(rows.length>=500)throw new HomeworkError(409,"书架已有500本书，请先整理。");
+   const id=randomUUID();
+   this.db.prepare("INSERT INTO books VALUES(?,?,0,?)").run(id,JSON.stringify(data),this.time());
+   this.achievements.rememberBook(id,shelfStatus==="finished");
+   if(shelfStatus!=="unread")this.writeShelfStatus(id,shelfStatus);
+   this.audit(actor,"add-book",id);
+   if(shelfStatus==="finished")this.audit(actor,"book-status:finished",id);
+   return {book:this.book(id),alreadyOnShelf:false};
+  });
+ }
  editBook(id:string,value:unknown,actor:string){const input=BookEditSchema.parse(value);return this.transaction(()=>{
   const row=this.db.prepare("SELECT data,finished FROM books WHERE id=?").get(id) as {data:string;finished:number}|undefined;if(!row)throw new HomeworkError(404,"这本书不存在。");
   const old=JSON.parse(row.data),fields=["title","author","isbn","publisher","totalPages"] as const;
@@ -80,7 +100,7 @@ export class ReadingStore{
   if(hash(old)!==input.revision)throw new BookEditConflict();
   const last=(this.db.prepare("SELECT MAX(end_page) AS n FROM active_reading_logs WHERE book_id=?").get(id) as {n:number|null}).n;
   if(input.totalPages!==null&&last&&input.totalPages<last)throw new HomeworkError(400,`已经记录到第${last}页，总页数不能少于${last}页。请核对页数，或先修改对应阅读记录。`);
-  const duplicate=(this.db.prepare("SELECT data FROM books WHERE id<>?").all(id) as {data:string}[]).some(row=>{const other=JSON.parse(row.data);return input.isbn?input.isbn===other.isbn:input.title===other.title&&input.author===other.author&&input.publisher===other.publisher;});
+  const duplicate=(this.db.prepare("SELECT data FROM books WHERE id<>?").all(id) as {data:string}[]).some(row=>sameVolume(input,JSON.parse(row.data)));
   if(duplicate)throw new HomeworkError(409,"书架里已有这本书，不能覆盖或合并另一册的阅读记录。");
   const identityChanged=["title","author","isbn","publisher"].some(field=>old[field]!==input[field as "title"]);
   const {revision:_revision,...metadata}=input;
