@@ -115,7 +115,7 @@ function RecapStory({report:r,period,day,start,end,onClaim,scope}:{report:Growth
       <ReadingAchievementPanel embedded period={period} day={day} onClaim={onClaim}/>
     </section>}
     {scope!=="reading"&&<section className="album-block album-subjects" id="recap-practice-rewards"><div className="album-heading"><h3><NotebookPen size={17}/>我的答题足迹</h3><small>各科已判题量</small></div>
-      {judged>0&&<div className="album-distribution"><div className="album-ring" style={{background:"conic-gradient("+gradient+")"}}><span><b>{judged}</b><small>题已判</small></span></div>
+      {judged>0&&<div className="album-distribution"><div className="album-ring"><i aria-hidden="true" style={{background:"conic-gradient("+gradient+")"}}/><span><b>{judged}</b><small>题已判</small></span></div>
       <div>{subjects.filter(s=>s.judged).map(s=><div className="album-legend" key={s.subject}><i style={{background:subjectColor(s.subject)}}/>{s.subject}<b>{s.judged} 题</b></div>)}</div></div>}
       {subjects.map(row=>{
         const rate=row.denominator?Math.round(100*row.correct/row.denominator):null;

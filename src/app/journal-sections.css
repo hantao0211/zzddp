@@ -593,6 +593,7 @@
 .recap-navigation .text-button { justify-content: center; }
 .recap-navigation small { display: block; color: var(--muted); }
 .album-report {
+  --album-line-opacity: .68;
   --album-pink: #a55074;
   --album-green: #4e8061;
   --album-gold: #996d26;
@@ -626,6 +627,7 @@
 .album-steps {--album-bg:#f8dfd6;--album-fill:#985965}
 @media screen and (prefers-color-scheme: dark) {
   .album-report {
+    --album-line-opacity: .88;
     --album-pink: #d58fa9;
     --album-green: #9ac6a7;
     --album-gold: #dcaf67;
@@ -646,17 +648,16 @@
 .album-curve {display:block;width:100%;height:auto;max-height:180px;margin:6px auto;color:var(--album-fill)}
 .album-curve text {font:11px sans-serif;fill:var(--ink);font-family:inherit}
 .album-goal,.album-entry {border-top:1px dashed color-mix(in srgb,currentColor 12%,transparent);padding-top:9px;margin-top:9px;font-size:14px}
-.album-report .album-track, .album-report progress { opacity: .68; }
-@media screen and (prefers-color-scheme: dark) {
-  .album-report .album-track, .album-report progress { opacity: .88; }
-}
+.album-report :is(.album-track, progress, .album-ring > i, .album-legend > i) { opacity: var(--album-line-opacity); }
 .album-track {display:block;height:4px;background:color-mix(in srgb,currentColor 15%,transparent);border-radius:9px;overflow:hidden;margin:4px 0}
 .album-track i {display:block;height:100%;border-radius:inherit;background:var(--album-fill)}
 .album-entry>small {display:block}
 .album-heading small {font-weight:400}
 .album-distribution {display:grid;grid-template-columns:minmax(84px,1fr) minmax(108px,1.3fr);align-items:center;gap:10px;margin:14px 0}
 .album-ring {border-radius:50%;display:grid;place-items:center;aspect-ratio:1;width:min(105px,100%);justify-self:center}
-.album-ring span {border-radius:50%;background:var(--album-bg);width:72%;aspect-ratio:1;display:grid;align-content:center;text-align:center}
+.album-ring > i, .album-ring > span { grid-area: 1 / 1; }
+.album-ring > i { width:100%; height:100%; border-radius:inherit; }
+.album-ring span {position:relative;border-radius:50%;background:var(--album-bg);width:72%;aspect-ratio:1;display:grid;align-content:center;text-align:center}
 .album-ring b {font-size:21px}
 .album-legend {display:flex;align-items:center;gap:5px;font-size:13px;margin:3px 0}
 .album-legend i {width:8px;height:8px;border-radius:50%}
