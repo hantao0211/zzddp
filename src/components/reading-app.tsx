@@ -57,6 +57,18 @@ const dailyReadingHeadings={
  choose:{label:"选本书开始读",Icon:LibraryBig},
 };
 
+function ShelfProgress({book,grid}:{book:ReadingBook;grid:boolean}){
+ const page=book.furthestReadPage??book.lastReadPage??book.uniquePages;
+ const progress=grid&&book.totalPages
+  ? `${page}/${book.totalPages} 页`
+  : `已读到第 ${page} 页${book.totalPages ? " / 共 "+book.totalPages+" 页" : ""}`;
+ const summary=book.logCount||book.uniquePages||book.minutes
+  ? `${progress} · ${book.minutes}分钟`
+  : `${book.totalPages ? "全"+book.totalPages+"页 · " : ""}暂无打卡`;
+ const date=book.finished&&book.finishedOn;
+ return <p>{summary}{date&&(grid?<time dateTime={date}>{date} 读完</time>:` · ${date} 读完`)}</p>;
+}
+
 function bookStatus(book:ReadingBook):ShelfStatus {
  return book.shelfStatus ?? (book.finished?"finished":book.logCount?"reading":"unread");
 }
@@ -354,9 +366,7 @@ export function ReadingApp({active=true}:{active?:boolean}={}){
      <h3 aria-label={b.title}><button className="shelf-book-open" type="button" aria-label={`修改${b.title}的书籍信息`} onClick={()=>setEditingBook(b)}>
       <span>{b.title}</span><Pencil size={13} aria-hidden="true"/>
      </button></h3>
-     <p>{b.logCount || b.uniquePages || b.minutes
-      ? `已读到第 ${b.furthestReadPage??b.lastReadPage??b.uniquePages} 页${b.totalPages ? " / 共 "+b.totalPages+" 页" : ""} · ${b.minutes}分钟`
-      : `${b.totalPages ? "全"+b.totalPages+"页 · " : ""}暂无打卡`}{b.finished&&b.finishedOn&&` · ${b.finishedOn} 读完`}</p>
+     <ShelfProgress book={b} grid={shelf.view==="grid"}/>
     </div>
     {b.finishedAutomatically?<span className="reading-shelf-status shelf-finished" title="阅读记录已到末页，自动标记已读完"><BookCheck size={15} aria-hidden="true"/>已读完</span>:<ShelfStatusPicker status={bookStatus(b)} label={`《${b.title}》的阅读状态`} disabled={busy} onChange={status=>void action(async()=>{
      const updated:ReadingBook=await call(`books/${b.id}/status`,{status});
