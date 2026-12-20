@@ -133,9 +133,8 @@
 .activity-list .activity-heading { grid-area: 1 / 1; }
 .activity-list .activity-reward { grid-area: 2 / 1; padding-left: 32px; }
 .activity-list .activity-frequency {
-  grid-area: 3 / 1; padding-left: 32px; overflow: hidden; text-overflow: ellipsis;
+  grid-area: 3 / 1; padding-left: 32px;
 }
-.study-shell .growth-activities .activity-list .activity-frequency { white-space: nowrap; }
 .study-shell .activity-list .activity-record-action {
   grid-area: 1 / 2 / 4; display: inline-flex; align-items: center; gap: 4px; width: auto;
   min-height: 44px; padding: 4px 6px; font-size: 13px;
@@ -172,24 +171,55 @@
   text-align: left;
 }
 
-/* A weekly timer shares the existing activity tile and manual check-in. */
+/* Keep names next to their icons and preserve complete rules in both views. */
+.study-shell .growth-activities .journal-tile-title {
+  display:block; overflow:visible; text-wrap:balance;
+}
+.study-shell .growth-activities .economy-grid .journal-tile-heading { height:auto; }
+.study-shell .growth-activities .activity-frequency {
+  display:flex; flex-wrap:wrap; gap:0 8px; min-width:0; overflow:visible; white-space:normal;
+}
+.activity-frequency > span { text-wrap:balance; overflow-wrap:anywhere; }
+.activity-frequency > span:first-child { white-space:nowrap; }
+@media (max-width:430px) {
+  .study-shell .growth-activities .economy-grid .journal-tile-title { font-size:14px; }
+  .study-shell .growth-activities .economy-grid .journal-tile-heading { gap:4px; }
+  .study-shell .growth-activities .economy-grid .journal-tile-icon { width:22px; height:22px; flex-basis:22px; }
+}
+
+/* Weekly goals keep the name and rule above the countdown in a full-width tile. */
 .study-shell .growth-activities .economy-grid > .journal-tile[data-timed] {
-  display:grid; grid-column:span 2; grid-template-columns:minmax(0,1fr) minmax(0,1fr);
-  gap:4px 12px; aspect-ratio:auto; height:auto; min-height:0;
+  display:grid; grid-auto-flow:row dense; grid-column:span 2; grid-template-columns:minmax(0,1fr) minmax(0,1fr);
+  gap:6px 12px; aspect-ratio:auto; height:auto; min-height:0; align-items:center;
 }
-.economy-grid [data-timed] > :not(.activity-countdown) { grid-column:1; }
-.economy-grid [data-timed] .activity-countdown {
-  grid-area:1 / 2 / 6; align-self:stretch; flex-direction:column; align-items:stretch;
-  margin:0; text-align:center; justify-content:space-between;
+.activity-list .weekly-heading { display:contents; }
+.economy-grid .weekly-heading {
+  display:flex; grid-column:1/-1; align-items:center; justify-content:space-between; flex-wrap:wrap; gap:4px 12px;
 }
-.economy-grid [data-timed] .activity-clock { flex:1; align-content:center; gap:6px; }
+.study-shell .growth-activities .economy-grid .weekly-heading .activity-heading { flex:1 1 130px; width:auto; }
+.economy-grid [data-timed] .activity-deadline { grid-column:1/-1; }
+.weekly-timer-rules { grid-column:1/-1; margin:0; min-width:0; }
+.weekly-timer-rules summary {
+  display:flex; justify-content:space-between; align-items:center; min-height:44px; gap:8px;
+  cursor:pointer; list-style:none; color:var(--activity-ink); font-size:13px; font-weight:600;
+}
+.weekly-timer-rules summary::-webkit-details-marker { display:none; }
+.weekly-timer-rules summary > span:last-child { display:inline-flex; align-items:center; flex:none; gap:2px; }
+.weekly-timer-rules[open] summary svg { transform:rotate(180deg); }
+.weekly-timer-rules p { font-size:13px; margin:5px 0; line-height:1.6; color:var(--muted); }
+.study-shell .activity-list [data-timed] .activity-record-action { grid-row:1/3; }
+.activity-list [data-timed] .activity-deadline { grid-row:auto; grid-column:1/-1; }
+.economy-grid [data-timed] .activity-countdown { display:contents; }
+.economy-grid [data-timed] .activity-clock { grid-column:1/-1; grid-template-columns:auto auto; align-items:center; gap:4px 10px; }
+.economy-grid [data-timed] .activity-clock strong { justify-self:end; }
+.economy-grid [data-timed] .activity-clock progress { grid-column:1/-1; }
+.economy-grid .activity-countdown .form-error { grid-column:1/-1; }
 .study-shell .growth-activities .economy-grid [data-timed] .button {
-  align-self:center; width:100%; max-width:180px; flex:none;
+  align-self:center; width:100%; max-width:180px; flex:none; margin-top:4px;
 }
-.study-shell .growth-activities .economy-grid [data-timed] .activity-record-action {
-  grid-row:5; align-self:end; justify-self:center;
-}
-.economy-grid [data-timed] .activity-countdown .form-error { flex:none; }
+.study-shell .growth-activities .economy-grid [data-timed] .activity-record-action { grid-column:1/-1; justify-self:end; }
+.study-shell .growth-activities .economy-grid [data-timed]:has(.activity-countdown button) .activity-record-action { grid-column:1; }
+.economy-grid [data-timed] .activity-countdown .button { grid-column:2; justify-self:start; }
 .activity-countdown { display:flex; align-items:center; justify-content:space-between; gap:8px; flex-wrap:wrap; width:100%; margin-top:auto; }
 .activity-clock { display:grid; gap:4px; min-width:0; flex:1 1 100px; color:var(--activity-ink); }
 .activity-clock small { font-size:12px; }
@@ -199,6 +229,6 @@
   display:inline-flex; align-items:center; justify-content:center; gap:5px; min-height:44px;
   padding:7px 8px; font-size:14px; flex:1 1 100px; max-width:160px; white-space:nowrap;
 }
-.study-shell .growth-activities .economy-grid [data-timed] .activity-record-action { margin-top:2px; }
+
 .activity-list .activity-countdown { grid-column:1/-1; padding-top:6px; }
 .activity-countdown .form-error { flex-basis:100%; }

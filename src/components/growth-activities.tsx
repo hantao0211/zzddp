@@ -39,8 +39,11 @@ function ActivityIconPicker({rule,disabled,initiallyOpen,onChange}:{rule:Activit
     </div>}
   </div>;
 }
+function activityFrequency(rule:ActivityRule){
+ return rule.frequency==="once"?"一次性任务":weeklyActivity(rule)?"每周一次":"每天一次";
+}
 function activitySummary(rule: ActivityRule) {
- return [rule.frequency==="once"?"一次性任务":weeklyActivity(rule) ? "每周一次" : "每天一次", rule.description].filter(Boolean).join(" · ");
+ return [activityFrequency(rule), rule.description].filter(Boolean).join(" · ");
 }
 // Refresh at the deadline and when returning to this tab; no open page may keep an expired action enabled.
 function useActivityTime(rules:ActivityRule[]|undefined){
@@ -124,10 +127,22 @@ export function GrowthActivities({data,refresh}:Props){
  <div className={layout.view==="grid"?"economy-grid":"journal-item-list activity-list"}>{active.map(rule=>{
   const current=status(rule),recorded=current==="approved"||current==="pending";
   const timer=current==="available"&&state.timers?.find(t=>t.key===rule.key);
-  return <article key={rule.key} className="journal-tile" data-timed={timer?"":undefined} data-described={rule.description?"":undefined} data-deadline={rule.expiresAt?"":undefined}>
+  const heading=<>
    <h3 className="activity-heading journal-tile-heading"><span className="journal-tile-icon"><ActivityIcon rule={rule} size={20}/></span><span className="journal-tile-title">{rule.title}</span></h3>
    <p className="activity-reward journal-tile-value"><EarningAmount value={rule.points} eligible={!recorded}/></p>
-   <span className="activity-frequency journal-tile-note">{activitySummary(rule)}</span>
+  </>;
+  const summary=<span className="activity-frequency journal-tile-note">
+   <span>{activityFrequency(rule)}</span>
+   {rule.description&&<span>{rule.description}</span>}
+  </span>;
+  return <article key={rule.key} className="journal-tile" data-timed={rule.weeklyMinutes?"":undefined} data-described={rule.description?"":undefined} data-deadline={rule.expiresAt?"":undefined}>
+   {rule.weeklyMinutes?<div className="weekly-heading">{heading}</div>:heading}
+   {rule.weeklyMinutes?<details className="weekly-timer-rules">
+    <summary>{summary}<span>计时规则 <ChevronDown size={15} aria-hidden="true"/></span></summary>
+    <p>每周累计 {rule.weeklyMinutes%60===0?`${rule.weeklyMinutes/60} 小时`:`${rule.weeklyMinutes} 分钟`}，可以分几次完成。关掉页面仍会计时，休息时点「暂停计时」。</p>
+    <p>每周一零点（北京时间）重新累计。</p>
+    {!recorded&&<p>{data.viewer.role==="child"?"做完后点「记录完成」，家长确认后获得小脚步。":"做完后点「记录完成」确认奖励。"}</p>}
+   </details>:summary}
    {rule.expiresAt&&<small className="activity-deadline">{activityDeadlineLabel(rule)}</small>}
    {timer&&<ActivityCountdown key={data.viewer.id+":"+timer.week} snapshot={timer}/>}
    <button className="button activity-record-action" disabled={recorded} onClick={()=>setSelected(rule)}>
