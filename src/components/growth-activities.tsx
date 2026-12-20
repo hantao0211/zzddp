@@ -1,7 +1,7 @@
 "use client";
 import { CollectionViewSwitch, useCollectionView } from "./collection-view";
 import {useEffect,useRef,useState} from "react";
-import {BookOpen,Home,Volleyball,MonitorPlay,ArrowRight,Check,Clock3,X, Plus, Pencil, Trash2, Footprints, Sparkles, Palette, Music, ChevronDown, Pause, Play} from "lucide-react";
+import {BookOpen,Home,Volleyball,MonitorPlay,ArrowRight,Check,Clock3,X, Plus, Pencil, Trash2, Footprints, Sparkles, Palette, Music, ChevronDown, ChevronRight, Pause, Play} from "lucide-react";
 import {accountRequest} from "./account-login";
 import {EarningAmount} from "./earning-amount";
 import {StepAmount} from "./growth-tokens";
@@ -99,18 +99,31 @@ function ActivityCountdown({snapshot}:{snapshot:WeeklyTimer}){
   }catch(e){setError(e instanceof Error?e.message:"请联网后重试。");}
   finally{lock.current=false;setBusy(false);}
  }
+ const action=busy?"保存中…":ticking?"暂停计时":left<timer.goalMs?"继续计时":"开始计时";
  return <div className="activity-countdown">
-  <div className="activity-clock">
-   <small>{!left?"本周已达标":ticking?"计时中 · 还剩":left<timer.goalMs?"已暂停 · 还剩":"本周还剩"}</small>
-   <strong role="timer" aria-live="off">{timerText(left)}</strong>
-   <progress aria-label="本周累计进度" max={timer.goalMs} value={timer.goalMs-left}/>
-  </div>
-  {left>0&&<button className="button primary plum-action" type="button" disabled={busy} onClick={()=>void change()}>
-   {ticking?<Pause size={16} aria-hidden="true"/>:<Play size={16} aria-hidden="true"/>}
-   {busy?"保存中…":ticking?"暂停计时":left<timer.goalMs?"继续计时":"开始计时"}
-  </button>}
+  {left>0?<button className="activity-clock" type="button" disabled={busy} onClick={()=>void change()}>
+   <span>{ticking?<Pause size={14} aria-hidden="true"/>:<Play size={14} aria-hidden="true"/>}{action}</span>
+   <strong role="timer" aria-live="off" aria-label={`本周还剩 ${timerText(left)}`}>{timerText(left)}</strong>
+  </button>:<strong>本周已达标</strong>}
+  <progress aria-label="本周累计进度" max={timer.goalMs} value={timer.goalMs-left}/>
   {error&&<small role="alert" className="form-error">{error}</small>}
  </div>;
+}
+
+function TimerRules({minutes,recorded,child}:{minutes:number;recorded:boolean;child:boolean}){
+ const dialog=useRef<HTMLDialogElement>(null);
+ const duration=minutes%60===0?`${minutes/60} 小时`:`${minutes} 分钟`;
+ return <>
+  <button className="timer-rules-link" type="button" aria-haspopup="dialog" onClick={()=>dialog.current?.showModal()}>计时规则<ChevronRight size={13} aria-hidden="true"/></button>
+  <dialog className="reading-dialog" ref={dialog} aria-label="计时规则">
+   <header><h2>计时规则</h2><button className="icon-button" type="button" aria-label="关闭计时规则" onClick={()=>dialog.current?.close()}><X/></button></header>
+   <div className="reading-dialog-body">
+    <p>每周累计 {duration}，可以分几次完成。倒计时显示本周还剩多久。</p>
+    <p>关掉页面仍会计时，休息时点「暂停计时」。每周一零点（北京时间）重新累计。</p>
+    {!recorded&&<p>{child?"做完后点「记录完成」，家长确认后获得小脚步。":"做完后点「记录完成」确认奖励。"}</p>}
+   </div>
+  </dialog>
+ </>;
 }
 
 export function GrowthActivities({data,refresh}:Props){
@@ -127,22 +140,14 @@ export function GrowthActivities({data,refresh}:Props){
  <div className={layout.view==="grid"?"economy-grid":"journal-item-list activity-list"}>{active.map(rule=>{
   const current=status(rule),recorded=current==="approved"||current==="pending";
   const timer=current==="available"&&state.timers?.find(t=>t.key===rule.key);
-  const heading=<>
+  return <article key={rule.key} className="journal-tile" data-deadline={rule.expiresAt?"":undefined}>
    <h3 className="activity-heading journal-tile-heading"><span className="journal-tile-icon"><ActivityIcon rule={rule} size={20}/></span><span className="journal-tile-title">{rule.title}</span></h3>
    <p className="activity-reward journal-tile-value"><EarningAmount value={rule.points} eligible={!recorded}/></p>
-  </>;
-  const summary=<span className="activity-frequency journal-tile-note">
-   <span>{activityFrequency(rule)}</span>
-   {rule.description&&<span>{rule.description}</span>}
-  </span>;
-  return <article key={rule.key} className="journal-tile" data-timed={rule.weeklyMinutes?"":undefined} data-described={rule.description?"":undefined} data-deadline={rule.expiresAt?"":undefined}>
-   {rule.weeklyMinutes?<div className="weekly-heading">{heading}</div>:heading}
-   {rule.weeklyMinutes?<details className="weekly-timer-rules">
-    <summary>{summary}<span>计时规则 <ChevronDown size={15} aria-hidden="true"/></span></summary>
-    <p>每周累计 {rule.weeklyMinutes%60===0?`${rule.weeklyMinutes/60} 小时`:`${rule.weeklyMinutes} 分钟`}，可以分几次完成。关掉页面仍会计时，休息时点「暂停计时」。</p>
-    <p>每周一零点（北京时间）重新累计。</p>
-    {!recorded&&<p>{data.viewer.role==="child"?"做完后点「记录完成」，家长确认后获得小脚步。":"做完后点「记录完成」确认奖励。"}</p>}
-   </details>:summary}
+   <div className="activity-frequency journal-tile-note">
+    <span>{activityFrequency(rule)}</span>
+    {!!rule.weeklyMinutes&&<TimerRules minutes={rule.weeklyMinutes} recorded={recorded} child={data.viewer.role==="child"}/>}
+    {rule.description&&<span className="activity-description">{rule.description}</span>}
+   </div>
    {rule.expiresAt&&<small className="activity-deadline">{activityDeadlineLabel(rule)}</small>}
    {timer&&<ActivityCountdown key={data.viewer.id+":"+timer.week} snapshot={timer}/>}
    <button className="button activity-record-action" disabled={recorded} onClick={()=>setSelected(rule)}>

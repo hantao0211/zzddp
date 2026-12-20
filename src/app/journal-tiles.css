@@ -90,9 +90,6 @@
     height: 36px; min-height: 36px;
   }
 }
-@media screen and (max-width: 480px) {
-  .study-shell .growth-activities .economy-grid > .journal-tile { aspect-ratio: 1; }
-}
 @media screen and (max-width: 360px) {
   .study-shell { --tile-title-size: 14px; }
   .study-shell .growth-activities .economy-grid > .journal-tile,
@@ -103,7 +100,8 @@
   .study-shell .growth-activities .economy-grid .journal-tile-heading,
   .study-shell .reading-main .mall-grid .journal-tile-heading { gap: 5px; }
 }
-.study-shell .growth-activities .economy-grid > .journal-tile[data-described] { aspect-ratio: auto; }
+.study-shell .growth-activities .economy-grid { grid-auto-rows: 1fr; }
+.study-shell .growth-activities .economy-grid > .journal-tile { gap: 4px; min-height: 13rem; }
 .activity-management .activity-rule-row > div:first-child { min-width: 0; overflow-wrap: anywhere; }
 
 .collection-heading { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
@@ -177,7 +175,7 @@
 }
 .study-shell .growth-activities .economy-grid .journal-tile-heading { height:auto; }
 .study-shell .growth-activities .activity-frequency {
-  display:flex; flex-wrap:wrap; gap:0 8px; min-width:0; overflow:visible; white-space:normal;
+  display:flex; flex-wrap:wrap; align-items:center; gap:0 4px; min-width:0; overflow:visible; white-space:normal;
 }
 .activity-frequency > span { text-wrap:balance; overflow-wrap:anywhere; }
 .activity-frequency > span:first-child { white-space:nowrap; }
@@ -187,48 +185,23 @@
   .study-shell .growth-activities .economy-grid .journal-tile-icon { width:22px; height:22px; flex-basis:22px; }
 }
 
-/* Weekly goals keep the name and rule above the countdown in a full-width tile. */
-.study-shell .growth-activities .economy-grid > .journal-tile[data-timed] {
-  display:grid; grid-auto-flow:row dense; grid-column:span 2; grid-template-columns:minmax(0,1fr) minmax(0,1fr);
-  gap:6px 12px; aspect-ratio:auto; height:auto; min-height:0; align-items:center;
+/* Every activity uses the same tile. Extra actions stay between the summary and footer. */
+.economy-grid .activity-description { flex-basis:100%; }
+.study-shell .growth-activities .timer-rules-link {
+  display:inline-flex; align-items:center; margin-left:auto; padding:0; min-height:24px; margin-block:-3px; border:0;
+  color:var(--activity-ink); background:transparent; font:inherit; font-weight:600; cursor:pointer;
 }
-.activity-list .weekly-heading { display:contents; }
-.economy-grid .weekly-heading {
-  display:flex; grid-column:1/-1; align-items:center; justify-content:space-between; flex-wrap:wrap; gap:4px 12px;
+.activity-countdown { min-width:0; color:var(--activity-ink); }
+.activity-countdown progress { display:block; width:100%; height:5px; accent-color:var(--activity-button); }
+.study-shell .growth-activities .activity-clock {
+  display:flex; width:100%; align-items:center; justify-content:space-between; gap:4px;
+  padding:0; min-height:40px; border:0; background:transparent; color:inherit;
+  font-size:13px; font-weight:600; cursor:pointer; flex-wrap:wrap;
 }
-.study-shell .growth-activities .economy-grid .weekly-heading .activity-heading { flex:1 1 130px; width:auto; }
-.economy-grid [data-timed] .activity-deadline { grid-column:1/-1; }
-.weekly-timer-rules { grid-column:1/-1; margin:0; min-width:0; }
-.weekly-timer-rules summary {
-  display:flex; justify-content:space-between; align-items:center; min-height:44px; gap:8px;
-  cursor:pointer; list-style:none; color:var(--activity-ink); font-size:13px; font-weight:600;
+.activity-clock span { display:inline-flex; gap:3px; align-items:center; }
+.activity-clock strong { font-variant-numeric:tabular-nums; }
+.activity-list .activity-countdown { grid-column:1; max-width:220px; margin-left:32px; }
+@media (max-width:380px) {
+  .study-shell .growth-activities .activity-clock { font-size:12px; }
+  .activity-clock svg, .timer-rules-link svg { display:none; }
 }
-.weekly-timer-rules summary::-webkit-details-marker { display:none; }
-.weekly-timer-rules summary > span:last-child { display:inline-flex; align-items:center; flex:none; gap:2px; }
-.weekly-timer-rules[open] summary svg { transform:rotate(180deg); }
-.weekly-timer-rules p { font-size:13px; margin:5px 0; line-height:1.6; color:var(--muted); }
-.study-shell .activity-list [data-timed] .activity-record-action { grid-row:1/3; }
-.activity-list [data-timed] .activity-deadline { grid-row:auto; grid-column:1/-1; }
-.economy-grid [data-timed] .activity-countdown { display:contents; }
-.economy-grid [data-timed] .activity-clock { grid-column:1/-1; grid-template-columns:auto auto; align-items:center; gap:4px 10px; }
-.economy-grid [data-timed] .activity-clock strong { justify-self:end; }
-.economy-grid [data-timed] .activity-clock progress { grid-column:1/-1; }
-.economy-grid .activity-countdown .form-error { grid-column:1/-1; }
-.study-shell .growth-activities .economy-grid [data-timed] .button {
-  align-self:center; width:100%; max-width:180px; flex:none; margin-top:4px;
-}
-.study-shell .growth-activities .economy-grid [data-timed] .activity-record-action { grid-column:1/-1; justify-self:end; }
-.study-shell .growth-activities .economy-grid [data-timed]:has(.activity-countdown button) .activity-record-action { grid-column:1; }
-.economy-grid [data-timed] .activity-countdown .button { grid-column:2; justify-self:start; }
-.activity-countdown { display:flex; align-items:center; justify-content:space-between; gap:8px; flex-wrap:wrap; width:100%; margin-top:auto; }
-.activity-clock { display:grid; gap:4px; min-width:0; flex:1 1 100px; color:var(--activity-ink); }
-.activity-clock small { font-size:12px; }
-.activity-clock strong { font-variant-numeric:tabular-nums; font-size:20px; line-height:1.25; }
-.activity-clock progress { width:100%; height:6px; accent-color:var(--activity-button); }
-.study-shell .growth-activities .activity-countdown .button {
-  display:inline-flex; align-items:center; justify-content:center; gap:5px; min-height:44px;
-  padding:7px 8px; font-size:14px; flex:1 1 100px; max-width:160px; white-space:nowrap;
-}
-
-.activity-list .activity-countdown { grid-column:1/-1; padding-top:6px; }
-.activity-countdown .form-error { flex-basis:100%; }

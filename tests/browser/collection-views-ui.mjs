@@ -11,15 +11,17 @@ try {
     viewport:{width:390,height:844},colorScheme:process.env.SMOKE_COLOR_SCHEME||"light"});
   const viewer={id:"11111111-1111-4111-8111-111111111111",name:"模拟孩子",role:"child"};
   const rules=["写字练习","较长的模拟学校课外阅读活动","绘画","运动","音乐","家务"].map((title,i)=>({key:"activity-"+i,title,enabled:true,frequency:"daily",description:"练习记录和说明",points:i+1}));
+  Object.assign(rules[3],{frequency:"weekly",weeklyMinutes:180});
   const rewards=["家庭电影","周末选择一个喜欢的活动"].map((title,i)=>({id:"reward-"+i,title,active:true,cost:i+1,description:"模拟约定",expiresOn:"2027-01-09"}));
   const state={viewer,today:"2026-11-26",activities:{rules,claims:["pending","approved"].map((status,i)=>({id:"claim-"+i,key:rules[i+4].key,title:rules[i+4].title,date:"2026-11-26",points:1,status})),startOn:"2026-01-01"},rewards,growth:{balance:10,earned:10,ledger:[]},
     books:[],logs:[],wishes:[],redemptions:[],calendar:[],stats:{currentStreak:0,bestStreak:0,days:0,booksFinished:0},rules:{dailyPoints:2,milestones:[]},reviewBudget:{used:0,limit:10}};
+  state.activities.timers=[{key:rules[3].key,week:"2026-11-23",remainingMs:10800000,goalMs:10800000,running:false,observedAt:Date.now(),version:0}];
   const errors=[];page.on("pageerror",e=>errors.push(e.message));
   await page.route("**/assistant-api/**",route=>{
     assert.equal(route.request().method(),"GET");
     const path=new URL(route.request().url()).pathname;
     return route.fulfill({json:path.endsWith("/status")?{authenticated:true,available:true,accounts:true,viewer}:
-      path.endsWith("/reading/state")?state:path.endsWith("/memories")?{items:[]}:{pending:false,uploads:[],dates:[],report:null}});
+      path.endsWith("/reading/state")?state:path.endsWith("/memories")?{items:[]}:{items:[],pending:false,uploads:[],dates:[],report:null}});
   });
   async function checkActivityColors(container){
     const buttons=page.locator(container+" .activity-record-action");
@@ -57,7 +59,19 @@ try {
       await cards.first().waitFor();
       const a=await cards.nth(0).boundingBox(),b=await cards.nth(1).boundingBox();
       assert.ok(b.x>a.x && Math.abs(a.y-b.y)<1);
-      if(view==="growth")await checkActivityColors(grid);
+      if(view==="growth"){
+        await checkActivityColors(grid);
+        const sizes=await cards.evaluateAll(nodes=>nodes.map(card=>{
+          const rect=card.getBoundingClientRect();
+          const footer=card.querySelector(".activity-record-action").getBoundingClientRect();
+          return [rect.width,rect.height,footer.top-rect.top,footer.height];
+        }));
+        for(const size of sizes)size.forEach((value,i)=>assert.ok(Math.abs(value-sizes[0][i])<1,JSON.stringify(sizes)));
+        await cards.nth(3).getByRole("button",{name:"计时规则"}).click();
+        await page.getByRole("dialog",{name:"计时规则"}).waitFor();
+        await page.keyboard.press("Escape");
+        assert.equal((await cards.nth(3).boundingBox()).height,a.height);
+      }
       await toList.click();
       const rows=page.locator(list+" > article");
       if(view==="growth")await checkActivityColors(list);
