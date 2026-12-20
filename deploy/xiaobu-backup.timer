@@ -1,0 +1,10 @@
+[Unit]
+Description=Xiaobu daily backup, Beijing time
+
+[Timer]
+OnCalendar=*-*-* 03:15:00 Asia/Shanghai
+Persistent=true
+Unit=xiaobu-backup.service
+
+[Install]
+WantedBy=timers.target
