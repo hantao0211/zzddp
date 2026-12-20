@@ -113,8 +113,13 @@
     grid-template-rows: auto 1fr auto; align-items: start; row-gap: 4px;
     min-height: min(210px, calc(50cqi - 4px)); padding: clamp(8px, 2vw, 14px);
     border: 1px solid var(--border); border-radius: 12px; background: var(--shelf-card-paper);
+    border-color: color-mix(in srgb, var(--border) 35%, var(--shelf-card-paper));
   }
-  .reading-books[data-view=grid] .shelf-book-icon { width: 26px; height: 34px; background: var(--journal-paper); }
+  .reading-books[data-view=grid] .shelf-book-icon {
+    width: 26px; height: 34px; background: var(--journal-paper);
+    color: color-mix(in srgb, var(--shelf-spine-ink) 78%, var(--journal-paper));
+    border-inline-start-color: color-mix(in srgb, var(--shelf-spine-ink) 50%, var(--journal-paper));
+  }
   .reading-books[data-view=grid] .shelf-book-copy { padding: 0; }
   .reading-books[data-view=grid] .shelf-book-copy h3 { min-height: 2.8em; font-size: .9375rem; }
   .reading-books[data-view=grid] .shelf-book-open { vertical-align: top; }
