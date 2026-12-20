@@ -14,7 +14,9 @@ Environment=PATH=/var/backups/xiaobu-oss/tools/usr/bin:/usr/bin:/bin
 Environment=RESTIC_PASSWORD_FILE=/var/backups/xiaobu-oss/password
 Environment=RESTIC_CACHE_DIR=/var/backups/xiaobu-oss/cache
 Environment=RCLONE_CONFIG=/var/backups/xiaobu-oss/rclone.conf
-Environment=RCLONE_BWLIMIT=512k
+Environment=RCLONE_BWLIMIT=96k
+Environment=RCLONE_TRANSFERS=1
+Environment=RCLONE_TIMEOUT=12m
 EnvironmentFile=/var/backups/xiaobu-oss/oss.env
 ExecStart=/usr/bin/python3 /var/backups/xiaobu-oss/xiaobu-backup.py backup
 TimeoutStartSec=3h
