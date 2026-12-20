@@ -171,3 +171,34 @@
   min-width: 0;
   text-align: left;
 }
+
+/* A weekly timer shares the existing activity tile and manual check-in. */
+.study-shell .growth-activities .economy-grid > .journal-tile[data-timed] {
+  display:grid; grid-column:span 2; grid-template-columns:minmax(0,1fr) minmax(0,1fr);
+  gap:4px 12px; aspect-ratio:auto; height:auto; min-height:0;
+}
+.economy-grid [data-timed] > :not(.activity-countdown) { grid-column:1; }
+.economy-grid [data-timed] .activity-countdown {
+  grid-area:1 / 2 / 6; align-self:stretch; flex-direction:column; align-items:stretch;
+  margin:0; text-align:center; justify-content:space-between;
+}
+.economy-grid [data-timed] .activity-clock { flex:1; align-content:center; gap:6px; }
+.study-shell .growth-activities .economy-grid [data-timed] .button {
+  align-self:center; width:100%; max-width:180px; flex:none;
+}
+.study-shell .growth-activities .economy-grid [data-timed] .activity-record-action {
+  grid-row:5; align-self:end; justify-self:center;
+}
+.economy-grid [data-timed] .activity-countdown .form-error { flex:none; }
+.activity-countdown { display:flex; align-items:center; justify-content:space-between; gap:8px; flex-wrap:wrap; width:100%; margin-top:auto; }
+.activity-clock { display:grid; gap:4px; min-width:0; flex:1 1 100px; color:var(--activity-ink); }
+.activity-clock small { font-size:12px; }
+.activity-clock strong { font-variant-numeric:tabular-nums; font-size:20px; line-height:1.25; }
+.activity-clock progress { width:100%; height:6px; accent-color:var(--activity-button); }
+.study-shell .growth-activities .activity-countdown .button {
+  display:inline-flex; align-items:center; justify-content:center; gap:5px; min-height:44px;
+  padding:7px 8px; font-size:14px; flex:1 1 100px; max-width:160px; white-space:nowrap;
+}
+.study-shell .growth-activities .economy-grid [data-timed] .activity-record-action { margin-top:2px; }
+.activity-list .activity-countdown { grid-column:1/-1; padding-top:6px; }
+.activity-countdown .form-error { flex-basis:100%; }

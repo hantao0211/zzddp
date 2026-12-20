@@ -58,7 +58,14 @@ export const activityIconLabels = {
 } as const;
 export type ActivityIconId = keyof typeof activityIconLabels;
 const ActivityIconSchema = z.enum(Object.keys(activityIconLabels) as ActivityIconId[]);
-export const ActivityRuleSchema=z.object({key:ActivityKeySchema,icon:ActivityIconSchema.optional(),title:z.string().trim().min(1).max(60),points:z.number().int().min(0).max(100),enabled:z.boolean(),frequency:z.enum(["daily","weekly","once"]).optional(),expiresAt:z.iso.datetime({offset:true}).optional(),description:z.string().trim().max(100).optional()}).strict().refine(r=>r.key!=="housework"||!r.frequency||r.frequency==="daily","家务每天合计一次");
+export const ActivityRuleSchema=z.object({
+ key:ActivityKeySchema,icon:ActivityIconSchema.optional(),weeklyMinutes:z.number().int().min(1).max(10080).optional(),
+ title:z.string().trim().min(1).max(60),points:z.number().int().min(0).max(100),enabled:z.boolean(),
+ frequency:z.enum(["daily","weekly","once"]).optional(),expiresAt:z.iso.datetime({offset:true}).optional(),
+ description:z.string().trim().max(100).optional()
+}).strict()
+ .refine(r=>r.key!=="housework"||!r.frequency||r.frequency==="daily","家务每天合计一次")
+ .refine(r=>!r.weeklyMinutes||r.frequency==="weekly","累计计时仅用于每周活动");
 export type ActivityRule=z.infer<typeof ActivityRuleSchema>;
 export const DEFAULT_ACTIVITY_RULES:ActivityRule[]=[
  {key:"english-reading",title:"英语课外阅读",points:1,enabled:true},
@@ -69,7 +76,15 @@ export const DEFAULT_ACTIVITY_RULES:ActivityRule[]=[
 export const ActivityRulesSchema=z.object({rules:z.array(ActivityRuleSchema)}).strict().refine(v=>new Set(v.rules.map(r=>r.key)).size===v.rules.length,"活动编号不能重复");
 export const ActivityClaimSchema=z.object({id:z.string().uuid(),key:ActivityKeySchema,date:DaySchema,note:z.string().trim().max(300).default("")}).strict();
 export type ActivityClaim={id:string;key:ActivityKey;title:string;points:number;date:string;period:string;note:string;status:"pending"|"approved"|"rejected";parentNote:string;createdAt:string;frequency?:"daily"|"weekly"|"once";expiresAt?:string};
-export type ActivityState={rules:ActivityRule[];claims:ActivityClaim[];startOn:string;onceClaims?:{key:ActivityKey;status:"pending"|"approved"}[]};
+export type WeeklyTimer = {
+  key:ActivityKey; week:string; version:number; observedAt:number;
+  goalMs:number; remainingMs:number; running:boolean;
+};
+export const ActivityTimerActionSchema=z.object({
+  key:ActivityKeySchema,week:DaySchema,version:z.number().int().nonnegative(),
+  action:z.enum(["start","pause"])
+}).strict();
+export type ActivityState={rules:ActivityRule[];timers?:WeeklyTimer[];claims:ActivityClaim[];startOn:string;onceClaims?:{key:ActivityKey;status:"pending"|"approved"}[]};
 export const weeklyActivity=(rule:ActivityRule)=>rule.frequency ? rule.frequency==="weekly" : rule.key==="badminton"||rule.key==="english-class";
 export const activityPeriod=(rule:ActivityRule,date:string)=>rule.frequency==="once"?"once":weeklyActivity(rule)?weekOf(date):date;
 export const ActivityChangeSchema=z.object({before:ActivityRuleSchema.nullable(),after:ActivityRuleSchema.nullable()}).strict()

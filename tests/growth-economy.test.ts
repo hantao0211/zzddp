@@ -179,6 +179,16 @@ test("activity rule endpoint restricts changes to parents and exposes new rules 
   viewer=parent;assert.equal((await change()).status,200);
   viewer=child;const state=await (await fetch(base+"/state")).json();
   assert.deepEqual(state.activities.rules.find((v:{key:string})=>v.key===rule.key),rule);
+  viewer=parent;
+  assert.equal((await fetch(base+"/activity-rule",{method:"PATCH",body:JSON.stringify({before:rule,after:{...rule,weeklyMinutes:60}})})).status,200);
+  viewer=child;
+  const action={key:rule.key,action:"start",version:0,week:weekOf(state.today)};
+  const response=await fetch(base+"/activities/timer",{method:"POST",body:JSON.stringify(action)});
+  assert.equal(response.status,200);
+  assert.equal((await response.json()).remainingMs,3600000);
+  const refreshed=await (await fetch(base+"/state")).json();
+  assert.equal(refreshed.activities.timers[0].running,true);
+  assert.equal(refreshed.activities.claims.length,0);
  }finally{server.closeAllConnections();await new Promise<void>(resolve=>server.close(()=>resolve()));f.close();}
 });
 
@@ -376,5 +386,60 @@ test("tier schedules require increasing positive integer prices and a matching m
   for(const change of [{kind:"fixed"},{valueCents:100},{monthlyBudgetCents:4000},{tiers:{widthCents:1000,steps:[2,2,3]}},{tiers:{widthCents:1000,steps:[0,1,2]}}]){
    assert.throws(()=>f.store.saveReward({...tierCard,...change},parent.id));
   }
+ }finally{f.close();}
+});
+
+test("family weekly timer accumulates across restarts and pauses, without granting points or submitting",()=>{
+ const f=fixture();
+ try{
+  const key=randomUUID(),rule={key,title:"模拟运动",points:1,enabled:true,frequency:"weekly",weeklyMinutes:180};
+  f.store.activities.changeRule({before:null,after:rule},parent);
+  const initial=f.store.activities.state().timers![0];
+  const start={key,week:initial.week,version:0,action:"start"};
+  assert.equal(initial.remainingMs,10800000);
+  assert.equal(f.store.activities.changeTimer(start,child).running,true);
+  assert.throws(()=>f.store.activities.changeTimer(start,parent),/计时已更新/);
+  f.time("2026-11-23T10:45:00+08:00");
+  const second=new ReadingStore(f.store.directory,f.store.now);
+  try{
+   const t=second.activities.changeTimer({...start,action:"pause",version:1},parent);
+   assert.equal(t.remainingMs,135*60000);
+   assert.equal(t.running,false);
+  }finally{second.close();}
+  f.time("2026-11-25");
+  assert.equal(f.store.activities.changeTimer({...start,version:2},child).remainingMs,135*60000);
+  f.time("2026-11-25T12:15:03+08:00");
+  const state=f.store.activities.state();
+  assert.equal(state.timers![0].remainingMs,0);
+  assert.equal(state.timers![0].running,false);
+  assert.equal(state.claims.length,0);assert.equal(f.store.balance(),100);
+  assert.throws(()=>f.store.activities.changeTimer({...start,version:3},child),/计时已更新/);
+  f.time("2026-11-30T00:00:00+08:00");
+  assert.throws(()=>f.store.activities.changeTimer(start,child),/新的一周/);
+  const next=f.store.activities.state().timers![0];
+  assert.equal(next.remainingMs,10800000);assert.equal(next.running,false);assert.equal(next.week,"2026-11-30");
+ }finally{f.close();}
+});
+
+test("week timer respects disabled rules, manual claims and rejection without resetting elapsed time",()=>{
+ const f=fixture();
+ try{
+  const key=randomUUID(),rule={key,title:"模拟活动",points:1,enabled:true,frequency:"weekly",weeklyMinutes:20};
+  f.store.activities.changeRule({before:null,after:rule},parent);
+  const start={key,week:f.store.today(),version:0,action:"start"};
+  assert.throws(()=>f.store.activities.changeTimer({...start,remainingMs:0},child));
+  f.store.activities.changeTimer(start,child);
+  f.time("2026-11-23T10:02:00+08:00");
+  const claim=f.store.activities.submit({id:randomUUID(),key,date:f.store.today()},child);
+  assert.equal(claim.status,"pending");
+  assert.throws(()=>f.store.activities.changeTimer({...start,version:2},child),/已经打卡/);
+  f.store.activities.decide(claim.id,"rejected","",parent);
+  f.time("2026-11-23T11:00:00+08:00");
+  assert.equal(f.store.activities.changeTimer({...start,version:2},parent).remainingMs,18*60000);
+  const disabled={...rule,enabled:false};
+  f.store.activities.changeRule({before:rule,after:disabled},parent);
+  assert.throws(()=>f.store.activities.changeTimer({...start,version:4},child),/不能计时/);
+  assert.equal(f.store.activities.state().timers,undefined);
+  assert.equal(f.store.balance(),100);
  }finally{f.close();}
 });

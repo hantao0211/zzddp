@@ -1,12 +1,12 @@
 "use client";
 import { CollectionViewSwitch, useCollectionView } from "./collection-view";
 import {useEffect,useRef,useState} from "react";
-import {BookOpen,Home,Volleyball,MonitorPlay,ArrowRight,Check,Clock3,X, Plus, Pencil, Trash2, Footprints, Sparkles, Palette, Music, ChevronDown} from "lucide-react";
+import {BookOpen,Home,Volleyball,MonitorPlay,ArrowRight,Check,Clock3,X, Plus, Pencil, Trash2, Footprints, Sparkles, Palette, Music, ChevronDown, Pause, Play} from "lucide-react";
 import {accountRequest} from "./account-login";
 import {EarningAmount} from "./earning-amount";
 import {StepAmount} from "./growth-tokens";
 import { GrowingSprout } from "./study-tab-illustrations";
-import {activityIconLabels,type ActivityIconId,activityStatus,activityExpired,activityDeadlineInput,activityDeadlineLabel,addDays,weeklyActivity,type ActivityRule} from "@/domain/growth-economy";
+import {activityIconLabels,type ActivityIconId,activityStatus,activityExpired,activityDeadlineInput,activityDeadlineLabel,addDays,weeklyActivity,type WeeklyTimer,type ActivityRule} from "@/domain/growth-economy";
 import type {ReadingState} from "@/domain/reading";
 const call=(path:string,value:unknown,method="POST")=>accountRequest("reading/"+path,value,method);
 type Props={data:ReadingState;refresh:(message:string)=>Promise<void>};
@@ -63,6 +63,53 @@ function ActivityEntry({rule,data,close,refresh}:Props&{rule:ActivityRule;close:
  const parent=data.viewer.role!=="child",now=useActivityTime(data.activities?.rules),expired=activityExpired(rule,now);
  return <dialog ref={ref} className="reading-dialog" onCancel={e=>{e.preventDefault();if(!busy)close();}} aria-label={`记录${rule.title}`}><header><h2>{rule.title} <EarningAmount value={rule.points} date={date} eligible={!expired}/></h2><button className="icon-button" disabled={busy} onClick={close} aria-label="关闭活动记录"><X/></button></header><form className="reading-dialog-body" onSubmit={async e=>{e.preventDefault();if(busy)return;setBusy(true);setError("");try{if(!request.current||request.current.date!==date||request.current.note!==note)request.current={id:crypto.randomUUID(),date,note};await call("activities",{...request.current,key:rule.key});await refresh(parent?"活动已确认，小脚步已到账。":"记录已送给家长，确认后小脚步到账。");close();}catch(e){setError(e instanceof Error?e.message:"请稍后重试。");}finally{setBusy(false);}}}><p>{activitySummary(rule)}{rule.key==="housework"&&"（各项家务合计）"}</p>{rule.expiresAt&&<p className="reading-muted">{activityDeadlineLabel(rule)}</p>}{expired&&<p role="alert" className="form-error">这项活动已过期，不能再提交。</p>}<label>完成日期<input type="date" value={date} min={[addDays(data.today,-7),data.activities?.startOn||data.today].sort().at(-1)} max={data.today} required disabled={busy} onChange={e=>setDate(e.target.value)}/></label><label>做了什么（选填）<textarea value={note} maxLength={300} rows={2} disabled={busy} onChange={e=>setNote(e.target.value)}/></label>{error&&<p role="alert" className="form-error">{error}</p>}<button className="button primary" disabled={busy||expired}>{busy?"正在保存…":parent?"确认完成并奖励":"请家长确认"}</button></form></dialog>;
 }
+function timerText(ms:number){
+ const seconds=Math.ceil(ms/1000);
+ return [Math.floor(seconds/3600),Math.floor(seconds/60)%60,seconds%60].map(n=>String(n).padStart(2,"0")).join(":");
+}
+
+function ActivityCountdown({snapshot}:{snapshot:WeeklyTimer}){
+ const [clock,setClock]=useState(()=>({timer:snapshot,received:Date.now()}));
+ const [now,setNow]=useState(Date.now),[busy,setBusy]=useState(false),[error,setError]=useState("");
+ const lock=useRef(false);
+ function sync(timer:WeeklyTimer){
+  const received=Date.now();
+  setClock(old=>timer.version<old.timer.version||timer.observedAt<old.timer.observedAt?old:{timer,received});
+  setNow(received);
+ }
+ useEffect(()=>sync(snapshot),[snapshot]);
+ const {timer,received}=clock;
+ const left=Math.max(0,timer.remainingMs-(timer.running?Math.max(0,now-received):0));
+ const ticking=timer.running&&left>0;
+ useEffect(()=>{
+  if(!ticking)return;
+  const tick=()=>setNow(Date.now()),id=window.setInterval(tick,1000);
+  document.addEventListener("visibilitychange",tick);
+  return()=>{window.clearInterval(id);document.removeEventListener("visibilitychange",tick);};
+ },[ticking]);
+ async function change(){
+  if(lock.current||!left)return;
+  lock.current=true;setBusy(true);setError("");
+  try{
+   const {key,week,version}=timer;
+   sync(await call("activities/timer",{key,week,version,action:ticking?"pause":"start"}));
+  }catch(e){setError(e instanceof Error?e.message:"请联网后重试。");}
+  finally{lock.current=false;setBusy(false);}
+ }
+ return <div className="activity-countdown">
+  <div className="activity-clock">
+   <small>{!left?"本周已达标":ticking?"计时中 · 还剩":left<timer.goalMs?"已暂停 · 还剩":"本周还剩"}</small>
+   <strong role="timer" aria-live="off">{timerText(left)}</strong>
+   <progress aria-label="本周累计进度" max={timer.goalMs} value={timer.goalMs-left}/>
+  </div>
+  {left>0&&<button className="button primary plum-action" type="button" disabled={busy} onClick={()=>void change()}>
+   {ticking?<Pause size={16} aria-hidden="true"/>:<Play size={16} aria-hidden="true"/>}
+   {busy?"保存中…":ticking?"暂停计时":left<timer.goalMs?"继续计时":"开始计时"}
+  </button>}
+  {error&&<small role="alert" className="form-error">{error}</small>}
+ </div>;
+}
+
 export function GrowthActivities({data,refresh}:Props){
  const [selected,setSelected]=useState<ActivityRule|null>(null),state=data.activities;
  const layout=useCollectionView("activities",data.viewer.id,"grid"),now=useActivityTime(state?.rules);
@@ -76,11 +123,13 @@ export function GrowthActivities({data,refresh}:Props){
  </div><p className="reading-muted">{data.viewer.role==="child"?"做过再记录，家长确认后到账。":"记录做过的小事，小脚步直接到账。"}</p>
  <div className={layout.view==="grid"?"economy-grid":"journal-item-list activity-list"}>{active.map(rule=>{
   const current=status(rule),recorded=current==="approved"||current==="pending";
-  return <article key={rule.key} className="journal-tile" data-described={rule.description?"":undefined} data-deadline={rule.expiresAt?"":undefined}>
+  const timer=current==="available"&&state.timers?.find(t=>t.key===rule.key);
+  return <article key={rule.key} className="journal-tile" data-timed={timer?"":undefined} data-described={rule.description?"":undefined} data-deadline={rule.expiresAt?"":undefined}>
    <h3 className="activity-heading journal-tile-heading"><span className="journal-tile-icon"><ActivityIcon rule={rule} size={20}/></span><span className="journal-tile-title">{rule.title}</span></h3>
    <p className="activity-reward journal-tile-value"><EarningAmount value={rule.points} eligible={!recorded}/></p>
    <span className="activity-frequency journal-tile-note">{activitySummary(rule)}</span>
    {rule.expiresAt&&<small className="activity-deadline">{activityDeadlineLabel(rule)}</small>}
+   {timer&&<ActivityCountdown key={data.viewer.id+":"+timer.week} snapshot={timer}/>}
    <button className="button activity-record-action" disabled={recorded} onClick={()=>setSelected(rule)}>
     <span>{current==="approved"?"本期已到账":current==="pending"?"等家长确认":"记录完成"}</span>
     {current==="approved"?<Check aria-hidden="true"/>:current==="pending"?<Clock3 aria-hidden="true"/>:<ArrowRight aria-hidden="true"/>}
@@ -107,9 +156,9 @@ function ActivityRuleDialog({action,close,refresh}:Pick<Props,"refresh">&{action
   e.preventDefault();if(lock.current)return;
   lock.current=true;setBusy(true);setError("");
   try{
-   const {expiresAt:_expiresAt,...fields}=draft;
+   const {expiresAt:_expiresAt,weeklyMinutes,...fields}=draft;
    const expiresAt=deadline?(before?.expiresAt&&deadline===activityDeadlineInput(before.expiresAt)?before.expiresAt:new Date(deadline+"+08:00").toISOString()):undefined;
-   await call("activity-rule",{before,after:deleting?null:{...fields,title:draft.title.trim(),...(expiresAt?{expiresAt}:{})}},"PATCH");
+   await call("activity-rule",{before,after:deleting?null:{...fields,...(weeklyActivity(draft)&&weeklyMinutes?{weeklyMinutes,frequency:"weekly"}:{}),title:draft.title.trim(),...(expiresAt?{expiresAt}:{})}},"PATCH");
    await refresh(deleting?"活动已删除，已有记录保留。":"活动奖励已保存。");close();
   }catch(e){setError(e instanceof Error?e.message:"未能保存，请重试。");}
   finally{lock.current=false;setBusy(false);}
@@ -123,6 +172,8 @@ function ActivityRuleDialog({action,close,refresh}:Pick<Props,"refresh">&{action
     <div className="admin-pair"><label>奖励小脚步<input required type="number" min="0" max="100" defaultValue={draft.points} onChange={e=>setDraft({...draft,points:e.target.valueAsNumber})}/></label>
     <label>记录频率<select disabled={draft.key==="housework"} value={draft.frequency==="once"?"once":weeklyActivity(draft)?"weekly":"daily"} onChange={e=>setDraft({...draft,frequency:e.target.value as "daily"|"weekly"|"once"})}>
      <option value="daily">每天一次</option><option value="weekly">每周一次</option><option value="once">一次性任务（仅一次）</option></select></label></div>
+    {weeklyActivity(draft)&&<label>每周计时目标（分钟，选填）<input type="number" min="1" max="10080" step="1" disabled={busy}
+     placeholder="留空不计时" value={draft.weeklyMinutes??""} onChange={e=>setDraft({...draft,weeklyMinutes:e.target.value===""?undefined:e.target.valueAsNumber})}/></label>}
     {draft.key==="housework"&&<small>打扫卫生、叠衣服等家务每天合计一次。</small>}
     <label>截止时间（选填，北京时间）<input type="datetime-local" step="60" disabled={busy} value={deadline} onChange={e=>setDeadline(e.target.value)}/></label>
     <small>留空则不限时间。到期后停止新提交；截止前提交的记录仍可由家长确认。</small>
