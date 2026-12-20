@@ -593,43 +593,63 @@
 .recap-navigation .text-button { justify-content: center; }
 .recap-navigation small { display: block; color: var(--muted); }
 .album-report {
-  --album-pink: light-dark(#a55074,#d58fa9);
-  --album-green: light-dark(#4e8061,#9ac6a7);
-  --album-gold: light-dark(#996d26,#dcaf67);
-  --album-violet: light-dark(#785898,#bea6d4);
+  --album-pink: #a55074;
+  --album-green: #4e8061;
+  --album-gold: #996d26;
+  --album-violet: #785898;
   display:grid; gap:12px; font-variant-numeric:tabular-nums;
 }
-.album-block {min-width:0;border-radius:14px;padding:14px;background:var(--album-bg);border:1px solid color-mix(in srgb,currentColor 16%,transparent)}
+.album-block {min-width:0;border-radius:14px;padding:14px;background:var(--album-bg);border:1px solid color-mix(in srgb,currentColor 9%,transparent)}
 .album-report h3 {margin:0;font:inherit;font-weight:700}
 .album-block small {font-size:12px;line-height:1.45}
 .album-block p {margin:3px 0;font-size:14px}
-.album-overview {--album-bg:light-dark(#f9deec,#503046)}
+.album-overview {--album-bg:#f9deec}
 .album-overview-title,.album-heading {display:flex;align-items:center;justify-content:space-between;gap:5px 12px}
 .album-overview-title .xiaobu-mascot {position:static;width:52px;height:52px;object-fit:contain}
 .album-overview-title h3 {font-size:clamp(19px,4vw,25px);line-height:1.4}
 .album-stamps {display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:5px;margin:9px 0}
 .album-stamps>div {display:grid;grid-template-columns:auto auto;justify-content:center;align-items:center;gap:1px 3px;padding:5px 0;border:1px solid var(--stamp-edge);border-radius:8px}
-.album-stamps>div:nth-child(1) {--stamp-edge:light-dark(#85ad93,#bfdfc9)}
-.album-stamps>div:nth-child(2) {--stamp-edge:light-dark(#aa90bd,#d9c6eb)}
-.album-stamps>div:nth-child(3) {--stamp-edge:light-dark(#c38ea1,#efbdd0)}
+.album-stamps>div:nth-child(1) {--stamp-edge:#85ad93}
+.album-stamps>div:nth-child(2) {--stamp-edge:#aa90bd}
+.album-stamps>div:nth-child(3) {--stamp-edge:#c38ea1}
 .album-stamps small {grid-column:span 2;text-align:center}
 .album-stamps svg {width:14px;height:14px}
 .album-stamps>div:nth-child(1),.album-overview [data-topic="阅读"] {background:var(--theme-green-soft,#dcecdf)}
 .album-stamps>div:nth-child(2),.album-overview [data-topic="课业"] {background:var(--theme-purple-soft,#e9e1f2)}
-.album-stamps>div:nth-child(3),.album-overview [data-topic="成长"] {background:light-dark(#f5dacf,#51373a)}
+.album-stamps>div:nth-child(3),.album-overview [data-topic="成长"] {background:#f5dacf}
 .album-overview [data-topic="心愿"] {background:var(--theme-warm-soft,#f5e3c8)}
 .album-overview ul {padding:9px 0 0;margin:0;border-top:1px solid var(--border);list-style:none;display:grid;gap:5px}
 .album-overview li {display:grid;grid-template-columns:auto minmax(0,1fr);align-items:baseline;gap:7px;font-size:14px;overflow-wrap:anywhere}
 .album-overview li b {font-size:12px;padding:1px 5px;border-radius:4px}
-.album-reading {--album-bg:light-dark(#deefe2,#293f35);--album-fill:light-dark(#3a734e,#b6e4bd)}
-.album-subjects {--album-bg:light-dark(#ece4f6,#3c324d)}
-.album-steps {--album-bg:light-dark(#f8dfd6,#4d3338);--album-fill:light-dark(#985965,#eaadbb)}
+.album-reading {--album-bg:#deefe2;--album-fill:#3a734e}
+.album-subjects {--album-bg:#ece4f6}
+.album-steps {--album-bg:#f8dfd6;--album-fill:#985965}
+@media screen and (prefers-color-scheme: dark) {
+  .album-report {
+    --album-pink: #d58fa9;
+    --album-green: #9ac6a7;
+    --album-gold: #dcaf67;
+    --album-violet: #bea6d4;
+  }
+  .album-overview {--album-bg:#503046}
+  .album-stamps>div:nth-child(1) {--stamp-edge:#bfdfc9}
+  .album-stamps>div:nth-child(2) {--stamp-edge:#d9c6eb}
+  .album-stamps>div:nth-child(3) {--stamp-edge:#efbdd0}
+  .album-stamps>div:nth-child(3),.album-overview [data-topic="成长"] {background:#51373a}
+  .album-reading {--album-bg:#293f35;--album-fill:#b6e4bd}
+  .album-subjects {--album-bg:#3c324d}
+  .album-steps {--album-bg:#4d3338;--album-fill:#eaadbb}
+}
 .album-heading {flex-wrap:wrap;font-size:14px}
 .album-heading h3,.album-steps h3 {font-size:16px}
 .album-number {color:var(--album-fill);font-size:27px}
 .album-curve {display:block;width:100%;height:auto;max-height:180px;margin:6px auto;color:var(--album-fill)}
 .album-curve text {font:11px sans-serif;fill:var(--ink);font-family:inherit}
-.album-goal,.album-entry {border-top:1px dashed color-mix(in srgb,currentColor 20%,transparent);padding-top:9px;margin-top:9px;font-size:14px}
+.album-goal,.album-entry {border-top:1px dashed color-mix(in srgb,currentColor 12%,transparent);padding-top:9px;margin-top:9px;font-size:14px}
+.album-report .album-track, .album-report progress { opacity: .68; }
+@media screen and (prefers-color-scheme: dark) {
+  .album-report .album-track, .album-report progress { opacity: .88; }
+}
 .album-track {display:block;height:4px;background:color-mix(in srgb,currentColor 15%,transparent);border-radius:9px;overflow:hidden;margin:4px 0}
 .album-track i {display:block;height:100%;border-radius:inherit;background:var(--album-fill)}
 .album-entry>small {display:block}
