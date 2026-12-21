@@ -103,3 +103,21 @@
 .mistake-sort-slot { position: relative; flex: 1; min-width: 0; display: flex; }
 .mistake-sort-pair { display: flex; width: max-content; flex: none; gap: 4px; }
 .mistake-sort-pair[data-hidden=true] { position: absolute; visibility: hidden; }
+
+/* Long page notes are read by location, both in the page view and below a question. */
+.grade-batch-note { overflow-wrap:anywhere; }
+.grade-unread { background:color-mix(in srgb,var(--accent) 5%,transparent); border-radius:14px; padding:14px 14px 4px; margin-block:10px; }
+.grade-unread h4 { color:var(--ink); font-size:1rem; margin:0; }
+.grade-unread > p { margin:4px 0 12px; line-height:1.6; }
+.grade-unread details { border-top:1px solid color-mix(in srgb,var(--ink) 12%,transparent); }
+.grade-unread summary { display:grid; grid-template-columns:auto minmax(0,1fr) auto auto; align-items:center; gap:10px; list-style:none; min-height:48px; }
+.grade-unread summary::-webkit-details-marker { display:none; }
+.grade-unread summary strong { color:var(--accent); }
+.grade-unread summary span { color:var(--ink); overflow:hidden; white-space:nowrap; text-overflow:ellipsis; }
+.grade-unread summary small { font-size:.8125rem; font-variant-numeric:tabular-nums; }
+.grade-unread details[open] summary svg { transform:rotate(180deg); }
+.grade-unread ul { margin:0; padding:0 0 12px; list-style:none; }
+.grade-unread li { display:flex; align-items:baseline; gap:10px; padding:5px 0; line-height:1.6; }
+.grade-unread li span { flex:0 0 5em; font-size:.85rem; }
+.grade-unread li div { color:var(--ink); min-width:0; white-space:pre-wrap; font-size:.9375rem; }
+.grade-observations p { margin:6px 0; line-height:1.7; color:var(--ink); }

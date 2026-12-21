@@ -1,5 +1,7 @@
 "use client";
 import type { Selections } from "./mistake-advanced-filters";
+import { GradingPageNote } from "./grading-page-note";
+import { readableGradeText } from "@/domain/grading-page-note";
 import { BackLabel } from "./back-label";
 import { LearningScopeSchema, PracticeSubjectSchema, scopeLabels, type LearningScope, type PracticeSubject } from "@/domain/practice";
 import {MistakeInsights,QuestionTags} from "./mistake-insights";
@@ -213,7 +215,7 @@ export function GradingPanel({ date, canManage = true, focusFailures = false }: 
         {group.rows.map(({batch,question}) => {
           const q = question && gradingDisplayQuestion(question);
           const status = q && isSignatureRecord(q) ? "签名记录" : q ? filterLabels[q.verdict] : pageStatus(batch);
-          const hint = q && isSignatureRecord(q) ? q.studentAnswer : q ? (q.familyReview?.correction ? `已订正为「${q.familyReview.correction}」` : gradingTakeaway(q,batch.readings?.[q.id]) || q.question) : batch.failure?.reason || batch.note;
+          const hint = q && isSignatureRecord(q) ? q.studentAnswer : q ? (q.familyReview?.correction ? `已订正为「${q.familyReview.correction}」` : gradingTakeaway(q,batch.readings?.[q.id]) || q.question) : batch.failure?.reason || (batch.status==="done" ? "" : readableGradeText(batch.note || ""));
           return <button key={JSON.stringify([batch.id,q?.id])} type="button" className="grade-result-row" onClick={e => openRow({batch,question}, e.currentTarget)}>
             <span className="grade-row-copy"><strong>{q?.label || "本页批改"}</strong>{hint && <small>{hint}</small>}</span>
             <span className={`grade-row-status status-${q ? q.verdict === "passedWithNote" ? "correct" : q.verdict : batch.status === "failed" ? "wrong" : "pending"}`}>{q && batch.previews?.[q.id] ? "待家长确认" : status}</span>
@@ -249,14 +251,15 @@ export function GradingPanel({ date, canManage = true, focusFailures = false }: 
           {selectedQuestion ? <QuestionCard detailMode key={JSON.stringify(selected)} question={selectedQuestion} preview={selectedBatch.previews?.[selectedQuestion.id]} runId={selectedBatch.id} version={selectedBatch.reviewVersions?.[selectedQuestion.id]} canConfirm={canManage} readings={selectedBatch.readings?.[selectedQuestion.id]} date={date} subject={selectedBatch.subject} title={selectedBatch.title} pageId={selectedBatch.primaryPageId} /> :
             <section className="grade-page-detail" aria-label="本页批改情况">
               <h3>{pageStatus(selectedBatch)}</h3>
-              {selectedBatch.status === "failed" ? <FailedPage key={selectedBatch.id} date={date} batch={selectedBatch} canManage={canManage} showPhoto={false} label=""/> : <p>{selectedBatch.note || (selectedBatch.status === "done" ? selectedBatch.result?.scopeComplete ? "本页已完成批改。" : "本页已有部分结果，可在全部题目中查看。" : progressText)}</p>}
+              {selectedBatch.status === "failed" ? <FailedPage key={selectedBatch.id} date={date} batch={selectedBatch} canManage={canManage} showPhoto={false} label=""/> : <p>{selectedBatch.status === "done" ? selectedBatch.result?.scopeComplete ? "本页已完成批改。" : selectedBatch.result?.questions.length ? "已批改的内容可在「全部题目」中查看。" : "这页还没有逐题结果。" : readableGradeText(selectedBatch.note || "") || progressText}</p>}
               {error && <p role="alert">{error}</p>}
               <button className="text-button" type="button" onClick={() => window.dispatchEvent(new CustomEvent("xiaobu:ask-homework", { detail: {
                 date, gradingTopic: { batchId: selectedBatch.id, pageId: selectedBatch.primaryPageId, label: `${selectedBatch.subject} · ${selectedBatch.title}`.slice(0,400), stem: pageStatus(selectedBatch) },
               } }))}><MessageCircle size={17} aria-hidden="true" />和小步聊这页</button>
               <Photo key={selectedBatch.id} id={selectedBatch.primaryPageId} />
             </section>}
-          {selectedBatch.status !== "failed" && (selectedBatch.note || selectedBatch.result?.note) && <details className="grade-batch-note"><summary>查看这页的批改说明</summary><p>{selectedBatch.result?.note || selectedBatch.note}</p></details>}
+          {selectedBatch.status !== "failed" && <GradingPageNote key={JSON.stringify(selected)} page={!selectedQuestion}
+            note={selectedBatch.result?.note || (selectedQuestion || selectedBatch.status === "done" ? selectedBatch.note : "") || ""}/>}
         </> : <p>这条记录已经更新，请返回列表查看。</p>}
       </GradeDetail>}
     </>}
