@@ -236,9 +236,12 @@
 .xb-mark-actions .button {width:auto;min-height:42px;padding-inline:10px}
 .xb-mark-actions .xb-mark-save {margin-inline-start:auto}
 .xb-paper-marks figure { position:relative; margin:12px 0; container-type:inline-size; }
+.xb-mark-photo {position:relative}
+.xb-mark-photo b {position:absolute; transform:translate(-50%,-50%); font:700 5.5cqw/1 sans-serif;
+  pointer-events:none; -webkit-text-stroke:.035em currentColor; text-shadow:0 0 2px white,0 0 3px white}
+.xb-mark-photo b[data-part] {font-size:4.6cqw}
+.xb-paper-key {display:block;width:100%;height:auto;font-family:sans-serif;font-weight:700}
 .xb-paper-marks figure img { display:block; width:100%; height:auto; }
-.xb-paper-marks figure b { position:absolute; transform:translate(-50%,-50%) rotate(-9deg); color:#c22335; font:700 4.2cqw/1 sans-serif; text-shadow:0 1px 2px white; }
-.xb-paper-marks figure b[data-verdict=uncertain], .xb-paper-marks figure b[data-verdict=blank] {color:#965000;}
 
 .xb-scan-upload label.xb-scan-picker,.xb-upload-receipt {
   box-sizing:border-box;display:flex;align-items:center;gap:12px;min-width:0;
@@ -266,7 +269,6 @@
 .xb-room-original>.button {width:100%;color:var(--accent-dark);background:var(--accent-soft);border:1px solid var(--accent)}
 .xb-room-original .xb-paper-marks {min-width:0}
 .xb-room-original .xb-paper-marks figure {overflow:hidden;border-radius:10px}
-.xb-room-original .xb-paper-marks figure b {font-size:clamp(18px,5cqw,36px)}
 @media screen {
  .reading-dialog.practice-print-dialog[data-room] .button.secondary {
    background:var(--button-plum-bg);border-color:var(--button-plum-bg);color:var(--button-on-solid);
@@ -331,7 +333,6 @@
 .practice-daily-reward .reading-token {white-space:nowrap;}
 .practice-daily-reward .reading-token small {display:inline;}
 
-.xb-paper-marks figure b[data-part] { font-size:3.3cqw; pointer-events:none; }
 .practice-parts { list-style:none; padding:0; margin:8px 0; }
 .practice-parts li { display:grid; grid-template-columns:auto minmax(0,1fr) auto; align-items:baseline; gap:2px 8px; padding:7px 0; border-top:1px solid var(--border); font-size:14px; }
 .practice-parts li > strong:last-of-type { color:var(--accent); }

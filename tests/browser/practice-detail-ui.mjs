@@ -239,10 +239,32 @@ try {
       HTMLAnchorElement.prototype.click=function(){};
     });
     await page.locator(".xb-mark-save").click();
-    await page.waitForFunction(()=>window.savedMarks.length===5);
-    assert.deepEqual(await page.evaluate(()=>window.savedMarks),marks.map(m=>m[0]));
+    const key=await page.$$eval(".xb-paper-key text",els=>els.map(el=>el.textContent));
+    assert.deepEqual(await page.$$eval(".xb-paper-key [data-verdict]",els=>els.map(el=>el.textContent)),marks.map(m=>m[0]));
+    await page.waitForFunction(()=>window.savedMarks.length>5);
+    assert.deepEqual(await page.evaluate(()=>window.savedMarks),[...marks.map(m=>m[0]),...key]);
     await page.locator(".xb-mark-actions button:first-child").click();
     assert.equal((await page.$$(".xb-paper-marks figure b")).length,0);
+    assert.equal((await page.$$(".xb-paper-key")).length,0);
+    // A page without any safe anchor must still show and save all verdicts.
+    for(const part of parts)part.mark=null;
+    parts[0].verdict="uncertain";
+    parts[1].verdict="blank";
+    await page.goto(origin+"/?studyDate="+date);
+    await page.locator("button::-p-text(15分钟小练习)").click();
+    await page.locator(".practice-history-row").click();
+    await page.locator("details.xb-paper-marks summary").click();
+    assert.equal((await page.$$(".xb-mark-photo b")).length,0);
+    assert.deepEqual(await page.$$eval(".xb-paper-key [data-verdict]",els=>els.map(el=>el.textContent)),["?","○","✓","×","✓"]);
+    await page.evaluate(()=>{
+      window.savedMarks=[];
+      CanvasRenderingContext2D.prototype.fillText=function(text){window.savedMarks.push(text)};
+      HTMLAnchorElement.prototype.click=function(){};
+    });
+    const unplaced=await page.$$eval(".xb-paper-key text",els=>els.map(el=>el.textContent));
+    await page.locator(".xb-mark-save").click();
+    await page.waitForFunction(()=>window.savedMarks.length>0);
+    assert.deepEqual(await page.evaluate(()=>window.savedMarks),unplaced);
     items[0]=original;
     console.log("Per-blank results, original overlay, saved JPEG and unmarked original OK");
   }
