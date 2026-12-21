@@ -5,13 +5,14 @@ import type {PracticeView,PracticePart} from "@/domain/practice";
 import type {RoomPaperView} from "@/domain/practice-room";
 import {ink, paperKey, paperMarks} from "@/domain/practice-mark-layout";
 type MarkAnswer=RoomPaperView["answers"][number];
-const labels={correct:"✓ 正确",wrong:"× 错误",uncertain:"? 待核对",blank:"○ 空题"};
+const labels={correct:"✓ 正确",wrong:"× 错误",uncertain:"? 待核对",blank:"○ 未答题"};
 export function PartResults({parts}:{parts:PracticePart[]}) {
   return <ul className="practice-parts">{parts.map(part => (
     <li key={partLabel(part)} data-verdict={part.verdict}>
       <strong>{partLabel(part)}</strong>
-      <span>{part.studentAnswer || (part.verdict === "blank" ? "未填写" : "未辨清")}
-        {(part.verdict === "wrong" || part.verdict === "blank") && <> · 应填 <b>{part.expectedAnswer}</b></>}
+      <span>{part.verdict === "blank"
+        ? part.expectedAnswer && <>参考答案 <b>{part.expectedAnswer}</b></>
+        : <>{part.studentAnswer || "未辨清"}{part.verdict === "wrong" && <> · 应填 <b>{part.expectedAnswer}</b></>}</>}
       </span>
       <strong>{labels[part.verdict]}</strong>
       {part.verdict !== "correct" && part.explanation && <small>{part.explanation}</small>}
