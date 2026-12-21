@@ -45,7 +45,7 @@ export class RoomPaperCache{
       if(this.pending.get(key)!==request)return paper;
       let count=paper.photos.length;
       // Conservative upper bound for the encoded photo strings, not decoded image buffers.
-      const bytes=paper.photos.reduce((sum,p)=>sum+2*p.image.length,0);
+      const bytes=paper.photos.reduce((sum,p)=>sum+2*(p.image?.length??0),0);
       if(!count||count>maxPhotos||bytes>maxBytes)return paper;
       let total=bytes;
       for(const entry of this.entries.values()){count+=entry.paper.photos.length;total+=entry.bytes;}

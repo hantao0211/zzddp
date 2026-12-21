@@ -26,7 +26,7 @@ try {
     Object.defineProperty(navigator,"canShare",{value:()=>true});
     Object.defineProperty(navigator,"share",{value:async()=>{}});
   });
-  const posted=[];
+  const posted=[],photoRequests=[];
   page.on("dialog",d=>d.accept());
   await page.setRequestInterception(true);
   page.on("request",r=>{
@@ -51,7 +51,10 @@ try {
       items[0].stage="grading";
       return send(items[0]);
     }
-    if(p.includes("/practice/photos/"))return r.respond({contentType:"image/gif",body:Buffer.from("R0lGODlhAQABAAD/ACwAAAAAAQABAAACADs=","base64")});
+    if(p.includes("/practice/photos/")){
+      photoRequests.push(u.search);
+      return r.respond({contentType:"image/gif",body:Buffer.from("R0lGODlhAQABAAD/ACwAAAAAAQABAAACADs=","base64")});
+    }
     if(p.endsWith("/document"))return r.respond({contentType:"application/pdf",body:"%PDF-1.7 synthetic"});
     if(p.endsWith("/status"))return send({authenticated:true,available:true,accounts:true,viewer});
     if(p.endsWith("/practice/state"))return send({today:date,viewer,
@@ -212,6 +215,7 @@ try {
       verdict:i===3?"wrong":"correct",explanation:"模拟核对",
       mark:{photo:"mock",x:i===3?740:310,y:sub*180}
     }));
+    photoRequests.length=0;
     items[0]={...original,status:"graded",photos:[{id:"mock",name:"sample.jpg"}],
       result:{scopeComplete:true,answers:[{questionId:"q1",verdict:"wrong",parts,explanation:"",
         mark:{photo:"mock",x:50,y:50}}]}};
@@ -229,6 +233,9 @@ try {
     assert.equal((await page.$$(".practice-parts li")).length,5);
     assert.match(await page.$eval('.practice-parts li[data-verdict="wrong"]',el=>el.textContent),/（3）第2空.*应填 9/);
     await page.locator("details.xb-paper-marks summary").click();
+    await page.waitForFunction(()=>document.querySelector(".xb-mark-photo img")?.naturalWidth);
+    assert.ok(photoRequests.includes("?delivery=study&size=screen"));
+    assert.ok(!photoRequests.includes(""),"opening marks should not fetch an original");
     const marks=await page.$$eval(".xb-paper-marks figure b",els=>els.map(el=>[el.textContent,el.style.left,el.ariaLabel]));
     assert.deepEqual(marks.map(m=>m[0]),["✓","✓","✓","×","✓"]);
     assert.match(marks[3][2],/（3）第2空/);
@@ -242,6 +249,7 @@ try {
     const key=await page.$$eval(".xb-paper-key text",els=>els.map(el=>el.textContent));
     assert.deepEqual(await page.$$eval(".xb-paper-key [data-verdict]",els=>els.map(el=>el.textContent)),marks.map(m=>m[0]));
     await page.waitForFunction(()=>window.savedMarks.length>5);
+    assert.ok(photoRequests.includes(""),"saving uses the same-origin original");
     assert.deepEqual(await page.evaluate(()=>window.savedMarks),[...marks.map(m=>m[0]),...key]);
     await page.locator(".xb-mark-actions button:first-child").click();
     assert.equal((await page.$$(".xb-paper-marks figure b")).length,0);

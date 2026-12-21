@@ -124,11 +124,11 @@ test("teacher cookie cannot read household data, and worksheet API excludes keys
   const headers={"x-forwarded-proto":"https",origin:"https://localhost","Content-Type":"application/json",cookie:""};
   const {request}=await import("node:http");
   function call(path:string,value?:unknown){
-   return new Promise<{status:number;body:string;cookie?:string;bytes:Buffer;attachment?:string}>((resolve,reject)=>{
+   return new Promise<{status:number;body:string;cookie?:string;bytes:Buffer;cache?:string;attachment?:string}>((resolve,reject)=>{
     const req=request(base+path,{method:value?"POST":"GET",headers:{...headers,host:"localhost"}},res=>{
       const chunks:Buffer[]=[];res.on("data",c=>chunks.push(c));res.on("end",()=>{
         const bytes=Buffer.concat(chunks);
-        resolve({status:res.statusCode!,body:bytes.toString(),bytes,cookie:res.headers["set-cookie"]?.[0],attachment:res.headers["content-disposition"]});
+        resolve({status:res.statusCode!,body:bytes.toString(),bytes,cache:res.headers["cache-control"],cookie:res.headers["set-cookie"]?.[0],attachment:res.headers["content-disposition"]});
       });
     });req.on("error",reject);req.end(value?JSON.stringify(value):undefined);
    });
@@ -174,6 +174,21 @@ test("teacher cookie cannot read household data, and worksheet API excludes keys
   const photo=await call(original);
   assert.equal(photo.status,200);assert.equal(JSON.parse(photo.body).photos[0].image,payload.photos[0].image);
   assert.doesNotMatch(photo.body,/private-source|secret|class.jpg/);
+  const pages=await call(original+"&view=pages");
+  const id=JSON.parse(photo.body).photos[0].id;
+  assert.deepEqual(JSON.parse(pages.body),{photos:[{id}],answers:[]});
+  assert.match(pages.cache!,/no-store/);
+  const src=original+"&photo="+id;
+  for(const suffix of ["","&size=screen","&size=screen&delivery=study"]){
+    const page=await call(src+suffix);
+    assert.equal(page.status,200);
+    assert.match(page.cache!,/no-store/);
+    assert.equal(page.bytes.toString("base64"),payload.photos[0].image);
+  }
+  assert.equal((await call(original+"&photo="+randomUUID())).status,403);
+  assert.equal((await call(src.replace("v=1","v=2"))).status,403);
+  await f.rooms.manage(parent,{action:"edit",...cfg,id:f.g.id,upload:false});
+  assert.equal((await call(src+"&size=screen&delivery=study")).status,403);
   assert.equal((await call(roomRoot+"items/"+task+"/original?v=2")).status,403);
  }finally{server.close();f.close();}
 });
@@ -433,10 +448,15 @@ test("sharing a worksheet never shares family or another grant's photos, even wi
   assert.equal(f.state().sheets[0].photoVersion,1);
   assert.equal(rooms.state(rooms.identity(other.session)).sheets[0].photoVersion,undefined);
   assert.throws(()=>rooms.original(other.session,task.id,1),/授权/);
+  const page=rooms.original(g.session,task.id,1,true).photos[0].id;
+  assert.throws(()=>rooms.originalPage(other.session,task.id,1,page),/授权/);
   store.fail(store.claim()!,"失败");
   store.submit(task.id,{photos:[{name:"family.jpg",image:Buffer.from([255,216,255,11]).toString("base64")}]},child);
   assert.equal(f.state().sheets[0].photoVersion,undefined);
-  for(const version of [1,2])assert.throws(()=>rooms.original(g.session,task.id,version),/授权/);
+  for(const version of [1,2]){
+    assert.throws(()=>rooms.original(g.session,task.id,version),/授权/);
+    assert.throws(()=>rooms.originalPage(g.session,task.id,version,page),/授权/);
+  }
  }finally{f.close();}
 });
 

@@ -1,0 +1,61 @@
+// Static preview with synthetic practice records. No real account or PDF requests.
+import assert from "node:assert/strict";
+import {createRequire} from "node:module";
+import {resolve} from "node:path";
+import {createPreviewServer} from "../../scripts/serve-preview.cjs";
+const puppeteer = createRequire(import.meta.url)(process.env.SMOKE_PUPPETEER_PACKAGE || "puppeteer-core");
+const browser = await puppeteer.launch({executablePath:process.env.SMOKE_CHROME,headless:"shell"});
+const server = createPreviewServer(resolve("out"));
+try {
+  await new Promise(done=>server.listen(0,"127.0.0.1",done));
+  const origin="http://127.0.0.1:"+server.address().port;
+  const page=await browser.newPage();
+  page.setDefaultTimeout(10000);
+  const sheet={id:"be855a33-24dc-4161-b4d1-003cee750f57",subject:"英语",title:"模拟小练习",date:"2026-12-15",state:"review",photoVersion:1};
+  const room={id:"room",name:"模拟托班",ends:"2027-01-15",subjects:["英语"],available:1,total:2,answers:true,upload:true,sheets:[sheet]};
+  const photos=[{id:"abc"},{id:"def"}];
+  const answers=[{questionId:"q1",verdict:"correct",mark:{photo:"abc",x:240,y:315}}];
+  const image=Buffer.from("R0lGODlhAQABAAD/ACwAAAAAAQABAAACADs=","base64");
+  const calls=[];
+  await page.setRequestInterception(true);
+  page.on("request",r=>{
+    const u=new URL(r.url()),q=u.searchParams;
+    if(u.origin!==origin)return r.abort();
+    if(!u.pathname.startsWith("/assistant-api/"))return r.continue();
+    const json=value=>r.respond({contentType:"application/json",body:JSON.stringify(value)});
+    if(u.pathname.endsWith("/room/state"))return json(room);
+    if(!u.pathname.endsWith("/original"))return r.abort();
+    if(!q.has("photo")){calls.push(q.get("view"));return json({photos,answers});}
+    const kind=q.get("delivery")||q.get("size")||"full";
+    calls.push(q.get("photo")+"-"+kind);
+    if(q.get("photo")==="def"&&kind==="study")return r.abort();
+    return r.respond({contentType:"image/gif",body:image,headers:{"cache-control":"private, no-store"}});
+  });
+  await page.setViewport({width:390,height:844,isMobile:true,hasTouch:true});
+  await page.goto(origin+"/practice-room/");
+  const sheetButton=await page.waitForSelector("article button[aria-expanded]");
+  if(await sheetButton.evaluate(b=>b.getAttribute("aria-expanded")!=="true"))await sheetButton.click();
+  const toggle=()=>page.locator(".xb-room-original > button").click();
+  const loaded=()=>page.waitForFunction(()=>{
+    const images=[...document.querySelectorAll(".xb-mark-photo img")];
+    return images.length===2&&images.every(i=>i.naturalWidth);
+  });
+  await toggle();
+  await loaded();
+  assert.deepEqual([...calls].sort(),["abc-study","def-screen","def-study","pages"]);
+  assert.deepEqual(await page.$eval(".xb-mark-photo b",el=>[el.style.left,getComputedStyle(el).visibility]),["21%","visible"]);
+  await toggle();
+  await page.waitForSelector(".xb-mark-photo",{hidden:true});
+  await toggle();
+  await loaded();
+  assert.equal(calls.length,4,"reopening should reuse the two loaded previews");
+  await page.locator(".xb-mark-actions button:first-child").click();
+  await page.waitForFunction(()=>!document.querySelector(".xb-mark-photo b"));
+  await loaded();
+  assert.ok(calls.includes("abc-full")&&calls.includes("def-full"));
+  assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth),390);
+  console.log("Room preview, fallback, reopen, original OK",calls);
+} finally {
+  await browser.close();
+  server.close();
+}

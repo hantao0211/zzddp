@@ -1,5 +1,7 @@
 "use client";
-import {useState} from "react";
+import {useEffect,useRef,useState} from "react";
+import {StudyImage} from "./photo-preview";
+import {previewSources} from "@/services/photo-source";
 import {partLabel, practiceTargets} from "@/domain/practice-parts";
 import type {PracticeView,PracticePart} from "@/domain/practice";
 import type {RoomPaperView} from "@/domain/practice-room";
@@ -30,8 +32,38 @@ export function PracticeMarks({item}:{item:PracticeView}){
       answers={item.result.answers} questionIds={item.paper?.questions.map(q=>q.id)}/>
   </details>;
 }
+type RoomPage = RoomPaperView["photos"][number];
+type MarkPhoto = {id:string;src:string;roomPage?:RoomPage};
+
+// Reuse the loaded image only while its authorized page descriptor is in RoomPaperCache.
+// The OSS response is no-store and cannot be fetched into a canvas across origins.
+const roomPreviews = new WeakMap<RoomPage,HTMLImageElement>();
+function RoomPreview({page,src,alt,onFailure}:{
+  page:RoomPage;src:string;alt:string;onFailure:(message:string)=>void
+}){
+  const slot=useRef<HTMLDivElement>(null);
+  useEffect(()=>{
+    const local=src+"&size=screen";
+    const cached=roomPreviews.get(page);
+    const image=cached??new Image();
+    image.alt=alt;
+    image.loading="lazy";
+    image.referrerPolicy="no-referrer";
+    image.onerror=()=>{
+      roomPreviews.delete(page);
+      if(image.getAttribute("src")!==local)image.src=local;
+      else onFailure("照片加载失败，请重新打开原卷。");
+    };
+    image.onload=()=>{image.dataset.loaded="true";roomPreviews.set(page,image);};
+    if(!cached)image.src=local+"&delivery=study";
+    slot.current!.appendChild(image);
+    return ()=>{image.onload=null;image.onerror=null;image.remove();};
+  },[page,src,alt,onFailure]);
+  return <div ref={slot}/>;
+}
+
 export function MarkedPaper({id:sheetId,photos,answers,questionIds}:{
-  id:string;photos:{id:string;src:string}[];answers:MarkAnswer[];questionIds?:string[]
+  id:string;photos:MarkPhoto[];answers:MarkAnswer[];questionIds?:string[]
 }){
   const [marked,setMarked]=useState(true);
   const [note,setNote]=useState("");
@@ -86,13 +118,16 @@ export function MarkedPaper({id:sheetId,photos,answers,questionIds}:{
   return <div className="xb-paper-marks">
     {photos.map((p,i)=><div key={p.id}>
       <div className="xb-mark-actions">
-        {i===0&&rows.length>0&&<button type="button" className="button secondary" onClick={()=>setMarked(!marked)}>{marked?"查看原图":"显示批改"}</button>}
+        {i===0&&<button type="button" className="button secondary" onClick={()=>{setNote("");setMarked(!marked);}}>{marked?"查看原图":rows.length?"显示批改":"返回预览"}</button>}
         {marked&&rows.length>0&&
           <button type="button" className="button secondary xb-mark-save" onClick={()=>void saveImage(i)}>保存第 {i+1} 张批改图</button>}
       </div>
       <figure>
         <div className="xb-mark-photo">
-          <img loading="lazy" alt={"答卷第"+(i+1)+"张"} src={p.src} onError={()=>setNote("照片加载失败，请重新打开原卷。")}/>
+          {marked&&p.roomPage
+            ? <RoomPreview page={p.roomPage} src={p.src} alt={"答卷第"+(i+1)+"张"} onFailure={setNote}/>
+            : <StudyImage key={marked?"preview":"full"} loading="lazy" onLoad={e=>{e.currentTarget.dataset.loaded="true";}} alt={"答卷第"+(i+1)+"张"} src={marked?previewSources(p.src).src:p.src}
+                onError={()=>setNote("照片加载失败，请重新打开原卷。")}/>}
           {marked&&rows.map(({mark,label,detail,verdict})=>mark?.photo===p.id&&
             <b key={label} data-part={detail || undefined} data-verdict={verdict} aria-label={label+" "+ink[verdict].name}
               style={{left:mark.x/10+"%",top:mark.y/10+"%",color:ink[verdict].color}}>{ink[verdict].symbol}</b>)}

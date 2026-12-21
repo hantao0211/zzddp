@@ -1,7 +1,7 @@
 "use client";
 import {useState} from "react";
 import {Image as ImageIcon, ScanLine} from "lucide-react";
-import type {RoomPaperView,RoomTrial} from "@/domain/practice-room";
+import {roomRoot,type RoomPaperView,type RoomTrial} from "@/domain/practice-room";
 import {MarkedPaper} from "./practice-marks";
 import {matchPracticePages} from "./practice-photos";
 
@@ -54,6 +54,8 @@ export function RoomOriginal({sheet,request,refresh,loadOriginal}:{
       <ScanLine size={19}/>{busy||(paper?"收起原卷":graded?"查看原卷批改":"查看答卷原图")}
     </button>
     {error&&<p role="alert">{error}</p>}
-    {paper&&<MarkedPaper id={sheet.id} photos={paper.photos.map(p=>({id:p.id,src:"data:image/jpeg;base64,"+p.image}))} answers={paper.answers}/>}
+    {paper&&<MarkedPaper id={sheet.id} photos={paper.photos.map(p=>p.image
+      ? {id:p.id,src:"data:image/jpeg;base64,"+p.image}
+      : {id:p.id,roomPage:p,src:roomRoot+base+"original?v="+sheet.photoVersion+"&photo="+encodeURIComponent(p.id)})} answers={paper.answers}/>}
   </div>;
 }

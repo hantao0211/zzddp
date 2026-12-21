@@ -7,6 +7,8 @@ import type { PracticeRooms } from "./rooms";
 import { practiceRewardRules } from "../reading/reward-settings";
 import { practiceDocument } from "./document";
 import { renderPracticePdf } from "./pdf";
+import { sendPrivatePhoto } from "../private-photo";
+import { studyPreview } from "../trip-preview-cache";
 
 const cookie="__Secure-xb-room";
 export async function handleRoom(rooms:PracticeRooms,req:IncomingMessage,res:ServerResponse,viewer:Viewer|null,
@@ -54,7 +56,16 @@ export async function handleRoom(rooms:PracticeRooms,req:IncomingMessage,res:Ser
     const m=path.match(/^items\/([a-f0-9-]{36})\/(document|submit|original|restore)$/);
     if(m&&!post&&m[2]==="original"){
       res.setHeader("Cache-Control","private, no-store");
-      return send(rooms.original(session,m[1],z.coerce.number().int().positive().parse(url.searchParams.get("v"))));
+      const version=z.coerce.number().int().positive().parse(url.searchParams.get("v"));
+      if(url.searchParams.has("photo")){
+        const id=z.string().uuid().parse(url.searchParams.get("photo"));
+        // Recheck the active grant, submission actor and current photo set even on an OSS hit.
+        const bytes=rooms.originalPage(session,m[1],version,id);
+        const size=url.searchParams.get("size")==="screen"?"screen":null;
+        return await sendPrivatePhoto(req,res,{mime:"image/jpeg",bytes},size,
+          size?studyPreview(rooms.db,url,"practice",id):undefined,true);
+      }
+      return send(rooms.original(session,m[1],version,url.searchParams.get("view")==="pages"));
     }
     if(m&&post&&m[2]==="restore"){
       rooms.allowSubmit(session,m[1]);

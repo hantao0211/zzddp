@@ -156,7 +156,7 @@ export default function RoomPage(){
   function original(s:RoomSheet){
     const key=originalKey(room!,s);
     return room!.upload&&<RoomOriginal key={key} sheet={s} request={api} refresh={refresh}
-      loadOriginal={()=>originals.read(key,()=>api("items/"+s.id+"/original?v="+s.photoVersion))}/>;
+      loadOriginal={()=>originals.read(key,()=>api("items/"+s.id+"/original?v="+s.photoVersion+"&view=pages"))}/>;
   }
   function tools(s:RoomSheet,test=false){
     if(s.state==="expired")return <p>出卷后 14 天内未交卷，已过期。请使用新题单。</p>;

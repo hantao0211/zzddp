@@ -107,7 +107,7 @@ export async function tryPagePreview(res: ServerResponse, db: DatabaseSync, url:
 }
 
 export async function sendPrivatePhoto(req: IncomingMessage, res: ServerResponse, source: Photo, size: string | null,
-  delivery?: Delivery) {
+  delivery?: Delivery, noStore = false) {
   const webp = req.headers.accept?.split(",").some(item => {
     const [mime, ...params] = item.trim().split(";");
     return mime === "image/webp" && !params.some(p => /^\s*q=0(?:\.0*)?\s*$/.test(p));
@@ -115,7 +115,7 @@ export async function sendPrivatePhoto(req: IncomingMessage, res: ServerResponse
   const photo = await previews.get(source, size, webp);
   const etag = '"' + digest(photo.bytes) + '"';
   const headers = {
-    "Cache-Control": "private, no-cache, no-transform",
+    "Cache-Control": noStore ? "private, no-store, no-transform" : "private, no-cache, no-transform",
     "Vary": "Cookie, Authorization, Accept",
     "ETag": etag,
     "Content-Disposition": "inline",
@@ -123,7 +123,7 @@ export async function sendPrivatePhoto(req: IncomingMessage, res: ServerResponse
     "X-Content-Type-Options": "nosniff",
     "Cross-Origin-Resource-Policy": "same-origin",
   };
-  if (req.headers["if-none-match"]?.split(",").some(tag => tag.trim() === etag)) {
+  if (!noStore && req.headers["if-none-match"]?.split(",").some(tag => tag.trim() === etag)) {
     res.writeHead(304, headers);
     res.end();
     return;

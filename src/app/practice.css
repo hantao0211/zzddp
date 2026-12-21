@@ -237,6 +237,9 @@
 .xb-mark-actions .xb-mark-save {margin-inline-start:auto}
 .xb-paper-marks figure { position:relative; margin:12px 0; container-type:inline-size; }
 .xb-mark-photo {position:relative}
+/* Reserve page space during a slow download so that marks cannot pile up over the controls. */
+.xb-mark-photo:has(img:not([data-loaded])) img {aspect-ratio:3/4;object-fit:contain}
+.xb-mark-photo:not(:has(img[data-loaded])) b {visibility:hidden}
 .xb-mark-photo b {position:absolute; transform:translate(-50%,-50%); font:700 5.5cqw/1 sans-serif;
   pointer-events:none; -webkit-text-stroke:.035em currentColor; text-shadow:0 0 2px white,0 0 3px white}
 .xb-mark-photo b[data-part] {font-size:4.6cqw}

@@ -31,7 +31,8 @@ export type RoomTrial = RoomSheet & {
   results?:{question:string;studentAnswer:string;verdict:PracticeAnswer["verdict"];answer?:string;explanation?:string}[];
 };
 export type RoomPaperView={
-  photos:{id:string;image:string}[];
+  // Legacy clients and demo sheets use inline JPEGs. Formal sheet previews load by page.
+  photos:{id:string;image?:string}[];
   answers:(Pick<PracticeAnswer,"questionId"|"verdict"|"mark"> & {
     parts?: Pick<PracticePart,"sub"|"blank"|"verdict"|"mark">[];
   })[];

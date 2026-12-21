@@ -303,10 +303,10 @@ export class PracticeRooms {
     const {item}=this.access(session,task,answers?"answers":undefined);
     return {id:item.id,date:item.date,paper:paperContent(item,answers),trial:false};
   }
-  original(session:string,task:string,version:number):RoomPaperView{
+  original(session:string,task:string,version:number,pagesOnly=false):RoomPaperView{
     const grant=this.identity(session);
     if(!grant.upload)throw forbidden();
-    const data=this.trials.document(grant,task)?this.trials.original(grant,task,version):this.formalPhotos(session,task,version);
+    const data=this.trials.document(grant,task)?this.trials.original(grant,task,version):this.formalPhotos(session,task,version,pagesOnly);
     // Never include expected answers, source questions, paths or other attempts.
     const result:PracticeGrade|null=data.result?JSON.parse(data.result):null;
     return {photos:data.photos,answers:result?.answers.map(({questionId,verdict,mark,parts})=>({
@@ -314,11 +314,16 @@ export class PracticeRooms {
       ...(parts?.length ? {parts:parts.map(({sub,blank,verdict,mark})=>({sub,blank,verdict,mark}))} : {})
     }))??[]};
   }
-  private formalPhotos(session:string,task:string,version:number){
+  originalPage(session:string,task:string,version:number,photo:string){
+    const {photos}=this.formalPhotos(session,task,version,true);
+    if(!photos.some(p=>p.id===photo))throw forbidden();
+    return this.store.photo(photo).bytes;
+  }
+  private formalPhotos(session:string,task:string,version:number,pagesOnly:boolean){
     const {item,row}=this.access(session,task,"upload");
     if(item.version!==version||!this.db.prepare("SELECT 1 FROM practice_submissions WHERE practice_id=? AND version=? AND actor=?")
       .get(task,version,"room:"+row.id))throw forbidden();
-    const photos=this.store.currentPhotos(item).map(p=>({id:p.id,image:this.store.photo(p.id).bytes.toString("base64")}));
+    const photos=this.store.currentPhotos(item).map(({id})=>pagesOnly?{id}:{id,image:this.store.photo(id).bytes.toString("base64")});
     return {photos,result:item.status==="graded"?item.result:null};
   }
   restore(session:string,task:string,value:unknown){
