@@ -1,3 +1,4 @@
+import { paperKey, paperMarks } from "../src/domain/practice-mark-layout";
 import { strict as assert } from "node:assert";
 import test from "node:test";
 import { randomUUID } from "node:crypto";
@@ -631,11 +632,63 @@ test("only the submitting room sees the first confirmed blank, with no answer te
   assert.equal(sheet.firstBlank,"第2题（1）第2空");
   assert.doesNotMatch(JSON.stringify(sheet),/private-key/);
   result.answers[0].verdict="uncertain";
+  result.answers[0].parts.push({sub:1,blank:1,verdict:"uncertain",expectedAnswer:"private-key"});
   save();
-  assert.equal(f.state().sheets[0].firstBlank,undefined);
+  assert.equal(f.state().sheets[0].firstBlank,"第2题（1）第2空");
+  assert.equal(f.state().sheets[0].hasUncertain,true);
+  assert.doesNotMatch(JSON.stringify(f.state().sheets[0]),/private-key/);
   result.answers[0].verdict="blank";
   save();
   f.store.db.prepare("UPDATE practice_submissions SET actor='family' WHERE practice_id=?").run(id);
   assert.equal(f.state().sheets[0].firstBlank,undefined);
+ }finally{f.close();}
+});
+
+test("two-page submission keeps later marks when one reading misses a question and one blank is unclear",async()=>{
+ const f=await setup();
+ try {
+  const draft=structuredClone(paper);
+  draft.questions[1].question="填空：____ + ____ = 10，第一空填4。";
+  draft.questions[1].answer="4；6";
+  draft.questions[2].question="计算 2+5。";
+  draft.questions[2].answer="7";
+  const rounds:string[]=[];
+  const ai:StructuredAI={async run(task,schema,metadata:any,_images,scope){
+   assert.equal(task,"grade_practice");
+   rounds.push(scope!.round!);
+   const [front,back]=metadata.pages;
+   const reading={confidence:"high",evidenceIds:[front],explanation:"示例",verdict:"correct"};
+   const answers=[
+    {...reading,questionId:"q1",studentAnswer:"1",expectedAnswer:"1"},
+    {...reading,questionId:"q2",studentAnswer:"",expectedAnswer:"4；6",parts:[
+     {...reading,sub:0,blank:1,studentAnswer:"4",expectedAnswer:"4",
+      evidenceIds:[scope!.round==="one"?front:"unrelated"]},
+     {...reading,sub:0,blank:2,verdict:"blank",studentAnswer:scope!.round==="one"?"未答题":"",
+      expectedAnswer:"",explanation:"猜测忘记了",mark:{photo:front,x:600,y:500}}
+    ]},
+    {...reading,questionId:"q3",studentAnswer:"7",expectedAnswer:"7",evidenceIds:[back],mark:{photo:back,x:180,y:240}}
+   ];
+   if(scope!.round==="one")answers.shift();
+   return schema.parse({scopeComplete:true,note:"猜测忘记了",answers:answers.reverse()});
+  }};
+  const id=f.generate();
+  f.store.savePaper(f.store.claim()!,draft);
+  f.rooms.submit(f.g.session,id,{photos:[1,2].map(n=>({name:n+".jpg",image:Buffer.from([255,216,255,n]).toString("base64")}))});
+  await new PracticeWorker(f.store,()=>ai).tick();
+  assert.deepEqual(rounds,["one","two"]);
+  const view=f.store.view(id);
+  assert.equal(view.status,"graded",view.note);
+  assert.deepEqual(view.result!.answers.map(a=>a.verdict),["uncertain","uncertain","correct"]);
+  assert.equal(view.result!.scopeComplete,false);
+  assert.doesNotMatch(JSON.stringify(view.result),/unrelated|忘记/);
+  assert.equal(f.reading.balance(),0);
+  const sheet=f.state().sheets[0];
+  assert.equal(sheet.firstBlank,"第2题第2空");
+  assert.equal(sheet.hasUncertain,true);
+  const original=f.rooms.original(f.g.session,id,1,true);
+  const rows=paperMarks(original.answers);
+  assert.deepEqual(rows.map(r=>r.mark?.photo),[undefined,undefined,original.photos[0].id,original.photos[1].id]);
+  assert.deepEqual(paperKey(rows).text.filter(t=>t.verdict).map(t=>t.value),["?","?","○","✓"]);
+  assert.doesNotMatch(JSON.stringify(original),/expectedAnswer|studentAnswer|secret/);
  }finally{f.close();}
 });

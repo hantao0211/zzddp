@@ -1,3 +1,4 @@
+import { checkedPass, practicePassSchema } from "../src/server/practice/grading";
 import assert from "node:assert/strict";
 import test from "node:test";
 import { z } from "zod";
@@ -110,4 +111,41 @@ test("two explicit blank readings allow a label but never override ink or an unc
   assert.equal(answer().verdict,"uncertain");
   Object.assign(other,{studentAnswer:"空白",verdict:"uncertain"});
   assert.equal(answer().verdict,"uncertain");
+});
+
+test("malformed fields, duplicates and missing entries only invalidate their own targets",()=>{
+  assert.deepEqual(z.toJSONSchema(practicePassSchema),z.toJSONSchema(PracticeGradeSchema));
+  const source=read(), q=source.answers[0];
+  const sheet={...paper,questions:["a","b","c"].map(id=>({...paper.questions[0],id}))};
+  const pass={...source,answers:sheet.questions.map(({id})=>({...structuredClone(q),questionId:id}))};
+  const noisy=structuredClone(pass);
+  noisy.answers.splice(1,0,structuredClone(noisy.answers[0]));
+  Object.assign(noisy.answers[2].parts![0],{confidence:"invalid"});
+  Object.assign(noisy.answers[2].parts![1],{evidenceIds:["other"]});
+  const result=reconcilePractice(sheet,checkedPass(noisy,sheet,["page"]),pass);
+  assert.deepEqual(result.answers.map(a=>a.verdict),["uncertain","uncertain","wrong"]);
+  assert.deepEqual(result.answers[1].parts?.map(p=>p.verdict),["uncertain","uncertain","correct","wrong","correct"]);
+  assert.equal(result.answers[0].parts?.length,5);
+  assert.ok(result.answers[0].parts?.every(p=>p.verdict==="uncertain"&&!p.mark));
+  assert.ok(!JSON.stringify(result).includes("other"));
+});
+
+test("single answers need common page evidence and cannot silently lose decimals",()=>{
+  const sheet={...paper,questions:[{...paper.questions[0],question:"计算 15÷10。",answer:"1.5"}]};
+  const a=read(),b=read();
+  for(const v of [a,b])Object.assign(v.answers[0],{parts:undefined,verdict:"correct",expectedAnswer:"1.5",studentAnswer:"1.5"});
+  assert.equal(reconcilePractice(sheet,a,b).answers[0].verdict,"correct");
+  b.answers[0].evidenceIds=["back"];
+  assert.equal(reconcilePractice(sheet,a,b).answers[0].verdict,"uncertain");
+  b.answers[0].evidenceIds=["page"];
+  for(const v of [a,b])v.answers[0].studentAnswer="15";
+  assert.equal(reconcilePractice(sheet,a,b).answers[0].verdict,"uncertain");
+});
+
+test("a missing or duplicated numbered key leaves later independent keys in place",()=>{
+  for(const answer of ["（1）3；（3）5，6；（4）2","（1）3；（2）6；（2）6；（3）5，6；（4）2"]){
+    const sheet={...paper,questions:[{...paper.questions[0],answer}]};
+    const result=reconcilePractice(sheet,read(),read()).answers[0];
+    assert.deepEqual(result.parts?.map(p=>p.verdict),["correct","uncertain","correct","wrong","correct"]);
+  }
 });

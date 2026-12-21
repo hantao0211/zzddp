@@ -300,7 +300,7 @@ test("pre-fix scope rejection can reuse the second draft once, only on a parent 
 });
 
 test("failed generation requires parent retry, remains bounded, and never publishes unverified questions",async()=>{const f=setup();try{f.seed();const good=fakeAI(),bad:StructuredAI={async run(task,schema,metadata,images){if(task==="verify_practice")return schema.parse({approved:false,checks:[]});return good.ai.run(task,schema,metadata,images);}},worker=new PracticeWorker(f.store,()=>bad),p=f.store.create("数学",child);await worker.tick();assert.equal(f.store.view(p.id).status,"failed");assert.equal(f.store.view(p.id).paper,null);assert.equal(await worker.tick(),false);assert.throws(()=>f.store.retry(p.id,child),/家长/);f.store.retry(p.id,parent);await worker.tick();assert.equal(f.store.view(p.id).retryAllowed,true);f.store.retry(p.id,parent);await worker.tick();assert.equal(f.store.view(p.id).retryAllowed,false);assert.throws(()=>f.store.retry(p.id,parent),/上限/);assert.equal(good.calls.length,3);assert.equal(f.reading.balance(),0);}finally{f.close();}});
-test("invalid grading is not cached; a parent retry can recover without a new upload",async()=>{const f=setup();try{f.seed();const good=fakeAI();let malformed=true;const ai:StructuredAI={async run(task,schema,metadata,images){const v:any=await good.ai.run(task,schema,metadata,images);if(task==="grade_practice"&&malformed)v.answers[0].questionId="invented";return v;}},worker=new PracticeWorker(f.store,()=>ai),p=f.store.create("数学",child);await worker.tick();f.store.submit(p.id,{photos:[{name:"答卷",image:jpeg()}]},child);await worker.tick();assert.equal(f.store.view(p.id).status,"failed");malformed=false;f.store.retry(p.id,parent);await worker.tick();assert.equal(f.store.view(p.id).status,"graded");assert.equal(f.reading.balance(),2);assert.equal(f.store.photos(p.id).length,1);}finally{f.close();}});
+test("invalid grading is not cached; a parent retry can recover without a new upload",async()=>{const f=setup();try{f.seed();const good=fakeAI();let malformed=true;const ai:StructuredAI={async run(task,schema,metadata,images){const v:any=await good.ai.run(task,schema,metadata,images);if(task==="grade_practice"&&malformed)for(const a of v.answers)a.questionId="invented-"+a.questionId;return v;}},worker=new PracticeWorker(f.store,()=>ai),p=f.store.create("数学",child);await worker.tick();f.store.submit(p.id,{photos:[{name:"答卷",image:jpeg()}]},child);await worker.tick();assert.equal(f.store.view(p.id).status,"failed");malformed=false;f.store.retry(p.id,parent);await worker.tick();assert.equal(f.store.view(p.id).status,"graded");assert.equal(f.reading.balance(),2);assert.equal(f.store.photos(p.id).length,1);}finally{f.close();}});
 import {CurriculumStore} from "../src/server/practice/materials";
 import {PracticeHTTP} from "../src/server/practice/http";
 import {createServer,type IncomingMessage} from "node:http";
@@ -1172,4 +1172,25 @@ test("family supplements keep the current sheet's pages, reject stale or unrelat
     f.store.syncRewards();
     assert.equal(f.reading.balance(),2);
   } finally { f.close(); }
+});
+
+test("a stray ID cannot stop the rest of a new family worksheet or shift its marks",async()=>{
+ const f=setup();
+ try{
+  f.seed();
+  const good=fakeAI();
+  const ai:StructuredAI={async run(task,schema,metadata,images,scope){
+   const value:any=await good.ai.run(task,schema,metadata,images,scope);
+   if(task==="grade_practice" && scope?.round==="two")value.answers[0].questionId="unrelated";
+   return value;
+  }};
+  const worker=new PracticeWorker(f.store,()=>ai),p=f.store.create("数学",child);
+  await worker.tick();
+  f.store.submit(p.id,{photos:[{name:"模拟卷",image:jpeg()}]},child);
+  await worker.tick();
+  const view=f.store.view(p.id);
+  assert.equal(view.status,"graded");
+  assert.deepEqual(view.result!.answers.map(a=>[a.questionId,a.verdict]),[["q1","uncertain"],["q2","correct"],["q3","correct"]]);
+  assert.equal(f.reading.balance(),0);
+ } finally {f.close();}
 });

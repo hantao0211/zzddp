@@ -259,7 +259,7 @@ try {
     parts[0].verdict="uncertain";
     parts[1].verdict="blank";
     parts[1].studentAnswer="";
-    items[0].result.answers[0].verdict="blank";
+    items[0].result.answers[0].verdict="uncertain";
     await page.goto(origin+"/?studyDate="+date);
     await page.locator("button::-p-text(15分钟小练习)").click();
     await page.locator(".practice-history-row").click();
@@ -267,7 +267,7 @@ try {
     const blankRow=await page.$eval('.practice-parts li[data-verdict="blank"]',el=>el.innerText);
     assert.match(blankRow,/○ 未答题/);
     assert.doesNotMatch(blankRow,/漏答|忘记|补写|未辨清|待核对/);
-    assert.equal(await page.$eval(".practice-results article header span",el=>el.innerText),"部分未答");
+    assert.equal(await page.$eval(".practice-results article header span",el=>el.innerText),"部分未答 · 待确认");
     assert.equal((await page.$$(".xb-mark-photo b")).length,0);
     assert.deepEqual(await page.$$eval(".xb-paper-key [data-verdict]",els=>els.map(el=>el.textContent)),["?","○","✓","×","✓"]);
     await page.evaluate(()=>{

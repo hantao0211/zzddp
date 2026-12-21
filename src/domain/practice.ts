@@ -76,7 +76,7 @@ const QuestionSchema=z.object({id:z.string().min(1).max(60),sourceMistakeIds:z.a
 export const PracticePaperSchema=z.object({title:z.string().min(1).max(120),subject:PracticeSubjectSchema,questions:z.array(QuestionSchema).min(3).max(8)}).strict().refine(v=>{const minutes=v.questions.reduce((n,q)=>n+q.estimatedMinutes,0);return minutes>=12&&minutes<=18;},"练习需接近15分钟");
 export type PracticePaper=z.infer<typeof PracticePaperSchema>;
 const PracticeReadingSchema=z.object({studentAnswer:z.string().max(2500),expectedAnswer:z.string().max(1500),verdict:z.enum(["correct","wrong","blank","uncertain"]),confidence:z.enum(["high","medium","low"]),explanation:z.string().max(1400),evidenceIds:z.array(z.string().max(100)).max(4),mark:z.object({photo:z.string().max(100),x:z.number().min(0).max(1000),y:z.number().min(0).max(1000)}).nullable().optional().catch(null)}).strict();
-const PracticePartSchema = PracticeReadingSchema.extend({
+export const PracticePartSchema = PracticeReadingSchema.extend({
   sub: z.number().int().min(0).max(99),
   blank: z.number().int().min(0).max(99),
 });

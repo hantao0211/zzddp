@@ -54,16 +54,16 @@ function sheet(r:PracticeRow,store:PracticeStore):RoomSheet {
  };
 }
 
-function firstBlank(row: PracticeRow) {
+function blankStatus(row: PracticeRow) {
   if (row.status !== "graded" || row.rewarded !== null || !row.result || !row.paper) return;
   const {answers} = JSON.parse(row.result) as PracticeGrade;
-  if (answers.some(a => a.verdict === "uncertain")) return;
-  const blank = answers.find(a => a.verdict === "blank");
+  const hasUncertain = answers.some(a => a.verdict === "uncertain" || a.parts?.some(p=>p.verdict==="uncertain"));
+  const blank = answers.find(a => a.verdict === "blank" || a.parts?.some(p=>p.verdict==="blank"));
   if (!blank) return;
   const index = JSON.parse(row.paper).questions.findIndex((q: {id:string}) => q.id === blank.questionId);
   if (index < 0) return;
   const part = blank.parts?.find(p => p.verdict === "blank");
-  return "第" + (index + 1) + "题" + (part ? partLabel(part) : "");
+  return {firstBlank:"第" + (index + 1) + "题" + (part ? partLabel(part) : ""),hasUncertain};
 }
 
 export class PracticeRooms {
@@ -153,7 +153,7 @@ export class PracticeRooms {
       sheets:rows.filter(r=>subjects.includes(r.subject)).map(r=>{
         const ownUpload = row.upload && r.submitter === "room:"+row.id;
         return {...sheet(r,this.store),shared:!r.request,photoVersion:ownUpload?r.version:undefined,
-          firstBlank:ownUpload?firstBlank(r):undefined};
+          ...(ownUpload?blankStatus(r):undefined)};
       })};
   }
   pendingRequests(viewer:Viewer):ParentRequests{

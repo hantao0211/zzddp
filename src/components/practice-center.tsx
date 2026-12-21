@@ -165,12 +165,12 @@ function SheetRow({item:p,open}:{item:PracticeView;open:()=>void}){
  const correct=answers?.filter(a=>a.verdict==="correct").length??0;
  const wrong=answers?.filter(a=>a.verdict==="wrong").length??0;
  const pending=answers?.filter(a=>a.verdict==="uncertain").length??0;
- const blank=answers?.filter(a=>a.verdict==="blank").length??0;
+ const blank=answers?.filter(a=>a.verdict==="blank"||a.parts?.some(p=>p.verdict==="blank")).length??0;
  const review=!!answers&&(pending>0||blank>0||!p.result?.scopeComplete);
  const state=review?"review":p.status==="graded"?"done":p.status;
  const status=review?"待核对":p.status==="graded"?"已批改":p.status==="ready"?"待交卷"
    :p.status==="generating"?"出题中":p.status==="failed"&&p.paper?"批改中断":sheetStatus(p);
- const summary=[correct&&`答对 ${correct} 题`,wrong&&`${wrong} 题需订正`,pending&&`${pending} 题待确认`,blank&&`${blank} 题未作答`].filter(Boolean).join(" · ");
+ const summary=[correct&&`答对 ${correct} 题`,wrong&&`${wrong} 题需订正`,pending&&`${pending} 题待确认`,blank&&`${blank} 题有未答`].filter(Boolean).join(" · ");
  const compactSummary=p.rewarded>0 && [correct,wrong,pending,blank].filter(Boolean).length>2
    ? [correct&&`对 ${correct}`,wrong&&`错 ${wrong}`,pending&&`待核 ${pending}`,blank&&`未答 ${blank}`].filter(Boolean).join(" · ") : "";
  return <button type="button" className="practice-history-row" data-status={state} aria-haspopup="dialog" onClick={open}>
@@ -255,7 +255,7 @@ function PracticeDetail({item:p,parent,close,refresh,rewardRules,offer}:{offer:P
    }}/>}
  {!!p.photos.length&&<details><summary>这次对应的答卷 · {p.photos.length}张</summary><div className="practice-photo-grid">{p.photos.map(photo=><PhotoPreviewButton key={photo.id} className="photo-preview-thumbnail" src={"/assistant-api/learning/practice/photos/"+photo.id} alt={photo.name}><StudyImage decoding="async" src={"/assistant-api/learning/practice/photos/"+photo.id+"?size=thumb"} alt={photo.name} loading="lazy" /><span>查看完整答卷</span></PhotoPreviewButton>)}</div></details>}
  <PracticeMarks item={p}/>
- {p.status==="graded"&&p.result&&<section className="practice-results"><h3>逐题结果</h3><p className="reading-muted">复测通过率只统计已确认的对错；待确认的题先核对，不直接算错。</p>{p.result.answers.map((a,i)=><article key={a.questionId} className={"practice-verdict-"+a.verdict}><header><strong>第{i+1}题</strong><span>{{correct:"正确",wrong:"需要订正",blank:a.parts?.some(part=>part.verdict!=="blank")?"部分未答":"未答题",uncertain:"待确认"}[a.verdict]}</span></header><p>{p.paper?.questions.find(q=>q.id===a.questionId)?.question}</p>{a.parts?.length ? <><PartResults parts={a.parts}/>{a.explanation && <p>{a.explanation}</p>}</> : <>{a.verdict!=="blank"&&<p>识别到的作答：{a.studentAnswer||"未识别清楚"}</p>}{a.verdict!=="uncertain"&&<p>参考答案：{a.expectedAnswer}</p>}<p>{a.explanation}</p></>}{parent&&<button className="text-button" onClick={()=>setReview(a)}>家长核对／更正</button>}</article>)}</section>}
+ {p.status==="graded"&&p.result&&<section className="practice-results"><h3>逐题结果</h3><p className="reading-muted">复测通过率只统计已确认的对错；待确认的题先核对，不直接算错。</p>{p.result.answers.map((a,i)=><article key={a.questionId} className={"practice-verdict-"+a.verdict}><header><strong>第{i+1}题</strong><span>{{correct:"正确",wrong:"需要订正",blank:a.parts?.some(part=>part.verdict!=="blank")?"部分未答":"未答题",uncertain:a.parts?.some(p=>p.verdict==="blank")?"部分未答 · 待确认":"待确认"}[a.verdict]}</span></header><p>{p.paper?.questions.find(q=>q.id===a.questionId)?.question}</p>{a.parts?.length ? <><PartResults parts={a.parts}/>{a.explanation && <p>{a.explanation}</p>}</> : <>{a.verdict!=="blank"&&<p>识别到的作答：{a.studentAnswer||"未识别清楚"}</p>}{a.verdict!=="uncertain"&&<p>参考答案：{a.expectedAnswer}</p>}<p>{a.explanation}</p></>}{parent&&<button className="text-button" onClick={()=>setReview(a)}>家长核对／更正</button>}</article>)}</section>}
  {parent&&p.status==="failed"&&p.retryAllowed&&<button className="button primary" disabled={busy} onClick={()=>void run(()=>call(`items/${p.id}/retry`,{}),p.paper?"已重新排队批改。":"已重新排队出题。")}><RefreshCw size={18}/>{p.paper?"重试未完成处理":"重新出题"}</button>}
  {p.status==="failed"&&p.retryAllowed&&!parent&&<p className="reading-muted">{p.paper?"请家长核对后重试。":"可以请家长重新出题。"}</p>}
  {p.status==="failed"&&!p.paper&&!p.retryAllowed&&<p className="reading-muted">这份题单已达出题上限，可以先做其他题单。</p>}{parent&&p.photos.length>0&&!working&&!p.rewarded&&p.rewardEligible&&<button className="text-button" disabled={busy} onClick={()=>{const reason=prompt("请核对完整答卷，说明确认实际完成的依据（这不会把待确认答案改为正确）：");if(reason?.trim())void run(()=>call(`items/${p.id}/complete`,{reason:reason.trim().slice(0,500)}),"已按家长确认记录完成，奖励仍受家长设置的三科合计每日上限限制。");}}>识别有疑问，家长确认实际完成</button>}

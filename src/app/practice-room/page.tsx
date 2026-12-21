@@ -232,7 +232,7 @@ export default function RoomPage(){
       {visible.map(s=><article key={s.id} className={css.sheet}>
         <button className={css.sheetToggle} aria-expanded={openId===s.id} onClick={()=>setExpanded(openId===s.id?"":s.id)}>
           <span className={css.line}><small>{s.subject} · {s.date} · <span aria-label="卷号">{sheetCode(s.id)}</span>{s.shared&&" · 家长分享"}</small>
-            <span className={css.sheetState} data-state={s.state}>{s.firstBlank?"已批改 · 有未答题":labels[s.state]}</span></span>
+            <span className={css.sheetState} data-state={s.state}>{s.firstBlank?(s.hasUncertain?"未答 · 待核对":"已批改 · 有未答题"):labels[s.state]}</span></span>
           <span className={css.sheetTitle}><strong>{s.title||"15分钟练习"}</strong><ChevronDown size={18}/></span>
           {s.state==="ready"&&room.offer&&<span className={css.offer}><Footprints size={16} aria-hidden="true"/>{practiceOfferText(room.offer)}</span>}
         </button>
