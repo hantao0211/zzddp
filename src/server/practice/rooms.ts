@@ -3,6 +3,7 @@ import { promisify } from "node:util";
 import { z } from "zod";
 import { DaySchema } from "../../domain/calendar";
 import { PracticeSubjectSchema, type PracticeSubject, type PracticeGrade } from "../../domain/practice";
+import {partLabel} from "../../domain/practice-parts";
 import {practiceRates} from "../../domain/practice-room";
 import type { TeacherRoom, RoomAdmin, RoomSheet, RoomPaperView } from "../../domain/practice-room";
 import { isParent, type Viewer } from "../../domain/accounts";
@@ -51,6 +52,18 @@ function sheet(r:PracticeRow,store:PracticeStore):RoomSheet {
     r.rewarded!==null?"done":r.status==="failed"?"gradingFailed":
     r.status==="graded"?"review":"submitted"
  };
+}
+
+function firstBlank(row: PracticeRow) {
+  if (row.status !== "graded" || row.rewarded !== null || !row.result || !row.paper) return;
+  const {answers} = JSON.parse(row.result) as PracticeGrade;
+  if (answers.some(a => a.verdict === "uncertain")) return;
+  const blank = answers.find(a => a.verdict === "blank");
+  if (!blank) return;
+  const index = JSON.parse(row.paper).questions.findIndex((q: {id:string}) => q.id === blank.questionId);
+  if (index < 0) return;
+  const part = blank.parts?.find(p => p.verdict === "blank");
+  return "第" + (index + 1) + "题" + (part ? partLabel(part) : "");
 }
 
 export class PracticeRooms {
@@ -137,8 +150,11 @@ export class PracticeRooms {
     const rewardRules=practiceRates(practiceRewardRules(this.store.reading));
     return {offer:this.store.rewards.offer(),rewardRules,dailyPoints:rewardRules.dailyPoints,id:row.id,name:row.name,starts:row.starts,ends:row.ends,subjects,answers:!!row.answers,upload:!!row.upload,
       total:row.total,reserved,available:row.total-used-reserved,revision:row.revision,pending:pending?"quota":null,
-      sheets:rows.filter(r=>subjects.includes(r.subject)).map(r=>({...sheet(r,this.store),shared:!r.request,
-        photoVersion:row.upload&&r.submitter==="room:"+row.id?r.version:undefined}))};
+      sheets:rows.filter(r=>subjects.includes(r.subject)).map(r=>{
+        const ownUpload = row.upload && r.submitter === "room:"+row.id;
+        return {...sheet(r,this.store),shared:!r.request,photoVersion:ownUpload?r.version:undefined,
+          firstBlank:ownUpload?firstBlank(r):undefined};
+      })};
   }
   pendingRequests(viewer:Viewer):ParentRequests{
     if(!isParent(viewer))throw forbidden();

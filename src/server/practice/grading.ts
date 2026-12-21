@@ -1,6 +1,6 @@
 import { equivalentAnswer } from "../../domain/grading";
 import type { PracticePaper, PracticeGrade, PracticeAnswer, PracticePart } from "../../domain/practice";
-import { practiceTargets, type PartPosition } from "../../domain/practice-parts";
+import { practiceLayout, type PartPosition } from "../../domain/practice-parts";
 
 type Reading = Omit<PracticeAnswer, "questionId" | "parts">;
 const normalize = (v: string) => v.normalize("NFKC").toLowerCase().replace(/[\s，,。.;；：:]/g, "");
@@ -14,6 +14,10 @@ export function agreeOnMark(a: Reading, b: Reading) {
 }
 
 function reconcileReading(a: Reading, b: Reading, reference: string, equal = same): Reading {
+  // Only normalize explicit blank labels. Illegible handwriting stays uncertain.
+  const emptyLabel = (v: Reading) => v.verdict === "blank" && /^(?:空白|未作答|未填写)$/u.test(v.studentAnswer.trim());
+  if (emptyLabel(a)) a = { ...a, studentAnswer: "" };
+  if (emptyLabel(b)) b = { ...b, studentAnswer: "" };
   const consistent = a.verdict === "correct" ? equal(a.studentAnswer, reference)
     : a.verdict === "wrong" ? !!a.studentAnswer.trim() && !equal(a.studentAnswer, reference)
     : a.verdict === "blank" && !a.studentAnswer.trim();
@@ -59,9 +63,11 @@ function uniqueReading(parts: PracticePart[], target: PartPosition) {
 
 function reconcileQuestion(q: PracticePaper["questions"][number], a: PracticeAnswer, b: PracticeAnswer): PracticeAnswer {
   const first = a.parts ?? [], second = b.parts ?? [];
-  let targets = practiceTargets(q.question);
-  if (!targets.length && Math.max(first.length, second.length) < 2) {
-    const result = reconcileReading(a, b, q.answer);
+  const layout = practiceLayout(q.question);
+  let targets = layout.targets;
+  if (layout.singleResponse || (!targets.length && Math.max(first.length, second.length) < 2)) {
+    const sharedPage = a.evidenceIds.some(id => b.evidenceIds.includes(id));
+    const result = reconcileReading(a, b, layout.singleResponse && !sharedPage ? "" : q.answer);
     return { ...result, questionId: q.id, parts: undefined };
   }
   // Unnumbered open questions may still contain separately answerable tasks.

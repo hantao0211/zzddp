@@ -6,7 +6,7 @@ import { record, failureCode } from "../diagnostics/events";
 import {CurriculumWorker} from "./curriculum-worker";
 import {CurriculumStore} from "./materials";
 import {PracticeGradeSchema,type PracticePaper,type PracticeGrade} from "../../domain/practice";
-import {practiceTargets} from "../../domain/practice-parts";
+import {practiceLayout} from "../../domain/practice-parts";
 import {reconcilePractice} from "./grading";
 export {agreeOnMark,reconcilePractice} from "./grading";
 import {AIServiceError,type StructuredAI} from "../ai/provider";
@@ -37,10 +37,10 @@ export class PracticeWorker{
     subject: paper.subject, profile, scope: "curricular",
     instructions: "按照片独立求解，参考答案不在输入中。每个questionId恰好一条answers。题号不明、缺页或看不清用uncertain，空着没写用blank，不得推算孩子原答。不要照抄老师红勾。"
       + "targets非空时按每个{sub,blank}逐一返回parts，不可合并、遗漏、重编号。sub是印刷小题号，无编号用0；blank是该小题从左到右、自上而下的第几空，从1开始，无填空用0。"
-      + "没有targets但有多个独立作答时也要分开，无编号的小问按顺序编号。单个作答不用parts。每一处单独给出原答、独立答案、判定、置信度、简短依据和evidenceIds。多空整题用中文分号依次串联，整题mark为null。"
+      + "singleResponse为真时只判一个答案，不要把供选择的编号或同一道计算的演算横线分成parts。圈写数字按原字形抄录，看不清不要猜。计算题保留原过程，独立答案只写最后结果，错误步骤写进依据。空白项用blank且studentAnswer为空字符串。singleResponse为假且没有targets但有多个独立作答时也要分开，无编号的小问按顺序编号。单个作答不用parts。每一处单独给出原答、独立答案、判定、置信度、简短依据和evidenceIds。多空整题用中文分号依次串联，整题mark为null。"
       + "每个part的mark指向对应手写答案右侧紧邻的空白落笔处，没有空间就选其上方，不要盖住字或定位大题号。单一作答题mark仍定位印刷题号中心。photo取该页fileId，x、y为从左、从上占整张照片宽高的千分比0至1000，位置不确定用null。",
     questions: paper.questions.map(({answer:_a, explanation:_e, ...q}) => ({
-      ...q, question:formatPracticeQuestionText(q.question), targets:practiceTargets(q.question)
+      ...q, question:formatPracticeQuestionText(q.question), ...practiceLayout(q.question)
     })),
     pages:images.map(i => i.fileId),
   };
@@ -59,7 +59,7 @@ export class PracticeWorker{
       validate(candidate);
       return candidate;
     };
-    return row ? this.execution.cached(`practice-grade-v3:${row.id}:${row.version}:${pass}`,run) : run();
+    return row ? this.execution.cached(`practice-grade-v4:${row.id}:${row.version}:${pass}`,run) : run();
   };
   const one=await inspect("one"),two=await inspect("two");
   return reconcilePractice(paper,one,two);

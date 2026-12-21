@@ -17,11 +17,12 @@ export function UploadReceipt({sheet,count,trial=false}:{sheet:RoomSheet;count?:
   return <div className={"xb-upload-receipt"+(failed?" is-failed":"")} role={failed?"alert":"status"}>
     <Icon size={21} aria-hidden="true" className={pending?"xb-scan-spin":undefined}/>
     <div>
-      <strong>{failed?"已上传 · 批改未完成":pending?"上传成功 · 批改中":sheet.state==="review"?"已批改 · 待核对":"批改完成"}</strong>
+      <strong>{failed?"已上传 · 批改未完成":pending?"上传成功 · 批改中":sheet.firstBlank?"已批改 · 有漏答":sheet.state==="review"?"已批改 · 待核对":"批改完成"}</strong>
       <small>{trial?"测试练习 · 仅供演示":sheet.subject} · 卷号 {sheetCode(sheet.id)}{count?" · "+count+" 张照片":""}</small>
       {(failed||pending||sheet.state==="review")&&<small>{failed
         ?trial?"请重新上传测试答卷。":"答卷已保存，请家长在小练习里重试。"
-        :pending?"结果会自动更新，请勿重复上传。":"请家长在小练习里查看待核对的题目。"}</small>}
+        :pending?"结果会自动更新，请勿重复上传。":
+        sheet.firstBlank?sheet.firstBlank+"还没填。补写后，请家长在小练习里补交答卷。":"请家长在小练习里查看待核对的题目。"}</small>}
     </div>
   </div>;
 }

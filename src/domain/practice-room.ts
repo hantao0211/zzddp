@@ -19,6 +19,7 @@ export type RoomSheet = {
   expiresOn?: string;
   shared?: boolean;
   photoVersion?: number;
+  firstBlank?: string;
   id: string;
   subject: PracticeSubject;
   date: string;

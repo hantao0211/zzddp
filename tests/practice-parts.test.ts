@@ -72,3 +72,42 @@ test("two matching guesses cannot override the key or erase a decimal point", ()
   const result=reconcilePractice(paper,a,a).answers[0];
   assert.deepEqual(result.parts?.map(p=>p.verdict),["correct","uncertain","uncertain","wrong","correct"]);
 });
+
+test("counting options and one calculation on ruled paper each require one answer", () => {
+  for (const text of [
+    "下面有____种做法符合要求。\n①排成两行。\n②排成三行。\n③排成四行。",
+    "用简便方法计算。\n48÷24\n计算过程：\n________\n________\n________",
+  ]) {
+    assert.deepEqual(practiceTargets(text), []);
+    const sheet = {...paper, questions:[{...paper.questions[0], question:text, answer:"2"}]};
+    const a = read();
+    Object.assign(a.answers[0], {studentAnswer:"1", expectedAnswer:"2"});
+    const result = reconcilePractice(sheet,a,a).answers[0];
+    assert.equal(result.verdict,"wrong");
+    assert.equal(result.parts,undefined);
+    const b = structuredClone(a);
+    b.answers[0].evidenceIds=["other"];
+    assert.equal(reconcilePractice(sheet,a,b).answers[0].verdict,"uncertain");
+    b.answers[0].evidenceIds=["page"];
+    b.answers[0].studentAnswer="3";
+    assert.equal(reconcilePractice(sheet,a,b).answers[0].verdict,"uncertain");
+  }
+  assert.equal(practiceTargets("下面有____种做法。①填____。②填____。").length,2);
+  assert.equal(practiceTargets("36÷6\n24÷6\n计算过程：\n____\n____").length,2);
+  assert.equal(practiceTargets("计算过程：\n第一步____\n第二步____").length,2);
+  assert.equal(practiceTargets("在____里填比较符号。\n（1）5____7\n（2）6____4").length,2);
+});
+
+test("two explicit blank readings allow a label but never override ink or an uncertain reading", () => {
+  const left=read(), right=read();
+  Object.assign(left.answers[0].parts![1],{studentAnswer:"",verdict:"blank"});
+  const other=right.answers[0].parts![1];
+  Object.assign(other,{studentAnswer:"空白",verdict:"blank"});
+  const answer=()=>reconcilePractice(paper,left,right).answers[0].parts![1];
+  assert.equal(answer().verdict,"blank");
+  assert.equal(answer().studentAnswer,"");
+  other.studentAnswer="6";
+  assert.equal(answer().verdict,"uncertain");
+  Object.assign(other,{studentAnswer:"空白",verdict:"uncertain"});
+  assert.equal(answer().verdict,"uncertain");
+});

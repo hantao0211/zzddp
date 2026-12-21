@@ -557,12 +557,17 @@ test("room and family use the same per-blank evidence without exposing solutions
   const draft=structuredClone(paper);
   draft.questions[0].question="补全单个算式：____ + ____ = 7，第一空填3。";
   draft.questions[0].answer="3；4";
+  draft.questions[1].question="下面有____项符合要求。①偶数 ②奇数";
+  draft.questions[1].answer="1";
+  draft.questions[2].question="计算。\n72÷12\n计算过程：\n______\n______";
+  draft.questions[2].answer="6";
   let passes=0;
   const ai:StructuredAI={async run(task,schema,metadata:any){
    if(task==="generate_practice")return schema.parse(draft);
    if(task==="verify_practice")return schema.parse({approved:true,checks:draft.questions.map(q=>({questionId:q.id,correct:true,reason:"模拟核验"}))});
    assert.equal(task,"grade_practice");
    passes++;
+   assert.deepEqual(metadata.questions.map((q:{singleResponse:boolean})=>q.singleResponse),[false,true,true]);
    const targets=metadata.questions[0].targets;
    assert.deepEqual(targets,[{sub:0,blank:1},{sub:0,blank:2}]);
    assert.ok(!("answer" in metadata.questions[0]));
@@ -590,5 +595,27 @@ test("room and family use the same per-blank evidence without exposing solutions
   f.store.reviewAnswer(id,"q1",{verdict:"correct",studentAnswer:"3；4",expectedAnswer:"3；4",reason:"重新核对"},parent);
   assert.equal(f.store.view(id).result!.answers[0].parts,undefined);
   assert.equal(f.reading.balance(),2);
+ }finally{f.close();}
+});
+
+test("only the submitting room sees the first confirmed blank, with no answer text",async()=>{
+ const f=await setup();
+ try {
+  const id=f.generate();
+  f.store.db.prepare("UPDATE practice_tasks SET status='ready',paper=? WHERE id=?").run(JSON.stringify(paper),id);
+  f.rooms.submit(f.g.session,id,{photos:[{name:"test.jpg",image:Buffer.from([255,216,255,1]).toString("base64")}]});
+  const result={answers:[{questionId:"q2",verdict:"blank",parts:[{sub:1,blank:2,verdict:"blank",expectedAnswer:"private-key"}]}]};
+  const save=()=>f.store.db.prepare("UPDATE practice_tasks SET status='graded',result=? WHERE id=?").run(JSON.stringify(result),id);
+  save();
+  const sheet=f.state().sheets[0];
+  assert.equal(sheet.firstBlank,"第2题（1）第2空");
+  assert.doesNotMatch(JSON.stringify(sheet),/private-key/);
+  result.answers[0].verdict="uncertain";
+  save();
+  assert.equal(f.state().sheets[0].firstBlank,undefined);
+  result.answers[0].verdict="blank";
+  save();
+  f.store.db.prepare("UPDATE practice_submissions SET actor='family' WHERE practice_id=?").run(id);
+  assert.equal(f.state().sheets[0].firstBlank,undefined);
  }finally{f.close();}
 });
