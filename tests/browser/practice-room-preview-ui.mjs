@@ -26,7 +26,7 @@ try {
     if(u.pathname.endsWith("/room/state"))return json(room);
     if(u.pathname.endsWith("/document")){
       keys.push(q.get("answers"));
-      return json({questions:[{id:"q1",question:"I ____ here.",answer:"am",explanation:"主语为 I，用 am。"}]});
+      return json({questions:[{id:"q1",question:"I ____ here.",answer:"am",explanation:"来源错题 "+"a".repeat(64)+"考查动词。主语为 I，用 am。"}]});
     }
     if(!u.pathname.endsWith("/original"))return r.abort();
     if(!q.has("photo")){calls.push(q.get("view"));return json({photos,answers});}
@@ -52,6 +52,8 @@ try {
   assert.deepEqual([...calls].sort(),["abc-study","def-screen","def-study","pages"]);
   assert.deepEqual(await page.$eval(".xb-mark-photo b",el=>[el.style.left,getComputedStyle(el).visibility]),["21%","visible"]);
   await page.waitForSelector(".xb-mark-guide .question-key");
+  assert.equal(await page.$(".practice-source-links"),null);
+  assert.ok(!await page.$eval(".xb-mark-guide",el=>el.textContent.includes("a".repeat(64))));
   await page.$eval(".xb-mark-photo b button",button=>button.click());
   assert.match(await page.$eval(".xb-mark-guide",e=>e.innerText),/参考答案[\s\S]*am[\s\S]*解题思路[\s\S]*主语为 I/);
   await toggle();

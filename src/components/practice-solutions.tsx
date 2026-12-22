@@ -1,4 +1,5 @@
 "use client";
+import {practiceExplanation} from "@/domain/practice-explanation";
 import {useEffect,useState} from "react";
 import type {PracticePaper} from "@/domain/practice";
 import {accountRequest} from "./account-login";
@@ -18,7 +19,9 @@ export function useSolutions(id?:string,room=false,revision=""){
     const controller=new AbortController();
     accountRequest(path,undefined,"GET",controller.signal).then((paper:PracticePaper)=>{
       if(!paper?.questions?.length)throw Error("暂无参考答案。");
-      if(!controller.signal.aborted)setResult({key,paper});
+      if(!controller.signal.aborted)setResult({key,paper:{...paper,questions:paper.questions.map(q=>({
+        ...q,explanation:practiceExplanation(q.explanation,q.sourceMistakeIds)
+      }))}});
     }).catch(e=>{
       if(!controller.signal.aborted)setResult({key,error:e instanceof Error?e.message:"暂时无法读取参考答案。"});
     });

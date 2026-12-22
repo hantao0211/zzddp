@@ -1,4 +1,6 @@
 "use client";
+import {practiceExplanation} from "@/domain/practice-explanation";
+import {PracticeSourceContext,SourceContent} from "./practice-sources";
 import { SubjectBadge } from "@/components/subject-badge";
 import {QuestionText, QuestionNote} from "./question-layout";
 import {StudyImage} from "./photo-preview";
@@ -235,7 +237,7 @@ function PracticeIssues({item,issues,parent,onReview}:{
      return <div key={number} className="practice-check">
        {checks.map(({part,location})=><div key={location}>
          <strong>{location}待核对</strong>
-         <QuestionNote label="核对说明" text={part?.explanation||answer.explanation||"还不能确定这处作答是否正确。"}/>
+         <QuestionNote label="核对说明" text={practiceExplanation(part?.explanation||answer.explanation)||"还不能确定这处作答是否正确。"}/>
        </div>)}
        <p>{parent?"对照原卷检查这处作答，再确认整题对错。":"请家长对照原卷核对这处作答。"}</p>
        <div>{photos.map(photo=>{
@@ -272,7 +274,7 @@ function PracticeDetail({item:p,parent,close,refresh,rewardRules,offer}:{offer:P
  const issues=practiceIssues(p.status==="graded"?p.result:null,p.paper?.questions);
  const hasIssues=issues.state!=="done";
  const working=["queued","generating","grading"].includes(p.status);
- return <dialog ref={ref} className="reading-dialog practice-dialog" aria-labelledby="practice-detail-title" onCancel={e=>{e.preventDefault();if(!busy)close();}}>
+ return <PracticeSourceContext.Provider value={p}><dialog ref={ref} className="reading-dialog practice-dialog" aria-labelledby="practice-detail-title" onCancel={e=>{e.preventDefault();if(!busy)close();}}>
    <header>
      <h2 id="practice-detail-title" tabIndex={-1}>
        <SubjectBadge subject={p.subject} /> 课内小练习
@@ -289,7 +291,7 @@ function PracticeDetail({item:p,parent,close,refresh,rewardRules,offer}:{offer:P
  {p.note&&!hasIssues&&<p className="practice-status-note">{!p.paper?p.note.replace("；请家长稍后重试。","。"):p.note}</p>}{error&&<p className="form-error" role="alert">{error}</p>}
  {p.paper&&(p.status==="expired"?<p className="reading-muted">出卷后 14 天内未交卷，已过期。可以回看题目，如需练习请使用新题单。</p>:p.rewarded>0?<p className="reading-notice"><Check size={18}/>完成奖励已到账 <StepAmount value={p.rewarded} signed/></p>:p.rewardSettled?<p className="reading-muted">本份已计入完成记录，未额外发放小脚步。</p>:issues.state==="blank"?<p className="reading-muted">未答处已标出，无需家长确认。</p>:p.status==="grading"||p.photos.length>0?<p className="reading-muted">按交卷日结算，确认完成后显示本份奖励。</p>:!p.rewardEligible?<p className="reading-muted">今天下一份不加小脚步，仍记录完成。</p>:<p className="practice-daily-reward"><strong>现在完成，可得 <EarningAmount value={p.rewardPoints??rewardRules.firstPoints}/></strong><small>完成并交卷即可，不要求全对。</small></p>)}
  {p.status==="ready"&&p.expiresOn&&<p className="reading-muted">交卷截止 {p.expiresOn}（含当天）· 有效期 14 天</p>}
- {p.sources.length>0&&<details><summary>这次练习来自哪些错题</summary>{p.sources.map(s=><article className="practice-question-preview" key={s.id}><strong>{s.title}</strong><QuestionText text={s.question}/><p>知识点：{s.knowledgePoints.join("、")}</p>{s.photoUrl&&<PhotoPreviewButton src={s.photoUrl} alt={`${s.title}的来源照片`}>查看来源原图</PhotoPreviewButton>}</article>)}</details>}
+ {p.sources.length>0&&<details><summary>这次练习来自哪些错题</summary>{p.sources.map(s=><article className="practice-question-preview" key={s.id}><SourceContent source={s}/></article>)}</details>}
  {p.paper && <>
    <h3 className="practice-paper-title">{p.paper.title}</h3>
    {p.status!=="expired"&&<div className="practice-paper-actions">
@@ -332,6 +334,6 @@ function PracticeDetail({item:p,parent,close,refresh,rewardRules,offer}:{offer:P
  </div>{preview && p.status!=="expired" && (preview === "worksheet" || parent) && p.paper && <PracticePrintPreview offer={p.status==="ready"?offer:undefined} rewardRules={rewardRules} itemId={p.id} answerItemId={preview === "answers" ? p.id : undefined} paper={p.paper} date={p.date} profileLabel={p.profileLabel} close={() => {
    setPreview(null);
    (preview === "answers" ? answerButton : printButton).current?.focus({ preventScroll: true });
- }}/>}{review&&<PracticeAnswerEditor itemId={p.id} answer={review} close={()=>setReview(null)} saved={async()=>{setReview(null);await refresh("家长更正已保存，复测统计已更新；不会重复发奖励。");}}/>}</dialog>;
+ }}/>}{review&&<PracticeAnswerEditor itemId={p.id} answer={review} close={()=>setReview(null)} saved={async()=>{setReview(null);await refresh("家长更正已保存，复测统计已更新；不会重复发奖励。");}}/>}</dialog></PracticeSourceContext.Provider>;
 }
 function PracticeAnswerEditor({itemId,answer,close,saved}:{itemId:string;answer:PracticeAnswer;close:()=>void;saved:()=>Promise<void>}){const ref=useRef<HTMLDialogElement>(null),[form,setForm]=useState({verdict:answer.verdict,studentAnswer:answer.studentAnswer,expectedAnswer:answer.expectedAnswer,reason:""}),[busy,setBusy]=useState(false),[error,setError]=useState("");useEffect(()=>{ref.current?.showModal();return()=>ref.current?.close();},[]);return <dialog ref={ref} className="reading-dialog" aria-labelledby="practice-review-title" onCancel={e=>{e.preventDefault();e.stopPropagation();if(!busy)close();}}><header><h2 id="practice-review-title">家长核对这道题</h2><button className="icon-button" disabled={busy} onClick={close} aria-label="关闭更正"><X/></button></header><form className="reading-dialog-body" onSubmit={async e=>{e.preventDefault();setBusy(true);setError("");try{await call(`items/${itemId}/answers/${encodeURIComponent(answer.questionId)}`,form,"PATCH");await saved();}catch(e){setError(message(e));}finally{setBusy(false);}}}>{!!answer.parts?.length&&<p className="reading-muted">保存后将以整题结论替代原有的逐空判定。</p>}<label>核对结论<select value={form.verdict} onChange={e=>setForm({...form,verdict:e.target.value as PracticeAnswer["verdict"]})}>{Object.entries({correct:"正确",wrong:"错误",blank:"未答题",uncertain:"待确认"}).map(([key,label])=><option key={key} value={key}>{label}</option>)}</select></label><label>实际作答<textarea value={form.studentAnswer} maxLength={2500} onChange={e=>setForm({...form,studentAnswer:e.target.value})}/></label><label>参考答案<textarea value={form.expectedAnswer} maxLength={1500} onChange={e=>setForm({...form,expectedAnswer:e.target.value})}/></label><label>更正依据<textarea value={form.reason} maxLength={500} required onChange={e=>setForm({...form,reason:e.target.value})}/></label>{error&&<p className="form-error" role="alert">{error}</p>}<button className="button primary" disabled={busy}>保存家长核对</button></form></dialog>;}

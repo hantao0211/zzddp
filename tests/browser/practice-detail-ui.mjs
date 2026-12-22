@@ -63,7 +63,7 @@ try {
     }
     if(p.endsWith("/document")&&u.searchParams.get("answers")==="1"&&u.searchParams.get("format")==="json"){
       assert.equal(viewer.role,"parent");
-      return send({questions:items[0].paper.questions.map(q=>({...q,answer:"参考内容"+q.id,explanation:"解题步骤"+q.id}))});
+      return send({questions:items[0].paper.questions.map(q=>({...q,answer:q.sourceMistakeIds?.length?"3":"参考内容"+q.id,explanation:q.sourceMistakeIds?.length?"来源错题 "+q.sourceMistakeIds[0]+"考查分数单位。先看整条纸带分成几份。":"解题步骤"+q.id}))});
     }
     if(p.endsWith("/document"))return r.respond({contentType:"application/pdf",body:"%PDF-1.7 synthetic"});
     if(p.endsWith("/status"))return send({authenticated:true,available:true,accounts:true,viewer});
@@ -357,6 +357,49 @@ try {
       console.log("Uniform practice cards",width,cards[0].height);
     }
     items.splice(0,items.length,...old);
+  }
+  // Open exactly the linked snapshot, even with out-of-order and repeated references.
+  {
+    const original=items[0],ref="abcd1234".repeat(8);
+    items[0]={...original,status:"graded",photos:[{id:"demo",name:"demo.jpg"}],
+      paper:{...original.paper,questions:[{id:"q1",question:"还要涂几份？",sourceMistakeIds:[ref,"missing",ref,"second"]}]},
+      sources:[{id:"second",title:"复习题",question:"另一道原题",knowledgePoints:[]},
+        {id:ref,title:"分数练习",question:"把纸带平均分成七份，其中三份占几分之几？",knowledgePoints:["分数单位"],photoUrl:"/assistant-api/learning/practice/photos/demo"}],
+      result:{scopeComplete:true,answers:[{questionId:"q1",studentAnswer:"3",expectedAnswer:"3",verdict:"correct",explanation:"",
+        mark:{photo:"demo",x:100,y:300}}]}};
+    await page.setViewport({width:320,height:800,isMobile:true,hasTouch:true});
+    await page.goto(origin+"/?studyDate="+date);
+    await page.locator("button::-p-text(15分钟小练习)").click();
+    await page.locator(".practice-history-row").click();
+    const links=".practice-results .practice-source-links button";
+    await page.waitForSelector(".practice-results .question-note");
+    assert.deepEqual(await page.$$eval(links,bs=>bs.map(b=>b.textContent.split(" · ")[0])),["来源错题 1分数练习","来源错题 2复习题"]);
+    assert.ok(await page.$eval(".practice-results",e=>e.scrollWidth<=e.clientWidth+1));
+    assert.match(await page.$eval(".practice-results .question-note",e=>e.textContent),/原题考查分数单位/);
+    await page.locator(links).click();
+    await page.waitForSelector(".practice-source-dialog[open]");
+    assert.match(await page.$eval(".practice-source-dialog",el=>el.textContent),/把纸带.*分数单位/);
+    await page.locator(".practice-source-dialog .text-button").click();
+    await page.waitForSelector("dialog.photo-viewer[open]");
+    await page.keyboard.press("Escape");
+    await page.waitForSelector("dialog.photo-viewer",{hidden:true});
+    await page.keyboard.press("Escape");
+    await page.waitForSelector(".practice-source-dialog",{hidden:true});
+    assert.ok(await page.$(".practice-dialog[open]"));
+    await page.locator(links+":last-child").click();
+    await page.waitForSelector(".practice-source-dialog[open]");
+    assert.match(await page.$eval(".practice-source-dialog",el=>el.innerText),/另一道原题/);
+    await page.click('[aria-label="关闭来源错题"]');
+    await page.locator(".practice-results-title input").click();
+    assert.equal(await page.$(links),null);
+    await page.locator("details.xb-paper-marks summary").click();
+    await page.waitForSelector(".xb-mark-guide .practice-source-links");
+    await page.locator('[aria-label="查看参考答案"]').click();
+    await page.waitForSelector(".practice-print-body .practice-source-links");
+    assert.equal(await page.$(".practice-print-output .practice-source-links"),null);
+    assert.ok(!await page.evaluate(id=>document.body.textContent.includes(id),ref));
+    items[0]=original;
+    console.log("Linked source snapshots, photo return, masked grades and printable answers OK");
   }
   // One wrong blank in a two-blank subquestion. The heading must not get a cross.
   {

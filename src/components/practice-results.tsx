@@ -1,3 +1,5 @@
+import {PracticeSourceLinks} from "./practice-sources";
+import {practiceExplanation} from "@/domain/practice-explanation";
 import {SolutionText,type Solution} from "./practice-solutions";
 import {QuestionText, QuestionAnswers, QuestionInline, QuestionNote, questionSections} from "./question-layout";
 import {Check, Circle, CircleHelp, Pencil, X} from "lucide-react";
@@ -15,8 +17,9 @@ const badges = {
 
 const partLabels={correct:"✓ 正确",wrong:"× 错误",uncertain:"? 待核对",blank:"○ 未答题"};
 function PartResults({parts,grouped=false}:{parts:PracticePart[];grouped?:boolean}) {
-  return <ul className="practice-parts">{parts.map(part=>(
-    <li key={partLabel(part)} data-verdict={part.verdict} data-single={grouped&&parts.length===1||undefined}>
+  return <ul className="practice-parts">{parts.map(part=>{
+    const note=part.verdict!=="correct" && practiceExplanation(part.explanation);
+    return <li key={partLabel(part)} data-verdict={part.verdict} data-single={grouped&&parts.length===1||undefined}>
       <strong>{grouped&&parts.length>1?"第"+part.blank+"空":answerPartLabel(parts,part)}</strong>
       <strong>{partLabels[part.verdict]}</strong>
       <div className="practice-part-values">
@@ -24,9 +27,9 @@ function PartResults({parts,grouped=false}:{parts:PracticePart[];grouped?:boolea
         {(part.verdict==="wrong"||part.verdict==="blank")&&part.expectedAnswer&&
           <span className="practice-expected">应填 <b>{part.expectedAnswer}</b></span>}
       </div>
-      {part.verdict!=="correct"&&part.explanation&&<small><b>解析</b>　<QuestionInline text={part.explanation}/></small>}
-    </li>
-  ))}</ul>;
+      {note&&<small><b>解析</b>　<QuestionInline text={note}/></small>}
+    </li>;
+  })}</ul>;
 }
 
 function AnswerPair({answer}:{answer:PracticeAnswer}) {
@@ -57,7 +60,8 @@ function groupedFeedback(text:string,parts?:PracticePart[]){
 export function PracticeResult({answer,number,question,onEdit,solution,visible=true}:{
   answer:PracticeAnswer;number:number;question?:string;visible?:boolean;solution?:Solution;onEdit?:(answer:PracticeAnswer)=>void
 }) {
-  const {verdict,parts,explanation}=answer;
+  const {verdict,parts}=answer;
+  const explanation=practiceExplanation(answer.explanation,solution?.sourceMistakeIds);
   const stem=question?formatPracticeQuestionText(question):"";
   const feedback=visible?groupedFeedback(stem,parts):undefined;
   const {Icon,text}=badges[verdict];
@@ -77,6 +81,7 @@ export function PracticeResult({answer,number,question,onEdit,solution,visible=t
     {solution&&<SolutionText solution={solution}
       omitAnswer={!parts?.length&&verdict!=="uncertain"&&!!answer.expectedAnswer&&solution.answer===answer.expectedAnswer}/>}
     {explanation&&explanation!==solution?.explanation&&<QuestionNote label={verdict==="uncertain"?"核对说明":verdict==="blank"?"作答说明":"解析"} text={explanation}/>}
+    <PracticeSourceLinks questionId={answer.questionId}/>
     </>}
   </article>;
 }

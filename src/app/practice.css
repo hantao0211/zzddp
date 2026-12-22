@@ -400,3 +400,26 @@
 .question-key {display:flex;align-items:baseline;gap:4px 12px;flex-wrap:wrap;white-space:pre-wrap;color:var(--theme-success-text,#29664b);margin-top:12px;line-height:1.6;overflow-wrap:anywhere}
 .question-key b {font-size:.9rem}
 .question-key span {font-weight:600;min-width:0}
+
+.practice-source-links { margin-top: 8px; border-top: 1px solid var(--border); }
+.practice-source-links > button {
+  display: grid;
+  grid-template-columns: auto minmax(0,1fr) auto;
+  gap: 8px;
+  align-items: center;
+  width: 100%;
+  min-height: 44px;
+  padding: 4px 0;
+  background: transparent;
+  border: 0;
+  color: var(--accent-dark);
+  font: inherit;
+  font-size: .875rem;
+  text-align: left;
+}
+.practice-source-links > button > span:first-child { color: var(--muted); }
+.practice-source-links > button > span:nth-child(2) { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 600; }
+.practice-source-links > button:hover > span:nth-child(2) { text-decoration: underline; }
+.practice-source-dialog .reading-dialog-body { overflow-wrap: anywhere; }
+.practice-source-dialog .question-layout { margin-block: 12px; }
+@media print { .practice-source-links { display: none; } }

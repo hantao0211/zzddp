@@ -1,3 +1,4 @@
+import {practiceExplanation} from "../../domain/practice-explanation";
 import type { PracticeGrade, PracticePaper } from "../../domain/practice";
 import type { PracticeRow } from "./store";
 
@@ -9,6 +10,9 @@ export function paperContent(row:PracticeRow,answers:boolean):PracticePaper {
     const correction=result.answers.find(answer=>answer.questionId===question.id&&answer.explanation.startsWith("家长核对：")&&answer.expectedAnswer.trim());
     return correction?{...question,answer:correction.expectedAnswer,explanation:correction.explanation}:question;
    });
+  }
+  if(answers) for(const q of paper.questions) {
+    q.explanation=practiceExplanation(q.explanation,q.sourceMistakeIds);
   }
   return paper;
 }

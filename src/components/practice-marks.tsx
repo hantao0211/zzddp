@@ -1,5 +1,6 @@
 "use client";
 import {useEffect,useRef,useState} from "react";
+import {PracticeSourceLinks} from "./practice-sources";
 import {SolutionStatus,SolutionText,type Solutions} from "./practice-solutions";
 import {QuestionText} from "./question-layout";
 import {formatPracticeQuestionText} from "@/domain/practice-question-text";
@@ -163,6 +164,7 @@ export function MarkedPaper({id:sheetId,photos,answers,questionIds,solutions}:{
           {reading?.studentAnswer&&current.verdict!=="blank"&&<p className="xb-guide-answer">我的作答　{reading.studentAnswer}</p>}
           {current.detail&&reading?.expectedAnswer&&current.verdict!=="uncertain"&&<div className="question-key"><b>本空应填</b>{reading.expectedAnswer}</div>}
           <SolutionText solution={solution}/>
+          <PracticeSourceLinks questionId={solution.id}/>
         </>:solutions.paper&&<p>这道题未匹配到参考答案。</p>}
       </div>
     </div>}

@@ -1,4 +1,5 @@
 "use client";
+import {PracticeSourceLinks} from "./practice-sources";
 import {QuestionText,QuestionInline} from "./question-layout";
 import {paperMark} from "@/domain/practice-code";
 import {roomRoot,sheetCode,practiceRewardNote,printedPracticeOffer,practiceOfferText,type PracticeRates,type PracticeOffer} from "@/domain/practice-room";
@@ -36,7 +37,8 @@ function PracticePrintSheet({ printed, offer, rewardRules, trial, paper, profile
       <h3>{answers ? `${index + 1}. ${formatPracticeQuestionText(question.question)}` : <HandwritingQuestion text={`${index + 1}. ${question.question}`} subject={paper.subject} />}</h3>}
       {answers ? <div className="practice-document-answer">
         <p><strong>参考答案</strong>{answers.questions[index].answer}</p>
-        <p><strong>解题思路</strong><QuestionInline text={answers.questions[index].explanation}/></p>
+        {answers.questions[index].explanation&&<p><strong>解题思路</strong><QuestionInline text={answers.questions[index].explanation}/></p>}
+        {!printed&&<PracticeSourceLinks questionId={question.id}/>}
       </div> : null}
     </article>)}
     {!answers && <p className="practice-document-footer">{trial?"测试卷仅供演示，不计入学习记录，不发小脚步。":practiceRewardNote(rewardRules)}</p>}
