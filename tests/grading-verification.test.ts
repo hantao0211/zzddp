@@ -26,6 +26,8 @@ test("uncertain Chinese glyphs cannot become verified wrong from repeated full-p
 test("readable explanations hide only internal reference IDs and retain question numbers and numerical answers", () => {
  const q = { ...first, verification: "agreed" as const, explanation: "据本页图片（synthetic-page）第9题，答案19/20；synthetic-question。" } as GradedQuestion;
  const display = gradingDisplayQuestion(q);
+ const stem = "第9题（synthetic-page）填空：（ ）＋( )＝20";
+ assert.equal(gradingDisplayQuestion({...q,question:stem}).question,"第9题填空：（ ）＋( )＝20");
  assert.equal(display.explanation,"据本页图片第9题，答案19/20；。"); assert.ok(q.explanation.includes("synthetic-page"), "display formatting never rewrites the original audit/evidence");
 });
 

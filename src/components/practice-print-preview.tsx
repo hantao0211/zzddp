@@ -1,4 +1,5 @@
 "use client";
+import {QuestionText,QuestionInline} from "./question-layout";
 import {paperMark} from "@/domain/practice-code";
 import {roomRoot,sheetCode,practiceRewardNote,printedPracticeOffer,practiceOfferText,type PracticeRates,type PracticeOffer} from "@/domain/practice-room";
 import { HandwritingQuestion } from "./practice-handwriting";
@@ -9,7 +10,7 @@ import { useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { Download, Printer, Share2 } from "lucide-react";
 import { formatPracticeQuestionText } from "@/domain/practice-question-text";
-import { accountRequest } from "./account-login";
+import {useSolutions} from "./practice-solutions";
 import type { PracticePaper, PracticeView } from "@/domain/practice";
 
 type SheetProps = Pick<PracticeView, "date" | "profileLabel"> & {
@@ -31,10 +32,11 @@ function PracticePrintSheet({ printed, offer, rewardRules, trial, paper, profile
       {!trial&&!answers&&offer&&<p><strong>{printed?printedPracticeOffer(offer):practiceOfferText(offer)}</strong></p>}
     </div>
     {paper.questions.map((question, index) => <article key={question.id} className={answers ? undefined : "xb-worksheet-question"}>
-      <h3>{answers ? `${index + 1}. ${formatPracticeQuestionText(question.question)}` : <HandwritingQuestion text={`${index + 1}. ${question.question}`} subject={paper.subject} />}</h3>
+      {answers&&!printed ? <><h3>第{index+1}题</h3><QuestionText text={formatPracticeQuestionText(question.question)}/></> :
+      <h3>{answers ? `${index + 1}. ${formatPracticeQuestionText(question.question)}` : <HandwritingQuestion text={`${index + 1}. ${question.question}`} subject={paper.subject} />}</h3>}
       {answers ? <div className="practice-document-answer">
         <p><strong>参考答案</strong>{answers.questions[index].answer}</p>
-        <p><strong>解题思路</strong>{answers.questions[index].explanation}</p>
+        <p><strong>解题思路</strong><QuestionInline text={answers.questions[index].explanation}/></p>
       </div> : null}
     </article>)}
     {!answers && <p className="practice-document-footer">{trial?"测试卷仅供演示，不计入学习记录，不发小脚步。":practiceRewardNote(rewardRules)}</p>}
@@ -165,21 +167,9 @@ export function PracticePdfDownload({ itemId, room=false, answers = false, print
 export function PracticePrintPreview({ close, itemId, answerItemId, room=false, ...sheet }: SheetProps & { close: () => void; itemId:string; room?:boolean; answerItemId?: string }) {
   const dialog = useRef<HTMLDialogElement>(null);
   const back = useRef<HTMLButtonElement>(null);
-  const [answers, setAnswers] = useState<PracticePaper>();
-  const [error, setError] = useState("");
-  const [attempt, setAttempt] = useState(0);
+  const {paper:answers,error,retry}=useSolutions(answerItemId,room);
   const [mobileStandalone, setMobileStandalone] = useState(false);
   const [printRequested, setPrintRequested] = useState(false);
-  useEffect(() => {
-    if (!answerItemId) return;
-    const controller = new AbortController();
-    setAnswers(undefined);
-    setError("");
-    accountRequest(`learning/${room?"room":"practice"}/items/${answerItemId}/document?answers=1&format=json`, undefined, "GET", controller.signal)
-      .then(paper => { if (!controller.signal.aborted) setAnswers(paper); })
-      .catch(cause => { if (!controller.signal.aborted) setError(cause instanceof Error ? cause.message : "参考答案暂时无法打开。"); });
-    return () => controller.abort();
-  }, [answerItemId, attempt, room]);
   const ready = !answerItemId || !!answers;
 
   useEffect(() => {
@@ -224,7 +214,7 @@ export function PracticePrintPreview({ close, itemId, answerItemId, room=false, 
       </header>
       <div className="practice-print-body" tabIndex={0} role="region" aria-label={answerItemId ? "参考答案" : "练习题单"}>
         {ready ? <PracticePrintSheet itemId={itemId} {...sheet} answers={answers} /> : error ? <div>
-          <p role="alert">{error}</p><button className="button primary" onClick={() => setAttempt(n => n + 1)}>重新加载答案</button>
+          <p role="alert">{error}</p><button className="button primary" onClick={retry}>重新加载答案</button>
         </div> : <p role="status">正在读取参考答案…</p>}
       </div>
     </dialog>

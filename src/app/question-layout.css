@@ -1,0 +1,59 @@
+/* Self-hosted IPA glyphs from @fontsource/noto-sans 5.2.5, OFL in public/fonts. */
+@font-face {font-family:"Question IPA";font-display:swap;src:url("/fonts/noto-sans-latin-ext-400-normal.woff2") format("woff2");unicode-range:U+0100-02FF}
+@font-face {font-family:"Question IPA";font-display:swap;src:url("/fonts/noto-sans-greek-400-normal.woff2") format("woff2");unicode-range:U+0370-03FF}
+@font-face {font-family:"Question IPA";font-display:swap;src:url("/fonts/noto-sans-latin-400-normal.woff2") format("woff2");unicode-range:U+0000-00FF}
+
+.practice-results,.question-layout,.question-answers,.question-note {
+  --student-ink:var(--theme-info-text,#355a84);
+  --key-ink:var(--theme-success-text,#29664b);
+  --note-ink:var(--theme-warm-text,#81561c);
+}
+
+.question-layout {min-width:0;line-height:1.7;overflow-wrap:anywhere;color:var(--ink);font-size:1rem;font-weight:400;white-space:normal}
+.question-layout .question-lines {margin:0;padding:0;font:inherit;color:inherit;white-space:pre-wrap;overflow-wrap:anywhere}
+.question-layout .question-example {font-family:Arial,"Segoe UI",sans-serif;font-size:1.13em;line-height:1.85}
+.question-layout .question-sub {min-width:0}
+.question-layout > * + .question-sub {margin-top:12px;padding-top:12px;border-top:1px dashed var(--border)}
+.question-sub-body {display:grid;grid-template-columns:auto minmax(0,1fr);align-items:baseline;gap:9px}
+.question-no {display:inline-grid;place-items:center;min-width:1.65em;min-height:1.65em;border-radius:50%;background:var(--journal-pink);color:var(--accent-dark);font-size:.875rem;line-height:1.25}
+.question-ipa {color:var(--theme-info-text,#345f80);font-family:"Question IPA","Segoe UI",Arial,"DejaVu Sans",sans-serif;font-weight:500;white-space:nowrap}
+.question-blank {display:inline-block;white-space:nowrap;max-width:100%;vertical-align:baseline}
+.question-rule {display:inline-block;max-width:100%;line-height:1;height:1em;vertical-align:baseline;white-space:nowrap;overflow:hidden;color:transparent;border-bottom:2px solid var(--muted);transform:translateY(.13em)}
+.question-sub[data-current] .question-no {background:var(--accent-dark);color:var(--journal-paper)}
+.question-slot {white-space:nowrap}
+.question-slot > span {display:inline-block;min-width:1.5em;max-width:6em;white-space:pre;overflow:hidden;vertical-align:baseline}
+.question-answers dt,.question-note > strong {display:inline-flex;align-items:center;gap:5px;font-size:13px;font-weight:650}
+.question-answers[data-wrong] > div:first-child {color:var(--accent-dark)}
+.question-answers dd {overflow-wrap:anywhere}
+.question-answers svg,.question-note svg {flex:none}
+.question-answers,.question-note {white-space:normal}
+.question-note p strong {font-size:inherit}
+.question-layout .practice-choices {--result-ink:var(--ink);--result-fill:var(--journal-sage)}
+.question-layout .practice-choices[data-choice="wrong"] {--result-fill:var(--journal-pink);--result-ink:var(--accent-dark)}
+.practice-choices {list-style:none;padding:0;margin:9px 0 0}
+.practice-choices li {display:flex;align-items:baseline;gap:9px;padding:4px 8px;font-size:15px;border-radius:8px}
+.practice-choices b {font-size:13px;color:var(--muted);min-width:1em}
+.practice-choices li > span {flex:1;min-width:0;white-space:pre-wrap}
+.practice-choices svg {flex:none;align-self:center}
+.practice-choices [data-selected] {background:color-mix(in srgb,var(--result-fill) 55%,transparent);font-weight:600}
+.practice-choices [data-selected],.practice-choices [data-selected] b {color:var(--result-ink)}
+.practice-comparison {display:flex;margin:13px 0 0;padding:12px 0 0;border-top:1px solid var(--border);color:var(--student-ink)}
+.practice-comparison > div {flex:1;min-width:0}
+.practice-comparison > div+div {padding-left:16px;margin-left:12px;border-left:1px solid var(--border)}
+.practice-comparison dt {display:flex}
+.practice-comparison dd {margin:3px 0 0;font-size:17px;line-height:1.5;white-space:pre-wrap;font-weight:650}
+.practice-comparison[data-stacked=true] {display:grid;gap:10px}
+.practice-comparison[data-stacked=true] > div+div {margin:0;padding:0;border:0}
+.practice-comparison[data-stacked=true] dd {font-size:15px;font-weight:550}
+.practice-results article:is([data-verdict=wrong],[data-verdict=blank]) .practice-comparison > div:first-child {color:var(--result-ink)}
+.question-answers .practice-expected {color:var(--key-ink)}
+.practice-explanation {margin-top:12px;padding:10px 12px;border-radius:10px;background:color-mix(in srgb,var(--journal-yellow) 32%,transparent)}
+.practice-explanation > strong {display:flex;color:var(--note-ink);font-size:14px}
+.practice-explanation.question-note p {margin:4px 0 0;white-space:pre-wrap;font-size:15px;line-height:1.65}
+
+@media print {
+  .question-layout,.question-answers,.question-note,.question-no,.question-ipa,.question-answers .practice-expected,.question-answers[data-wrong] > div:first-child {color:inherit;background:transparent}
+  .question-rule {border-color:#444}
+  .question-layout,.question-layout .question-example,.question-answers dd {font-size:inherit}
+  .question-sub {break-inside:avoid}
+}

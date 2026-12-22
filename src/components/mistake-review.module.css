@@ -22,7 +22,7 @@
 .entry h4,.print h4 {font-size:1rem;white-space:pre-line;margin:4px 0}
 .entry .actions {justify-content:flex-start;gap:6px 16px;margin-top:5px}
 .explanation {display:grid;gap:5px;white-space:pre-line;margin-top:9px}
-.explanation>div {display:grid;grid-template-columns:4.3em minmax(0,1fr);align-items:baseline}
+.explanation>div:not(:global(.question-note)) {display:grid;grid-template-columns:4.3em minmax(0,1fr);align-items:baseline}
 .explanation mark {padding:0 1px;color:inherit;font-weight:750;background:var(--journal-pink);border-bottom:2px solid var(--accent)}
 .explanation strong mark {background:var(--journal-sage);border-color:var(--journal-green)}
 .explanation p {font-size:.92rem}

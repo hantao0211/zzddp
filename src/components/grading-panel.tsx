@@ -1,4 +1,5 @@
 "use client";
+import {QuestionText, QuestionAnswers, QuestionNote, QuestionInline} from "./question-layout";
 import type { Selections } from "./mistake-advanced-filters";
 import { GradingPageNote } from "./grading-page-note";
 import { readableGradeText } from "@/domain/grading-page-note";
@@ -20,7 +21,7 @@ import { homeworkPost, homeworkRequest } from "@/services/homework-gateway";
 import { readingStageLabels, gradingReadingTitle } from "@/domain/grading";
 import { FailedPage, GradingRuleEvidence, GradingRecheckFailures } from "./task-grading-review";
 import type { GradedQuestion, GradingReading, GradingBatchView, GradingSummary, MistakeView } from "@/domain/grading";
-import { BookOpen, Image, ChevronLeft, ChevronRight, ChevronUp, MessageCircle, PencilLine, Lightbulb, X } from "lucide-react";
+import { BookOpen, Image, ChevronLeft, ChevronRight, ChevronUp, MessageCircle, PencilLine, X } from "lucide-react";
 import type { MistakeSort } from "@/domain/mistake-sort";
 import { isSignatureRecord } from "@/domain/grading-signature";
 import { MistakeSortControls } from "./mistake-sort-controls";
@@ -59,7 +60,7 @@ export function QuestionCard({ showChat = true, question, date, subject, title, 
   const chat = showChat && <button className="text-button" onClick={() => window.dispatchEvent(new CustomEvent("xiaobu:ask-homework", { detail: { date, gradingTopic: { pageId, questionId: question.id, label: `${subject} · ${displayLabel || q.label}`.slice(0,400), stem: q.question.slice(0,600) } } }))}><MessageCircle size={17} aria-hidden="true" />和小步聊这题</button>;
   return <article className={`grade-question grade-verdict-${q.verdict}`}>
     <div className="grade-question-heading"><h3>{displayLabel || q.label}</h3><StatusIndicator kind={q.verdict === "passedWithNote" ? "correct" : q.verdict} className="grade-verdict-badge">{signature ? "签名记录" : verdicts[q.verdict]}</StatusIndicator></div>
-    {takeaway && <p className="grade-takeaway">{q.verdict === "passedWithNote" && "疑点 · "}{takeaway}</p>}
+    {takeaway && <p className="grade-takeaway">{q.verdict === "passedWithNote" && "疑点 · "}<QuestionInline text={takeaway}/></p>}
     {q.familyReview && <p className="grade-source">家长已{q.familyReview.adoptedStage ? `采用${readingStageLabels[q.familyReview.adoptedStage]}的结果` : "核对"}{q.familyReview.correction && ` · 已订正为「${q.familyReview.correction}」`}</p>}
     {detailMode && <div className="grade-detail-tabs" role="group" aria-label="本题内容">
       <button type="button" aria-pressed={tab === "result"} onClick={() => setTab("result")}>批改依据</button>
@@ -69,18 +70,19 @@ export function QuestionCard({ showChat = true, question, date, subject, title, 
     {preview && !usingReading && !preview.adoptedStage && (!detailMode || tab === "review") && <GradeReviewPreview key={preview.id} preview={preview} canConfirm={canConfirm} />}
     {(!detailMode || tab === "result") && <Explanation detailMode={detailMode} label={(q.verdict === "uncertain" || q.verdict === "passedWithNote") && readings.length ? "查看复核记录" : "查看详情"}>
       {!detailMode && <p className="grade-source">{date} · {subject}{title && ` · ${title}`}</p>}
-      <p className="grade-stem">{q.question}</p>
+      <QuestionText className="grade-stem" text={q.question} answer={q}/>
       <GradingRecheckFailures question={q}/>
-      <dl className="grade-answers">
-        <div><dt><PencilLine aria-hidden="true" />{signature ? "签名及日期" : q.verdict === "uncertain" ? "AI 读到的作答" : "识别到的作答"}</dt><dd>{q.studentAnswer || "未填写或未识别清楚"}</dd></div>
-        {q.expectedAnswer && q.verdict !== "uncertain" && q.verdict !== "passedWithNote" && <div><dt><Lightbulb aria-hidden="true" />{q.verdict === "feedback" ? "参考思路" : "参考答案"}</dt><dd>{q.expectedAnswer}</dd></div>}
-      </dl>
+      <QuestionAnswers wrong={q.verdict==="wrong"} student={{
+        label:signature?"签名及日期":q.verdict==="uncertain"?"AI 读到的作答":"识别到的作答",
+        value:q.studentAnswer||"未填写或未识别清楚"}}
+        reference={q.expectedAnswer&&q.verdict!=="uncertain"&&q.verdict!=="passedWithNote"?
+          {label:q.verdict==="feedback"?"参考思路":"参考答案",value:q.expectedAnswer}:undefined}/>
       {readings.map(r => <div key={r.stage} className="grade-reading"><strong>{gradingReadingTitle(r)}</strong>
         <p>AI 读到：{r.studentAnswer || "未辨清"} · {filterLabels[r.verdict]} · 把握{{ high: "高", medium: "中", low: "低" }[r.confidence]}</p>
-        {r.explanation && <p>{r.explanation}</p>}
+        {r.explanation && <p><QuestionInline text={r.explanation}/></p>}
         {!signature && canConfirm && runId && version && <GradingRoundAdoption runId={runId} questionId={q.id} version={version} reading={r} adoptedStage={q.familyReview?.adoptedStage} questionLabel={q.label} onUseForReview={reading=>{setTab("review");editorRef.current?.fillFromReading(reading);}}/>}
       </div>)}
-      {q.explanation && q.explanation !== takeaway && !(q.verdict === "uncertain" && q.explanation === "两次识别或独立解答未取得一致结果，尚未判对错。") && <p>{q.explanation}</p>}
+      {q.explanation && q.explanation !== takeaway && !(q.verdict === "uncertain" && q.explanation === "两次识别或独立解答未取得一致结果，尚未判对错。") && <QuestionNote text={q.explanation} label={q.verdict==="uncertain"?"核对说明":"解析"}/>}
       {q.verdict === "wrong" && <div className="grade-cause"><strong>可能的错因 · {q.cause}</strong><p>{q.causeExplanation || "仅凭这一次作答还不能确定原因。"}</p>{q.nextStep && <><strong>下一步怎么做</strong><p>{q.nextStep}</p></>}</div>}
       {!!q.knowledgePoints.length && <p className="grade-source">知识点：{q.knowledgePoints.join("、")}</p>}
     </Explanation>}

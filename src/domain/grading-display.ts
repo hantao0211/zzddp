@@ -4,9 +4,12 @@ import { blankCount, numericSlots } from "./grading-decision";
 export function gradingDisplayQuestion(question: GradedQuestion): GradedQuestion {
   const ids = [question.id, ...question.evidence.map(e => e.fileId)].filter(Boolean);
   const clean = (value: string) => {
-    let text = value;
+    // Only remove parentheses that actually enclosed an evidence ID. Empty
+    // parentheses in the original question are legitimate answer slots.
+    let text = value.replace(/[（(]([^()（）\n]*)[)）]/g, (whole, inner: string) =>
+      ids.includes(inner.trim()) ? "" : whole);
     for (const id of ids) text = text.split(id).join("");
-    return text.replace(/[（(]\s*[)）]/g, "").replace(/ {2,}/g, " ").trim();
+    return text.replace(/ {2,}/g, " ").trim();
   };
   return { ...question, label: clean(question.label), question: clean(question.question), studentAnswer: clean(question.studentAnswer), expectedAnswer: clean(question.expectedAnswer), explanation: clean(question.explanation), knowledgePoints: question.knowledgePoints.map(clean), causeExplanation: clean(question.causeExplanation), nextStep: clean(question.nextStep) };
 }

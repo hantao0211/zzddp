@@ -16,7 +16,7 @@ try {
   const photos=[{id:"abc"},{id:"def"}];
   const answers=[{questionId:"q1",verdict:"correct",mark:{photo:"abc",x:240,y:315}}];
   const image=Buffer.from("R0lGODlhAQABAAD/ACwAAAAAAQABAAACADs=","base64");
-  const calls=[];
+  const calls=[],keys=[];
   await page.setRequestInterception(true);
   page.on("request",r=>{
     const u=new URL(r.url()),q=u.searchParams;
@@ -24,6 +24,10 @@ try {
     if(!u.pathname.startsWith("/assistant-api/"))return r.continue();
     const json=value=>r.respond({contentType:"application/json",body:JSON.stringify(value)});
     if(u.pathname.endsWith("/room/state"))return json(room);
+    if(u.pathname.endsWith("/document")){
+      keys.push(q.get("answers"));
+      return json({questions:[{id:"q1",question:"I ____ here.",answer:"am",explanation:"主语为 I，用 am。"}]});
+    }
     if(!u.pathname.endsWith("/original"))return r.abort();
     if(!q.has("photo")){calls.push(q.get("view"));return json({photos,answers});}
     const kind=q.get("delivery")||q.get("size")||"full";
@@ -46,6 +50,9 @@ try {
   await loaded();
   assert.deepEqual([...calls].sort(),["abc-study","def-screen","def-study","pages"]);
   assert.deepEqual(await page.$eval(".xb-mark-photo b",el=>[el.style.left,getComputedStyle(el).visibility]),["21%","visible"]);
+  await page.waitForSelector(".xb-mark-guide .question-key");
+  await page.$eval(".xb-mark-photo b button",button=>button.click());
+  assert.match(await page.$eval(".xb-mark-guide",e=>e.innerText),/参考答案[\s\S]*am[\s\S]*解题思路[\s\S]*主语为 I/);
   await toggle();
   await page.waitForSelector(".xb-mark-photo",{hidden:true});
   await toggle();
@@ -56,6 +63,7 @@ try {
   await loaded();
   assert.ok(calls.includes("abc-full")&&calls.includes("def-full"));
   assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth),390);
+  room.answers=false;
   sheet.hasUncertain=false;
   delete sheet.firstReview;
   await page.reload();
@@ -64,6 +72,11 @@ try {
   assert.match(text,/有未答/);
   assert.match(text,/第1题第2空未答/);
   assert.doesNotMatch(text,/待核对/);
+  if(await blankSheet.evaluate(b=>b.getAttribute("aria-expanded")!=="true"))await blankSheet.click();
+  await toggle();
+  await loaded();
+  assert.deepEqual(keys,["1","1"]);
+  assert.equal(await page.$(".xb-mark-guide, .xb-mark-photo b button"),null);
   console.log("Room preview, fallback, reopen, original OK",calls);
 } finally {
   await browser.close();

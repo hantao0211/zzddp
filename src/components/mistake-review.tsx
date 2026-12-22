@@ -1,4 +1,5 @@
 "use client";
+import {QuestionText, QuestionAnswers, QuestionNote} from "./question-layout";
 import {useEffect,useRef,useState} from "react";
 import {createPortal,flushSync} from "react-dom";
 import {CheckCircle2,Undo2,ArrowLeft,BookOpen,ChevronRight,Eye,EyeOff,Image,Lightbulb,MessageCircle,Printer} from "lucide-react";
@@ -21,11 +22,13 @@ function Explanation({item}:{item:MistakeView}){
   const correction=q.familyReview?.correction||q.dictationCorrection;
   const notes=[...new Set([q.explanation,q.causeExplanation,q.nextStep].map(t=>t?.trim()).filter(t=>t&&t!==answer&&t!=="原因待确认"))];
   return <div className={css.explanation}>
-    {original&&<div><small>我的原答</small><span><Word value={original} other={answer}/></span></div>}
-    {answer&&<div><small>参考答案</small><strong><Word value={answer} other={original}/></strong></div>}
+    {original?<QuestionAnswers wrong stack={Math.max(original.length,answer.length)>18||/\n/.test(original+answer)}
+      student={{label:"我的原答",value:<Word value={original} other={answer}/>}}
+      reference={answer?{label:"参考答案",value:<strong><Word value={answer} other={original}/></strong>}:undefined}/>:
+      answer&&<div><small>参考答案</small><strong>{answer}</strong></div>}
     {correction&&correction!==answer&&<div><small>卷面订正</small><span>{correction}</span></div>}
     {!answer&&<p>这题没有明确的参考答案，请对照原卷核对。</p>}
-    {notes.map(t=><p key={t}>{t}</p>)}
+    {notes.length>0&&<QuestionNote text={notes.join("\n")}/>}
   </div>;
 }
 function Lesson({book}:{book:ReviewBook}){
@@ -46,7 +49,7 @@ function ReviewCard({item,number,quiz,saving,mark}:{item:MistakeView;number:numb
       {item.reviewAgain&&<strong className={css.again}>需要再次复习</strong>}
       <button className="text-button" disabled={saving} onClick={mark}>{item.reviewed?<><Undo2 size={16}/>撤销已复习</>:<><CheckCircle2 size={16}/>标记已复习</>}</button>
     </div>
-    <h4>{number}. {q.question||q.label}</h4>
+    <h4>第{number}题</h4><QuestionText text={q.question||q.label}/>
     {!quiz&&point&&<small>知识点 · {point}</small>}
     {(!quiz||revealed)&&<Explanation item={item}/>}
     <div className={css.actions}>
@@ -64,7 +67,7 @@ function PrintBook({book,quiz}:{book:ReviewBook;quiz:boolean}){
     {!quiz&&<Lesson book={book}/>}
     {book.items.map((item,i)=><article key={item.id}>
       <small>{item.lastDate} · {item.provenance?.title||item.title}</small>
-      <h4>{i+1}. {item.question.question||item.question.label}</h4>
+      <h4>第{i+1}题</h4><QuestionText text={item.question.question||item.question.label}/>
       {!quiz&&<Explanation item={item}/>}
     </article>)}
   </div>,document.body);

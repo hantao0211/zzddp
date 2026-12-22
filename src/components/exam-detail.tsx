@@ -1,4 +1,5 @@
 "use client";
+import {QuestionText, QuestionAnswers, QuestionInline} from "./question-layout";
 import { useEffect, useRef, useState, type FormEvent } from "react";
 import { BookOpen, Check, ChevronRight, Clock3, FileImage, MessageCircle, Pencil, Plus, RotateCw, ScanLine } from "lucide-react";
 import { examDateLabel } from "@/domain/exam-date";
@@ -129,15 +130,17 @@ function QuestionDesk({q,mode,setMode,pageId,canManage,subject,busy,act,notify,o
   if(!q)return null;
   const change=reply?.change;
   const alreadyApplied=change&&Object.entries(change).every(([k,v])=>q[k as keyof Observation]===v);
-  return <><div className="exam-question-text"><span className={"exam-verdict v-"+q.verdict}>{resultLabels[q.verdict]}</span><p>{q.question}</p></div>
+  return <><div className="exam-question-text"><span className={"exam-verdict v-"+q.verdict}>{resultLabels[q.verdict]}</span><QuestionText text={q.question} answer={q}/></div>
     {q.transcriptionConcern && <p role="note">{q.transcriptionConcern}</p>}
     {q.sourceRegion && <small>核对位置 · 原页{q.sourceRegion[1]<330?"上部":q.sourceRegion[1]<660?"中部":"下部"}{q.sourceRegion[2]<550?"左侧":q.sourceRegion[0]>450?"右侧":""}</small>}
-    <dl className="exam-evidence"><dt>孩子原答</dt><dd>{q.studentAnswer||"未辨清"}</dd><dt>老师批注</dt><dd>{q.teacherMark||"待核对"}</dd>{q.correction&&<><dt>卷面订正</dt><dd>{q.correction}</dd></>}{q.expectedAnswer&&<><dt>参考答案</dt><dd>{q.expectedAnswer}</dd></>}</dl>
+    <QuestionAnswers wrong={q.verdict==="wrong"} student={{label:"孩子原答",value:q.studentAnswer||"未辨清"}}
+      reference={q.expectedAnswer?{label:"参考答案",value:q.expectedAnswer}:undefined}/>
+    <dl className="exam-evidence"><dt>老师批注</dt><dd>{q.teacherMark||"待核对"}</dd>{q.correction&&<><dt>卷面订正</dt><dd>{q.correction}</dd></>}</dl>
     {feedback&&<section className="exam-reply" aria-live="polite"><h4><MessageCircle size={16}/>这道题的说明</h4><blockquote>{feedback.note}</blockquote>
       {pending?<p className="exam-reread-status">
         {feedback.status==="running"?<ExamScanIcon/>:<Clock3 size={20} aria-hidden="true"/>}
         <span>{feedback.status==="running"?"小步正在重看原卷":"已排队，等小步看原卷"}，可以先离开。</span>
-      </p>:reply?<><strong>小步的回复</strong><p>{reply.reply}</p>{reply.evidence&&<p><small>原卷依据</small> {reply.evidence}</p>}
+      </p>:reply?<><strong>小步的回复</strong><p><QuestionInline text={reply.reply}/></p>{reply.evidence&&<p><small>原卷依据</small> {reply.evidence}</p>}
       {change&&<details><summary>查看建议的修改</summary><dl className="exam-evidence">{(["question","studentAnswer","teacherMark","correction","verdict"] as const).filter(k=>q[k]!==change[k]).map(k=><div key={k}><dt>{{question:"题干",studentAnswer:"孩子原答",teacherMark:"老师批注",correction:"卷面订正",verdict:"核对结果"}[k]}</dt><dd>{k==="verdict"?resultLabels[change[k]]:change[k]||"留空"}</dd></div>)}</dl>{alreadyApplied&&<p>当前记录已一致。</p>}</details>}
       {canManage&&change&&!alreadyApplied&&feedback.revision===q.revision&&<button className="button primary compact" disabled={busy} onClick={()=>save({...q,...change,confident:change.verdict!=="uncertain"},q.id,feedback.revision)}>采用这次修改</button>}
       {change&&!alreadyApplied&&feedback.revision!==q.revision&&<small>题目记录已更新，请对照当前记录。</small>}

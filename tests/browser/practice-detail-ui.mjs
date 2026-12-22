@@ -26,7 +26,7 @@ try {
     Object.defineProperty(navigator,"canShare",{value:()=>true});
     Object.defineProperty(navigator,"share",{value:async()=>{}});
   });
-  const posted=[],photoRequests=[];
+  const posted=[],photoRequests=[],journalPosts=[];
   page.on("dialog",d=>d.accept());
   await page.setRequestInterception(true);
   page.on("request",r=>{
@@ -35,6 +35,11 @@ try {
     if(u.origin!==origin)return r.abort();
     if(!p.startsWith("/assistant-api/"))return r.continue();
     const send=data=>r.respond({contentType:"application/json",body:JSON.stringify(data)});
+    if(p.endsWith("/practice/journal")){
+      const body=r.method()==="POST"?JSON.parse(r.postData()):null;
+      if(body)journalPosts.push(body);
+      return send({day:body?.day||u.searchParams.get("day"),today:date,entries:[],rev:0});
+    }
     if(p.endsWith("/retry")){
       assert.equal(viewer.role,"parent");
       assert.equal(items[0].status,"failed");
@@ -55,6 +60,10 @@ try {
       photoRequests.push(u.search);
       return r.respond({contentType:"image/gif",body:Buffer.from("R0lGODlhAQABAAD/ACwAAAAAAQABAAACADs=","base64")});
     }
+    if(p.endsWith("/document")&&u.searchParams.get("answers")==="1"&&u.searchParams.get("format")==="json"){
+      assert.equal(viewer.role,"parent");
+      return send({questions:items[0].paper.questions.map(q=>({...q,answer:"参考内容"+q.id,explanation:"解题步骤"+q.id}))});
+    }
     if(p.endsWith("/document"))return r.respond({contentType:"application/pdf",body:"%PDF-1.7 synthetic"});
     if(p.endsWith("/status"))return send({authenticated:true,available:true,accounts:true,viewer});
     if(p.endsWith("/practice/state"))return send({today:date,viewer,
@@ -68,6 +77,38 @@ try {
     if(p.startsWith("/assistant-api/tutorials/"))return r.respond({status:302,headers:{Location:p.slice(14)}});
     return send({items:[]});
   });
+  // Browse calendar days (including an empty day), then save on the selected day.
+  await page.setViewport({width:390,height:844,isMobile:true,hasTouch:true});
+  await page.goto(origin+"/?studyDate="+date);
+  await page.locator('[aria-label^="打开日常手记"]').click();
+  const journalPicker='dialog [aria-label="选择手记日期"]';
+  const waitDay=day=>page.waitForFunction((sel,d)=>document.querySelector(sel)?.value===d&&
+    [...document.querySelectorAll("dialog button")].some(b=>b.innerText.includes("写日志")&&!b.disabled),{},journalPicker,day);
+  await waitDay(date);
+  await page.locator('dialog [aria-label="前一天"]').click();
+  await waitDay("2026-12-18");
+  await page.locator('dialog [aria-label="后一天"]').click();
+  await waitDay(date);
+  await page.$eval(journalPicker,input=>{
+    Object.getOwnPropertyDescriptor(HTMLInputElement.prototype,"value").set.call(input,"2024-03-01");
+    input.dispatchEvent(new Event("change",{bubbles:true}));
+  });
+  await waitDay("2024-03-01");
+  await page.locator('dialog [aria-label="前一天"]').click();
+  await waitDay("2024-02-29");
+  for(const width of [320,390,768]){
+    await page.setViewport({width,height:844,isMobile:true,hasTouch:true});
+    assert.ok(await page.$eval(journalPicker,e=>e.closest("dialog").scrollWidth<=e.closest("dialog").clientWidth+1));
+  }
+  await page.locator("dialog button::-p-text(写日志)").click();
+  await page.waitForSelector("dialog textarea");
+  assert.equal(await page.$(journalPicker),null);
+  await page.type("dialog textarea","模拟手记");
+  await page.locator("dialog button::-p-text(保存日志)").click();
+  await waitDay("2024-02-29");
+  assert.deepEqual(journalPosts.map(x=>[x.day,x.change.text]),[["2024-02-29","模拟手记"]]);
+  await page.locator('dialog [aria-label="关闭日常手记"]').click();
+  console.log("Daily journal date navigation and draft isolation OK");
   // Keep the question, student work, reference and explanation visually distinct.
   await page.setViewport({width:390,height:844,isMobile:true,hasTouch:true});
   {
@@ -106,6 +147,35 @@ try {
     await page.locator("#practice-result-1 header button").click();
     await page.waitForSelector("#practice-review-title");
     await page.locator('[aria-label="关闭更正"]').click();
+    const prompt="（1）根据音标补全句子：\nWe ________ /riːd/ in class.\n（2）单词中表示 /iː/ 的两个字母是：____。";
+    items[0].paper.questions[4].question=prompt;
+    answers[4].verdict="blank";
+    answers[4].parts=[
+      {sub:2,blank:1,verdict:"blank",expectedAnswer:"ea"},
+      {sub:1,blank:1,verdict:"wrong",studentAnswer:"red",expectedAnswer:"read",explanation:"注意 **长音** /iː/。"}
+    ];
+    await page.goto(origin+"/?studyDate="+date);
+    await page.locator("button::-p-text(15分钟小练习)").click();
+    await page.locator(".practice-history-row").click();
+    await page.waitForSelector("#practice-result-5 .question-sub .practice-parts");
+    await page.waitForSelector("#practice-result-5 .question-key");
+    assert.match(await page.$eval("#practice-result-5",e=>e.innerText),/参考内容q4[\s\S]*解题步骤q4/);
+    const subs="#practice-result-5 .question-sub";
+    assert.deepEqual(await page.$$eval(subs,els=>els.map(el=>el.querySelector(".practice-expected b").textContent)),["read","ea"]);
+    assert.equal(await page.$eval(subs+" small strong",el=>el.textContent),"长音");
+    assert.equal(await page.$eval(subs+" .question-example .question-ipa",el=>el.textContent),"/riːd/");
+    await page.$eval(".practice-results-title input",el=>el.click());
+    await page.waitForSelector("#practice-result-5 .practice-parts",{hidden:true});
+    assert.doesNotMatch(await page.$eval("#practice-result-5",e=>e.innerText),/参考内容|解题步骤|未答题|应填/);
+    await page.$eval(".practice-results-title input",el=>el.click());
+    await page.waitForSelector("#practice-result-5 .practice-parts");
+    for(const width of [320,390,768]){
+      await page.setViewport({width,height:844,isMobile:true,hasTouch:true});
+      assert.ok(await page.$$eval(subs,els=>els.every(el=>{
+        const line=el.querySelector(".question-rule");
+        return el.scrollWidth<=el.clientWidth+1&&line.offsetWidth>25&&parseFloat(getComputedStyle(line).borderBottomWidth)>=1;
+      })));
+    }
     items[0]=original;
     console.log("Practice answer hierarchy OK");
   }
@@ -271,7 +341,8 @@ try {
       return [getComputedStyle(dialog.querySelector(":scope > header")).position,
         getComputedStyle(row).position,getComputedStyle(row).backgroundColor];
     });
-    assert.deepEqual(headings,["sticky","static","rgba(0, 0, 0, 0)"]);
+    assert.deepEqual(headings.slice(0,2),["sticky","static"]);
+    assert.ok(!["rgb(255, 255, 255)","rgba(0, 0, 0, 0)"].includes(headings[2]));
     assert.equal((await page.$$(".practice-parts li")).length,5);
     assert.match(await page.$eval('.practice-parts li[data-verdict="wrong"]',el=>el.textContent),/（3）第2空.*应填 9/);
     await page.locator("details.xb-paper-marks summary").click();

@@ -1,19 +1,25 @@
 "use client";
 import {useEffect,useRef,useState} from "react";
+import {SolutionStatus,SolutionText,type Solutions} from "./practice-solutions";
+import {QuestionText} from "./question-layout";
+import {formatPracticeQuestionText} from "@/domain/practice-question-text";
 import {StudyImage} from "./photo-preview";
 import {previewSources} from "@/services/photo-source";
 import {practiceTargets} from "@/domain/practice-parts";
-import type {PracticeView} from "@/domain/practice";
+import type {PracticeView,PracticePart} from "@/domain/practice";
 import type {RoomPaperView} from "@/domain/practice-room";
 import {ink, paperKey, paperMarks} from "@/domain/practice-mark-layout";
-type MarkAnswer=RoomPaperView["answers"][number];
-export function PracticeMarks({item}:{item:PracticeView}){
+type Reading=Partial<Pick<PracticePart,"studentAnswer"|"expectedAnswer">>;
+type MarkAnswer=Omit<RoomPaperView["answers"][number],"parts"> & Reading & {
+  parts?:(Pick<PracticePart,"sub"|"blank"|"verdict"|"mark"> & Reading)[]
+};
+export function PracticeMarks({item,solutions}:{item:PracticeView;solutions:Solutions}){
   if(!item.result||item.status!=="graded"||!item.photos.length)return null;
   const wholeOnly = item.result.answers.some(a => !a.parts?.length &&
     practiceTargets(item.paper?.questions.find(q => q.id === a.questionId)?.question ?? "").length > 1);
   return <details className="xb-paper-marks"><summary>原卷批改 · {item.result.answers.length} 题</summary>
     {wholeOnly && <p>这次有多空题只保留了整题结论，整题标记不代表每一空都错。重新提交答卷后可逐空查看。</p>}
-    <MarkedPaper id={item.id} photos={item.photos.map(p=>({id:p.id,src:"/assistant-api/learning/practice/photos/"+p.id}))}
+    <MarkedPaper id={item.id} solutions={solutions} photos={item.photos.map(p=>({id:p.id,src:"/assistant-api/learning/practice/photos/"+p.id}))}
       answers={item.result.answers} questionIds={item.paper?.questions.map(q=>q.id)}/>
   </details>;
 }
@@ -47,13 +53,29 @@ function RoomPreview({page,src,alt,onFailure}:{
   return <div ref={slot}/>;
 }
 
-export function MarkedPaper({id:sheetId,photos,answers,questionIds}:{
+export function MarkedPaper({id:sheetId,photos,answers,questionIds,solutions}:{
+  solutions:Solutions;
   id:string;photos:MarkPhoto[];answers:MarkAnswer[];questionIds?:string[]
 }){
   const [marked,setMarked]=useState(true);
   const [note,setNote]=useState("");
   // The on-screen overlay and saved JPEG must use exactly the same marks.
-  const rows = paperMarks(answers, questionIds);
+  const ids=questionIds??solutions.paper?.questions.map(q=>q.id);
+  const rows = paperMarks(answers, ids);
+  const [selected,select]=useState<string>();
+  const guide=useRef<HTMLDivElement>(null);
+  const current=rows.find(row=>row.label===selected)??rows.find(row=>row.verdict==="wrong"||row.verdict==="blank")??rows[0];
+  const questionId=ids?.[current?.num-1];
+  const graded=answers.find(a=>a.questionId===questionId);
+  const reading=current?.detail?graded?.parts?.find(p=>p.sub===current.sub&&p.blank===current.blank):graded;
+  const solution=graded&&solutions.paper?.questions.find(q=>q.id===questionId);
+  function reveal(label:string){
+    select(label);
+    requestAnimationFrame(()=>{
+      guide.current?.focus({preventScroll:true});
+      guide.current?.scrollIntoView({block:"start"});
+    });
+  }
   const key = paperKey(rows);
   const description = rows.map(row => row.label+" "+ink[row.verdict].name).join("，");
   const background = "#faf4e9";
@@ -115,7 +137,9 @@ export function MarkedPaper({id:sheetId,photos,answers,questionIds}:{
                 onError={()=>setNote("照片加载失败，请重新打开原卷。")}/>}
           {marked&&rows.map(({mark,label,detail,verdict})=>mark?.photo===p.id&&
             <b key={label} data-part={detail || undefined} data-verdict={verdict} aria-label={label+" "+ink[verdict].name}
-              style={{left:mark.x/10+"%",top:mark.y/10+"%",color:ink[verdict].color}}>{ink[verdict].symbol}</b>)}
+              style={{left:mark.x/10+"%",top:mark.y/10+"%",color:ink[verdict].color}}>{ink[verdict].symbol}
+              {solutions.enabled&&<button type="button" aria-label={"查看"+label+"的答案和思路"} onClick={()=>reveal(label)}/>}
+            </b>)}
         </div>
         {marked&&rows.length>0&&<svg className="xb-paper-key" role="img" aria-label={"全卷批改，"+description}
           viewBox={"0 0 "+key.width+" "+key.height} style={{background}}>
@@ -124,6 +148,24 @@ export function MarkedPaper({id:sheetId,photos,answers,questionIds}:{
         </svg>}
       </figure>
     </div>)}
+    {marked&&current&&solutions.enabled&&<div className="xb-mark-guide" ref={guide} tabIndex={-1}>
+      <div className="xb-guide-heading">答案与解题思路</div>
+      <div className="xb-guide-list" role="group" aria-label="按题查看答案">
+        {rows.map(row=><button type="button" key={row.label} aria-pressed={current.label===row.label}
+          data-verdict={row.verdict} onClick={()=>select(row.label)}>
+          {row.label} <span aria-label={ink[row.verdict].name}>{ink[row.verdict].symbol}</span>
+        </button>)}
+      </div>
+      <div aria-live="polite">
+        <SolutionStatus data={solutions}/>
+        {solution?<><strong>{current.label} · {ink[current.verdict].name}</strong>
+          <QuestionText text={formatPracticeQuestionText(solution.question)} activeSub={current.sub}/>
+          {reading?.studentAnswer&&current.verdict!=="blank"&&<p className="xb-guide-answer">我的作答　{reading.studentAnswer}</p>}
+          {current.detail&&reading?.expectedAnswer&&current.verdict!=="uncertain"&&<div className="question-key"><b>本空应填</b>{reading.expectedAnswer}</div>}
+          <SolutionText solution={solution}/>
+        </>:solutions.paper&&<p>这道题未匹配到参考答案。</p>}
+      </div>
+    </div>}
     {note&&<p role="alert">{note}</p>}
   </div>;
 }

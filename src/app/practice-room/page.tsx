@@ -1,4 +1,5 @@
 "use client";
+import {QuestionText, QuestionAnswers, QuestionNote} from "@/components/question-layout";
 import { useEffect, useRef, useState } from "react";
 import { BookOpen, KeyRound, LogOut, Printer, RefreshCw, Sprout, Plus, Footprints, ChevronDown, FlaskConical, Check, X, Minus, CircleHelp } from "lucide-react";
 import { roomRoot, sheetCode, practiceOfferText, practiceRateLabel, practiceRewardNote, type TeacherRoom, type RoomSheet } from "@/domain/practice-room";
@@ -155,7 +156,7 @@ export default function RoomPage(){
   };
   function original(s:RoomSheet){
     const key=originalKey(room!,s);
-    return room!.upload&&<RoomOriginal key={key} sheet={s} request={api} refresh={refresh}
+    return room!.upload&&<RoomOriginal canSeeAnswers={room!.answers} key={key} sheet={s} request={api} refresh={refresh}
       loadOriginal={()=>originals.read(key,()=>api("items/"+s.id+"/original?v="+s.photoVersion+"&view=pages"))}/>;
   }
   function tools(s:RoomSheet,test=false){
@@ -265,11 +266,13 @@ export default function RoomPage(){
         {original(trial)}
         {trial.results.map((a,i)=><div key={i} className={css.trialAnswer}>
           <div className={css.questionLine}>
-            <b>{i+1}. {a.question}</b>
+            <b>第{i+1}题</b>
             <VerdictBadge verdict={a.verdict}/>
           </div>
-          <p>识别到的作答　{a.studentAnswer||"未读到"}</p>
-          {a.answer&&<p>参考答案　{a.answer}　{a.explanation}</p>}
+          <QuestionText text={a.question} answer={a}/>
+          <QuestionAnswers wrong={a.verdict==="wrong"} student={{label:"识别到的作答",value:a.studentAnswer||"未读到"}}
+            reference={a.answer?{label:"参考答案",value:a.answer}:undefined}/>
+          {a.answer&&a.explanation&&<QuestionNote text={a.explanation}/>}
         </div>)}</>}
     </section>}
     {preview&&<PracticePrintPreview room itemId={preview.sheet.id} answerItemId={preview.answers?preview.sheet.id:undefined}

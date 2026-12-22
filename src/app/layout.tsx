@@ -10,6 +10,7 @@ import "./journal-design.css";
 import "./interactions.css";
 import "./growth-economy.css";
 import "./practice.css";
+import "./question-layout.css";
 import "./theme.css";
 import "./journal-buttons.css";
 import "./journal-sections.css";

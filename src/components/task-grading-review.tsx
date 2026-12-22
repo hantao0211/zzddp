@@ -1,4 +1,5 @@
 "use client";
+import {QuestionText, QuestionInline, QuestionNote} from "./question-layout";
 import { useEffect,useRef, useState } from "react";
 import { CircleAlert, ClipboardCheck } from "lucide-react";
 import { readingStageLabels, gradingReadingTitle, type GradedQuestion, type GradingBatchView, type GradingReading, type GradingSummary } from "@/domain/grading";
@@ -52,7 +53,7 @@ function ReviewItem({batch, question:q, canManage, expanded}: {batch:GradingBatc
   const dissent = noted ? basis.find(r => r.verdict === "wrong" && r.explanation)?.explanation : undefined;
   return <details className={styles.item} open={expanded}>
     <summary><strong>{q.label}</strong>{needsReview && <span>{noted && dissent && basis.some(r=>r.verdict==="correct") ? "对错判断不同" : issue.label}</span>}</summary>
-    <p>{q.question}</p>
+    <QuestionText text={q.question} answer={q}/>
     <GradingRuleEvidence rules={batch.ruleUses}/>
     {noted && <><p>孩子的作答 · {q.studentAnswer || "未辨清"}</p><p>存疑原因 · {dissent || q.explanation || issue.label}</p></>}
     {q.verdict === "uncertain" && <p>{issue.help}</p>}
@@ -67,11 +68,11 @@ function ReviewItem({batch, question:q, canManage, expanded}: {batch:GradingBatc
       <strong>{gradingReadingTitle(r)} · {verdictText[r.verdict]}</strong>
       <div>读到的作答 · {r.studentAnswer || "未辨清"}</div>
       {r.expectedAnswer && <div>参考答案 · {r.expectedAnswer}</div>}
-      {r.explanation && <details><summary>本轮依据</summary><p>{r.explanation}</p></details>}
+      {r.explanation && <details><summary>本轮依据</summary><p><QuestionInline text={r.explanation}/></p></details>}
       {canManage && version && !isSignatureRecord(q) && <GradingRoundAdoption runId={batch.id} questionId={q.id} version={version} reading={r} adoptedStage={q.familyReview?.adoptedStage} questionLabel={q.label} onUseForReview={needsReview?reading=>editorRef.current?.fillFromReading(reading):undefined}/>}
     </li>)}</ul></details>}
     {!noted && !readings.length && <p>这题保存的作答 · {q.studentAnswer || "未辨清"}</p>}
-    {!noted && q.explanation && <p className="hw-secondary">{q.explanation}</p>}
+    {!noted && q.explanation && <QuestionNote text={q.explanation} label={needsReview?"核对说明":"解析"}/>}
   </details>;
 }
 

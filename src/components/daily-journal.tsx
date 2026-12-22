@@ -1,7 +1,9 @@
 "use client";
 import {useEffect,useRef,useState} from "react";
-import {ChevronLeft,ChevronRight,NotebookPen,PenLine,X} from "lucide-react";
+import {CalendarDays,ChevronLeft,ChevronRight,NotebookPen,PenLine,X} from "lucide-react";
 import type {DailyJournalView,TravelEntry} from "@/domain/season-travel";
+import {DaySchema} from "@/domain/calendar";
+import {deadlineDay} from "@/domain/homework-deadlines";
 import {travelLogTime} from "@/domain/travel-log-time";
 import {homeworkPost,homeworkRequest} from "@/services/homework-gateway";
 import {prepareChatPhoto} from "@/services/chat-photo";
@@ -20,6 +22,22 @@ export function DailyJournal(props:Props){
  const [open,expand]=useState(false);
  // Keep the list open while browsing. Never carry a draft or its photos to a different date.
  return <JournalDay key={props.day} {...props} open={open} expand={expand}/>;
+}
+
+function JournalDate({day,selectDay}:Props){
+ const previous=deadlineDay(day,-1),next=deadlineDay(day,1);
+ return <div className={css.journalDate} role="group" aria-label="切换手记日期">
+  <button type="button" aria-label="前一天" disabled={!DaySchema.safeParse(previous).success}
+    onClick={()=>selectDay(previous)}><ChevronLeft size={18}/></button>
+  <label>
+   <CalendarDays size={16} aria-hidden="true"/>
+   <time dateTime={day} aria-live="polite">{day.replaceAll("-","/")}</time>
+   <input type="date" aria-label="选择手记日期" min="2000-01-01" max="2099-12-31" value={day}
+    onChange={e=>{const date=e.currentTarget.value;if(date!==day&&DaySchema.safeParse(date).success)selectDay(date)}}/>
+  </label>
+  <button type="button" aria-label="后一天" disabled={!DaySchema.safeParse(next).success}
+    onClick={()=>selectDay(next)}><ChevronRight size={18}/></button>
+ </div>;
 }
 
 function JournalDay({day,selectDay,open,expand}:Props&{open:boolean;expand:(v:boolean)=>void}){
@@ -76,9 +94,9 @@ function JournalDay({day,selectDay,open,expand}:Props&{open:boolean;expand:(v:bo
     <fieldset disabled={busy}>
      <div className={css.travel+" "+css.daily}>
       <div className={css.planHeader}>
-       <h4><time dateTime={day}>{day.replaceAll("-","/")}</time>
-        {!editor&&entries.length>0&&<span className={css.logCount}> · {entries.length} 条</span>}
-       </h4>
+       {editor?<h4><time dateTime={day}>{day.replaceAll("-","/")}</time></h4>:
+        <JournalDate day={day} selectDay={selectDay}/>}
+       {!editor&&entries.length>0&&<span className={css.logCount}>{entries.length} 条</span>}
        {editor?<small>家人可见</small>:<button type="button" disabled={!view} className={"button compact primary "+css.writeDaily}
         onClick={()=>{report("");edit({})}}><PenLine size={16}/>写日志</button>}
       </div>

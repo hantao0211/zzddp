@@ -1,4 +1,5 @@
 "use client";
+import {QuestionText, QuestionNote} from "./question-layout";
 import {StudyImage} from "./photo-preview";
 import {RewardAmount} from "./reward-amount";
 import {GrowthRecapCard} from "./growth-recap";
@@ -12,6 +13,7 @@ import { PhotoPreviewButton } from "./photo-preview";
 import { PracticePdfDownload, PracticePrintPreview } from "./practice-print-preview";
 import {TutorialButton} from "./study-tutorial";
 import {PracticeResult} from "./practice-results";
+import {useSolutions, SolutionStatus} from "./practice-solutions";
 import {PracticeMarks} from "./practice-marks";
 import {ScanUpload} from "./practice-scan-upload";
 import {practiceRateLabel,type PracticeRates,type PracticeOffer,sheetCode} from "@/domain/practice-room";
@@ -232,7 +234,7 @@ function PracticeIssues({item,issues,parent,onReview}:{
      return <div key={number} className="practice-check">
        {checks.map(({part,location})=><div key={location}>
          <strong>{location}待核对</strong>
-         <p>{part?.explanation||answer.explanation||"还不能确定这处作答是否正确。"}</p>
+         <QuestionNote label="核对说明" text={part?.explanation||answer.explanation||"还不能确定这处作答是否正确。"}/>
        </div>)}
        <p>{parent?"对照原卷检查这处作答，再确认整题对错。":"请家长对照原卷核对这处作答。"}</p>
        <div>{photos.map(photo=>{
@@ -263,6 +265,8 @@ function PracticeDetail({item:p,parent,close,refresh,rewardRules,offer}:{offer:P
  const [preview, setPreview] = useState<"worksheet" | "answers" | null>(null);
  const answerButton = useRef<HTMLButtonElement>(null);
  const printButton = useRef<HTMLButtonElement>(null);
+ const [showGrades,setShowGrades]=useState(true);
+ const solutions=useSolutions(parent&&p.status==="graded"&&p.result?p.id:undefined,false,JSON.stringify(p.result?.answers.map(a=>[a.questionId,a.verdict,a.expectedAnswer,a.explanation])));
  const preparing=!p.paper&&(p.status==="queued"||p.status==="generating");
  const issues=practiceIssues(p.status==="graded"?p.result:null,p.paper?.questions);
  const hasIssues=issues.state!=="done";
@@ -284,7 +288,7 @@ function PracticeDetail({item:p,parent,close,refresh,rewardRules,offer}:{offer:P
  {p.note&&!hasIssues&&<p className="practice-status-note">{!p.paper?p.note.replace("；请家长稍后重试。","。"):p.note}</p>}{error&&<p className="form-error" role="alert">{error}</p>}
  {p.paper&&(p.status==="expired"?<p className="reading-muted">出卷后 14 天内未交卷，已过期。可以回看题目，如需练习请使用新题单。</p>:p.rewarded>0?<p className="reading-notice"><Check size={18}/>完成奖励已到账 <StepAmount value={p.rewarded} signed/></p>:p.rewardSettled?<p className="reading-muted">本份已计入完成记录，未额外发放小脚步。</p>:issues.state==="blank"?<p className="reading-muted">未答处已标出，无需家长确认。</p>:p.status==="grading"||p.photos.length>0?<p className="reading-muted">按交卷日结算，确认完成后显示本份奖励。</p>:!p.rewardEligible?<p className="reading-muted">今天下一份不加小脚步，仍记录完成。</p>:<p className="practice-daily-reward"><strong>现在完成，可得 <EarningAmount value={p.rewardPoints??rewardRules.firstPoints}/></strong><small>完成并交卷即可，不要求全对。</small></p>)}
  {p.status==="ready"&&p.expiresOn&&<p className="reading-muted">交卷截止 {p.expiresOn}（含当天）· 有效期 14 天</p>}
- {p.sources.length>0&&<details><summary>这次练习来自哪些错题</summary>{p.sources.map(s=><article className="practice-question-preview" key={s.id}><strong>{s.title}</strong><p>{s.question}</p><p>知识点：{s.knowledgePoints.join("、")}</p>{s.photoUrl&&<PhotoPreviewButton src={s.photoUrl} alt={`${s.title}的来源照片`}>查看来源原图</PhotoPreviewButton>}</article>)}</details>}
+ {p.sources.length>0&&<details><summary>这次练习来自哪些错题</summary>{p.sources.map(s=><article className="practice-question-preview" key={s.id}><strong>{s.title}</strong><QuestionText text={s.question}/><p>知识点：{s.knowledgePoints.join("、")}</p>{s.photoUrl&&<PhotoPreviewButton src={s.photoUrl} alt={`${s.title}的来源照片`}>查看来源原图</PhotoPreviewButton>}</article>)}</details>}
  {p.paper && <>
    <h3 className="practice-paper-title">{p.paper.title}</h3>
    {p.status!=="expired"&&<div className="practice-paper-actions">
@@ -298,7 +302,7 @@ function PracticeDetail({item:p,parent,close,refresh,rewardRules,offer}:{offer:P
      <summary>先看看这套题 · 约{p.paper.questions.reduce((minutes, question) => minutes + question.estimatedMinutes, 0)}分钟</summary>
      <ol>
        {p.paper.questions.map(question => <li key={question.id}>
-         <p>{formatPracticeQuestionText(question.question)}</p>
+         <QuestionText text={formatPracticeQuestionText(question.question)}/>
        </li>)}
      </ol>
    </details>
@@ -310,12 +314,15 @@ function PracticeDetail({item:p,parent,close,refresh,rewardRules,offer}:{offer:P
      await refresh("已收到答卷，批改后自动更新。");
    }}/>}
  {!!p.photos.length&&<details><summary>这次对应的答卷 · {p.photos.length}张</summary><div className="practice-photo-grid">{p.photos.map(photo=><PhotoPreviewButton key={photo.id} className="photo-preview-thumbnail" src={"/assistant-api/learning/practice/photos/"+photo.id} alt={photo.name}><StudyImage decoding="async" src={"/assistant-api/learning/practice/photos/"+photo.id+"?size=thumb"} alt={photo.name} loading="lazy" /><span>查看完整答卷</span></PhotoPreviewButton>)}</div></details>}
- <PracticeMarks item={p}/>
+ <PracticeMarks item={p} solutions={solutions}/>
  {p.status==="graded"&&p.result&&<section className="practice-results">
-   <h3>逐题结果</h3>
+   <div className="practice-results-title"><h3>逐题结果</h3>
+     <label><input type="checkbox" checked={showGrades} onChange={e=>setShowGrades(e.target.checked)}/>显示批改</label>
+   </div>
+   <SolutionStatus data={solutions}/>
    <p className="reading-muted">复测通过率只统计已确认的对错。</p>
    {issues.answers.map(({answer,number})=><PracticeResult key={answer.questionId}
-     number={number} answer={answer} question={p.paper?.questions.find(q=>q.id===answer.questionId)?.question}
+     visible={showGrades} number={number} answer={answer} solution={solutions.paper?.questions.find(q=>q.id===answer.questionId)} question={p.paper?.questions.find(q=>q.id===answer.questionId)?.question}
      onEdit={parent?setReview:undefined}/>)}
  </section>}
  {parent&&p.status==="failed"&&p.retryAllowed&&<button className="button primary" disabled={busy} onClick={()=>void run(()=>call(`items/${p.id}/retry`,{}),p.paper?"已重新排队批改。":"已重新排队出题。")}><RefreshCw size={18}/>{p.paper?"重试未完成处理":"重新出题"}</button>}
