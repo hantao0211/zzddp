@@ -1,5 +1,6 @@
 .subject-badge {
   display: inline-block;
+  width: max-content;
   vertical-align: middle;
   flex: none;
   padding: 2px 8px;
@@ -16,6 +17,10 @@
 .subject-badge[data-subject="语文"] { color: #8a304e; background: #ffe6ed; }
 .subject-badge[data-subject="数学"] { color: #583689; background: #f4edff; }
 .subject-badge[data-subject="英语"] { color: #176153; background: #daf6eb; }
+
+@media (max-width: 359px) {
+  .study-task-title .subject-badge { padding-inline: 6px; }
+}
 
 @media screen and (prefers-color-scheme: dark) {
   .subject-badge[data-subject="语文"] { color: #ffd1df; background: #5a2e40; }

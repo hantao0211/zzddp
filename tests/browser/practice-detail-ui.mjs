@@ -27,6 +27,7 @@ try {
     Object.defineProperty(navigator,"share",{value:async()=>{}});
   });
   const posted=[],photoRequests=[],journalPosts=[];
+  let homeReport=null;
   page.on("dialog",d=>d.accept());
   await page.setRequestInterception(true);
   page.on("request",r=>{
@@ -73,10 +74,30 @@ try {
       rewardRules:{dailyPoints:5,firstPoints:2,laterPoints:1,boost:{enabled:false}},nextPoints:2,
       subjects:[{subject:"语文",curricular:19,unknown:0},{subject:"数学",curricular:36,unknown:0},{subject:"英语",curricular:28,unknown:3}],offer:{}});
     if(p.endsWith("/practice/exams"))return send({items:[],total:0,stage:{grade:4,semester:1}});
-    if(p.endsWith("/learning/state"))return send({date,dates:[date],pending:false,status:"idle",quota:{calls:0,limit:100},uploads:[],report:null});
+    if(p.endsWith("/learning/state"))return send({date,dates:[date],pending:false,status:"idle",quota:{calls:0,limit:100},uploads:[],report:homeReport});
     if(p.startsWith("/assistant-api/tutorials/"))return r.respond({status:302,headers:{Location:p.slice(14)}});
     return send({items:[]});
   });
+  // The home table used to stretch each subject label to the width of its task title.
+  homeReport={date,memoId:"demo",updatedAt:"",familyNotes:[],unclassified:[],unassigned:[],uncertainties:[],
+    tasks:["练字","朗读课文","复习课后生字"].map((title,i)=>({
+      id:"demo-"+i,subject:"语文",title,requirement:title,format:"written",memoEvidence:[],evidence:[],coverage:"complete",missing:[]
+    }))};
+  await page.goto(origin+"/?studyDate="+date);
+  await page.waitForSelector(".study-task-title .subject-badge");
+  for(const width of [320,390,1024]){
+    await page.setViewport({width,height:844,isMobile:true,hasTouch:true});
+    const labels=await page.$$eval(".study-task-title .subject-badge",badges=>badges.map(b=>{
+      const rect=b.getBoundingClientRect(),range=document.createRange();
+      range.selectNodeContents(b.parentElement.lastChild);
+      const line=range.getClientRects()[0];
+      return {width:rect.width,inline:line.left>=rect.right && line.top<rect.bottom};
+    }));
+    assert.equal(labels.length,3);
+    assert.ok(labels.every(b=>b.inline && b.width===labels[0].width && b.width<48),JSON.stringify(labels));
+  }
+  homeReport=null;
+  console.log("Home subject labels stay compact beside short and long titles");
   // Browse calendar days (including an empty day), then save on the selected day.
   await page.setViewport({width:390,height:844,isMobile:true,hasTouch:true});
   await page.goto(origin+"/?studyDate="+date);
