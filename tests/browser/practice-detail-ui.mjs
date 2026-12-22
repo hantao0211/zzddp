@@ -59,7 +59,7 @@ try {
     }
     if(p.includes("/practice/photos/")){
       photoRequests.push(u.search);
-      return r.respond({contentType:"image/gif",body:Buffer.from("R0lGODlhAQABAAD/ACwAAAAAAQABAAACADs=","base64")});
+      return r.respond({headers:{"cache-control":"private, no-store"},contentType:"image/gif",body:Buffer.from("R0lGODlhAQABAAD/ACwAAAAAAQABAAACADs=","base64")});
     }
     if(p.endsWith("/document")&&u.searchParams.get("answers")==="1"&&u.searchParams.get("format")==="json"){
       assert.equal(viewer.role,"parent");
@@ -446,7 +446,25 @@ try {
     await page.waitForFunction(()=>window.savedMarks.length>5);
     assert.ok(photoRequests.includes(""),"saving uses the same-origin original");
     assert.deepEqual(await page.evaluate(()=>window.savedMarks),[...marks.map(m=>m[0]),...key]);
-    await page.locator(".xb-mark-actions button:first-child").click();
+    const beforeToggle=photoRequests.slice();
+    const loadedPhoto=await page.$(".xb-mark-photo img");
+    await page.locator(".xb-mark-toggle").click();
+    await page.waitForSelector(".xb-mark-original");
+    assert.equal(await loadedPhoto.evaluate(e=>e.isConnected&&e.naturalWidth>0),true);
+    assert.deepEqual(photoRequests,beforeToggle);
+    await page.locator(".xb-mark-toggle").click();
+    await page.waitForSelector(".xb-mark-save");
+    assert.equal(await loadedPhoto.evaluate(e=>e.isConnected&&e.naturalWidth>0),true);
+    assert.deepEqual(photoRequests,beforeToggle);
+    await page.locator(".xb-mark-toggle").click();
+    await page.waitForSelector(".xb-mark-original");
+    await page.locator(".xb-mark-original").click();
+    await page.waitForFunction(()=>document.querySelector(".photo-viewer img")?.naturalWidth);
+    assert.equal(await page.$eval(".photo-viewer img",e=>e.getAttribute("src")),"/assistant-api/learning/practice/photos/mock");
+    assert.ok(photoRequests.slice(beforeToggle.length).every(query=>query===""),"HD may reuse the original just used to save the JPEG");
+    await page.keyboard.press("Escape");
+    await page.waitForSelector(".photo-viewer",{hidden:true});
+    assert.ok(await page.$(".practice-dialog[open]"));
     assert.equal((await page.$$(".xb-paper-marks figure b")).length,0);
     assert.equal((await page.$$(".xb-paper-key")).length,0);
     // A page without any safe anchor must still show and save all verdicts.

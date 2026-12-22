@@ -4,10 +4,11 @@ import { useCallback, useEffect, useRef, useState, type ReactNode, type ImgHTMLA
 import { createPortal } from "react-dom";
 import { X, ZoomIn, ZoomOut } from "lucide-react";
 
-export function PhotoPreviewButton({ src, alt, label, children, className = "text-button" }: {
+export function PhotoPreviewButton({ src, alt, label, children, className = "text-button", original = false }: {
   src: string;
   alt: string;
   label?: string;
+  original?: boolean;
   children: ReactNode;
   className?: string;
 }) {
@@ -17,14 +18,14 @@ export function PhotoPreviewButton({ src, alt, label, children, className = "tex
   return <>
     <button type="button" ref={trigger} className={className} aria-label={label} aria-haspopup="dialog"
       onClick={() => setOpen(true)}>{children}</button>
-    {open && createPortal(<PhotoPreview src={src} alt={alt} close={() => {
+    {open && createPortal(<PhotoPreview src={src} alt={alt} original={original} close={() => {
       setOpen(false);
       trigger.current?.focus({ preventScroll: true });
     }} />, document.body)}
   </>;
 }
 
-function PhotoPreview({ src, alt, close }: { src: string; alt: string; close: () => void }) {
+function PhotoPreview({ src, alt, original, close }: { src: string; alt: string; original: boolean; close: () => void }) {
   const dialog = useRef<HTMLDialogElement>(null);
   const closeButton = useRef<HTMLButtonElement>(null);
   useEffect(() => {
@@ -50,7 +51,7 @@ function PhotoPreview({ src, alt, close }: { src: string; alt: string; close: ()
         <X size={20} aria-hidden="true" />关闭照片
       </button>
     </header>
-    <PhotoPreviewContent src={src} alt={alt}/>
+    {original ? <PhotoStage key={src} src={src} alt={alt}/> : <PhotoPreviewContent src={src} alt={alt}/>}
   </dialog>;
 }
 

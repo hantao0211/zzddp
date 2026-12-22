@@ -61,10 +61,38 @@ try {
   await toggle();
   await loaded();
   assert.equal(calls.length,4,"reopening should reuse the two loaded previews");
-  await page.locator(".xb-mark-actions button:first-child").click();
-  await page.waitForFunction(()=>!document.querySelector(".xb-mark-photo b"));
-  await loaded();
-  assert.ok(calls.includes("abc-full")&&calls.includes("def-full"));
+  // Toggling marks is a local overlay change, even for a page that fell back from OSS.
+  for(const width of [320,390,768]){
+    await page.setViewport({width,height:844,isMobile:true,hasTouch:true});
+    await page.$eval(".xb-mark-toggle",b=>b.scrollIntoView({block:"start",behavior:"instant"}));
+    const smooth=await page.evaluate(async()=>{
+      const button=document.querySelector(".xb-mark-toggle");
+      const photos=[...document.querySelectorAll(".xb-mark-photo img")];
+      const top=photos[0].getBoundingClientRect().top;
+      for(let i=0;i<10;i++){
+        button.click();
+        await new Promise(requestAnimationFrame);
+        if(!!document.querySelector(".xb-mark-photo b")!==(i%2===1))return "mark visibility";
+        if(photos.some(img=>!img.isConnected||!img.naturalWidth||getComputedStyle(img).visibility!=="visible"))return "blank image";
+        if(Math.abs(photos[0].getBoundingClientRect().top-top)>1)return "page moved";
+      }
+      return "ok";
+    });
+    assert.equal(smooth,"ok","repeated mark switch at "+width);
+    assert.equal(calls.length,4,"switching must not request any photos");
+  }
+  await page.setViewport({width:390,height:844,isMobile:true,hasTouch:true});
+  await page.locator(".xb-mark-toggle").click();
+  await page.waitForSelector(".xb-mark-original");
+  assert.equal(await page.$(".xb-mark-guide, .xb-mark-photo b, .xb-paper-key"),null);
+  await page.locator(".xb-mark-original").click();
+  await page.waitForFunction(()=>document.querySelector(".photo-viewer img")?.naturalWidth);
+  assert.deepEqual(calls.slice(4),["abc-full"],"opening HD fetches the chosen page only");
+  await page.keyboard.press("Escape");
+  await page.waitForSelector(".photo-viewer",{hidden:true});
+  await page.locator(".xb-mark-toggle").click();
+  await page.waitForSelector(".xb-mark-photo b");
+  assert.equal(calls.length,5);
   assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth),390);
   room.answers=false;
   sheet.hasUncertain=false;

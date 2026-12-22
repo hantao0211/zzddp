@@ -4,7 +4,7 @@ import {PracticeSourceLinks} from "./practice-sources";
 import {SolutionStatus,SolutionText,type Solutions} from "./practice-solutions";
 import {QuestionText} from "./question-layout";
 import {formatPracticeQuestionText} from "@/domain/practice-question-text";
-import {StudyImage} from "./photo-preview";
+import {PhotoPreviewButton,StudyImage} from "./photo-preview";
 import {previewSources} from "@/services/photo-source";
 import {practiceTargets} from "@/domain/practice-parts";
 import type {PracticeView,PracticePart} from "@/domain/practice";
@@ -30,8 +30,8 @@ type MarkPhoto = {id:string;src:string;roomPage?:RoomPage};
 // Reuse the loaded image only while its authorized page descriptor is in RoomPaperCache.
 // The OSS response is no-store and cannot be fetched into a canvas across origins.
 const roomPreviews = new WeakMap<RoomPage,HTMLImageElement>();
-function RoomPreview({page,src,alt,onFailure}:{
-  page:RoomPage;src:string;alt:string;onFailure:(message:string)=>void
+function RoomPreview({page,src,alt}:{
+  page:RoomPage;src:string;alt:string
 }){
   const slot=useRef<HTMLDivElement>(null);
   useEffect(()=>{
@@ -44,13 +44,13 @@ function RoomPreview({page,src,alt,onFailure}:{
     image.onerror=()=>{
       roomPreviews.delete(page);
       if(image.getAttribute("src")!==local)image.src=local;
-      else onFailure("照片加载失败，请重新打开原卷。");
+      else image.dataset.failed="true";
     };
     image.onload=()=>{image.dataset.loaded="true";roomPreviews.set(page,image);};
     if(!cached)image.src=local+"&delivery=study";
     slot.current!.appendChild(image);
     return ()=>{image.onload=null;image.onerror=null;image.remove();};
-  },[page,src,alt,onFailure]);
+  },[page,src,alt]);
   return <div ref={slot}/>;
 }
 
@@ -126,16 +126,22 @@ export function MarkedPaper({id:sheetId,photos,answers,questionIds,solutions}:{
   return <div className="xb-paper-marks">
     {photos.map((p,i)=><div key={p.id}>
       <div className="xb-mark-actions">
-        {i===0&&<button type="button" className="button secondary" onClick={()=>{setNote("");setMarked(!marked);}}>{marked?"查看原图":rows.length?"显示批改":"返回预览"}</button>}
-        {marked&&rows.length>0&&
-          <button type="button" className="button secondary xb-mark-save" onClick={()=>void saveImage(i)}>保存第 {i+1} 张批改图</button>}
+        {i===0&&rows.length>0&&<button type="button" className="button secondary xb-mark-toggle"
+          onClick={()=>{setNote("");setMarked(value=>!value);}}>{marked?"隐藏批改":"显示批改"}</button>}
+        {marked&&rows.length>0
+          ? <button type="button" className="button secondary xb-mark-save" onClick={()=>void saveImage(i)}>保存第 {i+1} 张批改图</button>
+          : <PhotoPreviewButton original className="button secondary xb-mark-original" src={p.src}
+              alt={"答卷第"+(i+1)+"张原图"} label={"查看第"+(i+1)+"张高清原图"}>查看高清原图</PhotoPreviewButton>}
       </div>
       <figure>
         <div className="xb-mark-photo">
-          {marked&&p.roomPage
-            ? <RoomPreview page={p.roomPage} src={p.src} alt={"答卷第"+(i+1)+"张"} onFailure={setNote}/>
-            : <StudyImage key={marked?"preview":"full"} loading="lazy" onLoad={e=>{e.currentTarget.dataset.loaded="true";}} alt={"答卷第"+(i+1)+"张"} src={marked?previewSources(p.src).src:p.src}
-                onError={()=>setNote("照片加载失败，请重新打开原卷。")}/>}
+          {/* Keep the decoded page mounted. Only explicit zoom or export needs the original. */}
+          {p.roomPage
+            ? <RoomPreview page={p.roomPage} src={p.src} alt={"答卷第"+(i+1)+"张"}/>
+            : <StudyImage key={p.src} loading="lazy" onLoad={e=>{e.currentTarget.dataset.loaded="true";}} alt={"答卷第"+(i+1)+"张"} src={previewSources(p.src).src}
+                onError={e=>{e.currentTarget.dataset.failed="true";}}/>}
+          <span className="xb-page-loading" role="status">正在加载第 {i+1} 张答卷…</span>
+          <span className="xb-page-error" role="alert">照片加载失败，请重新打开原卷。</span>
           {marked&&rows.map(({mark,label,detail,verdict})=>mark?.photo===p.id&&
             <b key={label} data-part={detail || undefined} data-verdict={verdict} aria-label={label+" "+ink[verdict].name}
               style={{left:mark.x/10+"%",top:mark.y/10+"%",color:ink[verdict].color}}>{ink[verdict].symbol}

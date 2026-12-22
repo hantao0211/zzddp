@@ -272,10 +272,14 @@
 .xb-scan-upload input { margin-top:10px; }
 .xb-scan-upload .practice-photo-grid img { width:100%; max-height:140px; object-fit:contain; }
 .xb-mark-actions {display:flex;align-items:center;gap:6px;flex-wrap:wrap}
-.xb-mark-actions .button {width:auto;min-height:42px;padding-inline:10px}
-.xb-mark-actions .xb-mark-save {margin-inline-start:auto}
+.xb-mark-actions .button {width:auto;min-height:44px;padding:7px 10px;font-size:14px}
+.xb-mark-actions :is(.xb-mark-save,.xb-mark-original) {margin-inline-start:auto}
 .xb-paper-marks figure { position:relative; margin:12px 0; container-type:inline-size; }
 .xb-mark-photo {position:relative}
+.xb-page-loading,.xb-page-error {position:absolute;inset:12px 0 auto;text-align:center;color:var(--muted);font-size:14px}
+.xb-page-error,.xb-mark-photo:has(img[data-loaded],img[data-failed]) .xb-page-loading {display:none}
+.xb-mark-photo:has(img[data-failed]) .xb-page-error {display:block}
+.xb-mark-photo img:not([data-loaded]) {visibility:hidden}
 /* Reserve page space during a slow download so that marks cannot pile up over the controls. */
 .xb-mark-photo:has(img:not([data-loaded])) img {aspect-ratio:3/4;object-fit:contain}
 .xb-mark-photo:not(:has(img[data-loaded])) b {visibility:hidden}
