@@ -388,7 +388,7 @@ export function HomeworkApp({ onDemo, onDateChange, active=true }: { onDemo: () 
         {tab === "today" && <div className="hw-checklist-section"><section className="card hw-task-card"><div className="section-heading"><h2><ClipboardList size={21} /> 作业清单</h2>{tasks.length > 0 && <small className="hw-task-count">共 {tasks.length} 项作业</small>}<button className="text-button study-edit-list" onClick={() => setMemoEdit({})}><Pencil size={15} />修改清单</button></div>{!tasks.length ? <div className="hw-empty"><BookOpen size={38} /><h3>{report?.familyNotes.some(n=>n.removed&&n.current!==false)?"当天没有家庭作业":snapshot?.uploads.some((u) => u.kind === "memo") ? "正在等待清晰的作业清单" : "从一张备忘录开始"}</h3><p>{report?.familyNotes.some(n=>n.removed&&n.current!==false)?"可在修改清单中恢复已移除的条目，原始备忘录和照片保留。":<>不用手动填写科目或任务。<br />已经上传的作业会保留，备忘录识别后自动关联。</>}</p></div> : <div className="hw-tasks">{tasks.map((task) => {
           const status = taskListStatus(task, snapshot);
           return <button type="button" key={task.id} className="hw-task hw-record-row" aria-haspopup="dialog" onClick={()=>setRowStatusId(task.id)}>
-            <span className="hw-record-main"><small><SubjectBadge subject={task.subject} /></small><strong>{task.inferredMeaning?.displayTitle || task.title}</strong></span>
+            <span className="hw-record-main"><strong><SubjectBadge subject={task.subject} /> {task.inferredMeaning?.displayTitle || task.title}</strong></span>
             <StatusIndicator kind={status.kind} className="hw-task-status">{status.label}</StatusIndicator>
             <ChevronRight className="hw-record-arrow" size={15} aria-hidden="true"/>
           </button>;

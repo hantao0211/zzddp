@@ -96,6 +96,14 @@ try {
     assert.equal(labels.length,3);
     assert.ok(labels.every(b=>b.inline && b.width===labels[0].width && b.width<48),JSON.stringify(labels));
   }
+  await page.locator("button::-p-text(15分钟小练习)").click();
+  await page.locator('.homework-navigation button[data-filter="today"]').click();
+  await page.waitForSelector(".hw-task .subject-badge");
+  assert.ok(await page.$$eval(".hw-task .subject-badge",badges=>badges.length===3 && badges.every(b=>{
+    const range=document.createRange();
+    range.selectNodeContents(b.parentElement.lastChild);
+    return range.getClientRects()[0].top<b.getBoundingClientRect().bottom;
+  })));
   homeReport=null;
   console.log("Home subject labels stay compact beside short and long titles");
   // Browse calendar days (including an empty day), then save on the selected day.
