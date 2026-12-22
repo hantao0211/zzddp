@@ -1,4 +1,5 @@
 "use client";
+import { SubjectBadge } from "@/components/subject-badge";
 import {QuestionText, QuestionAnswers, QuestionInline} from "./question-layout";
 import { useEffect, useRef, useState, type FormEvent } from "react";
 import { BookOpen, Check, ChevronRight, Clock3, FileImage, MessageCircle, Pencil, Plus, RotateCw, ScanLine } from "lucide-react";
@@ -68,14 +69,14 @@ export function ExamWorkspace({detail,canManage,busy,act,notify,openMistakes,put
   return <div className="exam-workspace">
     {detail.uploadNote&&<section className="exam-upload-note"><strong>本卷说明</strong><p>{detail.uploadNote}</p></section>}
     <div className={"exam-overview"+(exam.done<exam.pages?" is-partial":"")}><div><strong>{counts.wrong?"已收录 "+counts.wrong+" 道错题":exam.done===exam.pages?"已整理 "+counts.all+" 道题":"已整理 "+exam.done+" / "+exam.pages+" 页"}</strong>
-      <small>{[exam.subject,exam.grade&&exam.grade+"年级",examDateLabel(exam.date,detail.uploadedAt)].filter(Boolean).join(" · ")||"共 "+exam.pages+" 页"}</small></div>
+      <small><SubjectBadge subject={exam.subject} /> {[exam.grade&&exam.grade+"年级",examDateLabel(exam.date,detail.uploadedAt)].filter(Boolean).join(" · ")||"共 "+exam.pages+" 页"}</small></div>
       {counts.wrong>0&&<button className="text-button" onClick={openMistakes}><BookOpen size={15}/>错题本</button>}</div>
     <details className="exam-meta-panel"><summary>试卷资料</summary>
       {meta?<form className="exam-form" onSubmit={e=>{e.preventDefault();const value=readMeta(new FormData(e.currentTarget));act(async()=>{
         await homeworkRequest("/practice/exams/"+exam.id,{method:"PATCH",headers:{"Content-Type":"application/json"},body:JSON.stringify({previous:meta,meta:value})});setMeta(null);notify("试卷资料已保存。");
       });}}><PaperFields meta={meta}/><div className="exam-tools"><button type="button" className="text-button" onClick={()=>setMeta(null)}>取消</button><button className="button primary compact" disabled={busy}>保存试卷资料</button></div></form>:
       <><p>{[exam.title,exam.kind,exam.semester&&(exam.semester===1?"上学期":"下学期"),exam.scope&&(exam.scope==="curricular"?"课内":"课外"),exam.unit,exam.score!=null&&"得分 "+exam.score,exam.maximum!=null&&"满分 "+exam.maximum].filter(Boolean).join(" · ")||"试卷资料待补充"}</p>{canManage&&<button className="text-button" onClick={()=>{const {id,pages,done,status,...value}=exam;setMeta(value);}}><Pencil size={15}/>补充或修改试卷资料</button>}</>}
-      {!!detail.savedChecks?.length&&<div className="exam-check"><strong>已沿用的读图方法</strong>{detail.savedChecks.map(c=><div key={c.id} className="exam-tools"><span>{c.subject} · {c.method ?? examReadingChecks[c.check]}</span>{canManage&&<button className="text-button" disabled={busy} onClick={()=>act(async()=>{await homeworkPost(pagePath(c.pageId)+"/learn",{id:c.id,enabled:false});notify("这条方法已停用。");})}>停用</button>}</div>)}</div>}
+      {!!detail.savedChecks?.length&&<div className="exam-check"><strong>已沿用的读图方法</strong>{detail.savedChecks.map(c=><div key={c.id} className="exam-tools"><span><SubjectBadge subject={c.subject} /> {c.method ?? examReadingChecks[c.check]}</span>{canManage&&<button className="text-button" disabled={busy} onClick={()=>act(async()=>{await homeworkPost(pagePath(c.pageId)+"/learn",{id:c.id,enabled:false});notify("这条方法已停用。");})}>停用</button>}</div>)}</div>}
     </details>
     {!!counts.excluded&&<p className="reading-muted">{counts.excluded} 道题已划去，不计入错题和正确率。</p>}
     <div className="exam-filters" aria-label="题目筛选">{(["all","uncertain","wrong"] as const).map(k=><button key={k} aria-pressed={filter===k} onClick={()=>setFilter(k)}>{({all:"全部",uncertain:"待核对",wrong:"错题"})[k]} {counts[k]}</button>)}</div>

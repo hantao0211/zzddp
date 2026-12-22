@@ -1,4 +1,5 @@
 "use client";
+import { SubjectBadge } from "@/components/subject-badge";
 import {QuestionText, QuestionNote} from "./question-layout";
 import {StudyImage} from "./photo-preview";
 import {RewardAmount} from "./reward-amount";
@@ -113,7 +114,7 @@ export function PracticeCenter({active=true,openSource}:{active?:boolean;openSou
            const existing=available.find(p=>p.subject===s.subject&&p.date===data.today);
            const retry=parent&&existing?.retryAllowed&&!existing.paper;
            return <article key={s.subject}>
-             <h3>{s.subject}</h3>
+             <h3><SubjectBadge subject={s.subject} /></h3>
              <div>{s.curricular} 道课内错题{s.unknown>0&&<small>{s.unknown} 道待分类</small>}</div>
              <button className="button primary" disabled={busy||!existing&&(!s.curricular||!data.profile)}
                onClick={()=>{
@@ -181,7 +182,7 @@ function SheetRow({item:p,open}:{item:PracticeView;open:()=>void}){
    location, pending&&blank.length?"有未答":""].filter(Boolean).join(" · "):"";
  return <button type="button" className="practice-history-row" data-status={state} aria-haspopup="dialog" onClick={open}>
    <span className="practice-sheet-meta">
-     <b>{p.subject}</b><span>{p.date} · {sheetCode(p.id)}</span>
+     <SubjectBadge subject={p.subject} /><span>{p.date} · {sheetCode(p.id)}</span>
      <span className={room.sheetState} data-state={state}>{status}</span>
    </span>
    <strong>{p.paper?.title || [p.profileLabel,p.subject+"课内小练习"].filter(Boolean).join(" · ")}</strong>
@@ -274,7 +275,7 @@ function PracticeDetail({item:p,parent,close,refresh,rewardRules,offer}:{offer:P
  return <dialog ref={ref} className="reading-dialog practice-dialog" aria-labelledby="practice-detail-title" onCancel={e=>{e.preventDefault();if(!busy)close();}}>
    <header>
      <h2 id="practice-detail-title" tabIndex={-1}>
-       {p.subject} · 课内小练习
+       <SubjectBadge subject={p.subject} /> 课内小练习
        <small>卷号 {sheetCode(p.id)}</small>
      </h2>
      <div className="practice-detail-tools">

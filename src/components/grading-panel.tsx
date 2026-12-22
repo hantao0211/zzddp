@@ -1,4 +1,5 @@
 "use client";
+import { SubjectBadge } from "@/components/subject-badge";
 import {QuestionText, QuestionAnswers, QuestionNote, QuestionInline} from "./question-layout";
 import type { Selections } from "./mistake-advanced-filters";
 import { GradingPageNote } from "./grading-page-note";
@@ -69,7 +70,7 @@ export function QuestionCard({ showChat = true, question, date, subject, title, 
     </div>}
     {preview && !usingReading && !preview.adoptedStage && (!detailMode || tab === "review") && <GradeReviewPreview key={preview.id} preview={preview} canConfirm={canConfirm} />}
     {(!detailMode || tab === "result") && <Explanation detailMode={detailMode} label={(q.verdict === "uncertain" || q.verdict === "passedWithNote") && readings.length ? "查看复核记录" : "查看详情"}>
-      {!detailMode && <p className="grade-source">{date} · {subject}{title && ` · ${title}`}</p>}
+      {!detailMode && <p className="grade-source"><SubjectBadge subject={subject} /> {date}{title && ` · ${title}`}</p>}
       <QuestionText className="grade-stem" text={q.question} answer={q}/>
       <GradingRecheckFailures question={q}/>
       <QuestionAnswers wrong={q.verdict==="wrong"} student={{
@@ -202,7 +203,7 @@ export function GradingPanel({ date, canManage = true, focusFailures = false }: 
     {!data ? <p>正在读取批改记录…</p> : !data.summary.enabled ? <p>自动批改尚未启用。</p> : <>
       <GradingFilters value={filter} onChange={chooseFilter} summary={data.summary} ungraded={ungradedPages.length} />
       {canManage && data.archivedPages?.map(p=><article key={p.pageId}>
-        <strong>{p.subject} · {p.title}</strong><p>这页有历史批改，当前清单里还没有题卡。</p>
+        <strong><SubjectBadge subject={p.subject} /> {p.title}</strong><p>这页有历史批改，当前清单里还没有题卡。</p>
         <PhotoPreviewButton src={pagePhotoUrl(p.pageId,"full")} alt={p.title+"原图"}>查看原图</PhotoPreviewButton>
         <button type="button" className="button secondary" disabled={retrying} onClick={async()=>{
           setRetrying(true);try{await homeworkPost("/grading/restore-page",{date,pageId:p.pageId});setData(await homeworkRequest(`/grading?date=${date}`));setError("");}
@@ -213,7 +214,7 @@ export function GradingPanel({ date, canManage = true, focusFailures = false }: 
       {!!batches.length && <h3 ref={listHeading} tabIndex={-1} className="grade-list-caption">{filter === "ungraded" ? `未批改 · ${ungradedPages.length}页` : isCategory ? `只看${filterLabels[filter]} · ${shownCount}题` : `${filter === "all" ? "全部题目" : "需要留意"} · ${shownCount}题`}</h3>}
       {!!batches.length && !rows.length && <p className="grade-filter-empty">{filter === "ungraded" ? "暂无未批改的页面。" : filter === "feedback" ? "暂无点评。" : isCategory ? `暂无${filterLabels[filter]}的题目。` : "当前没有需要留意的题。"}</p>}
       {groups.map(group => <section key={group.rows[0].batch.id} className="grade-assignment" aria-label={group.subject+" · "+group.title}>
-        <h4 className="grade-list-group"><span>{group.subject}</span>{group.title}</h4>
+        <h4 className="grade-list-group"><SubjectBadge subject={group.subject} />{group.title}</h4>
         {group.rows.map(({batch,question}) => {
           const q = question && gradingDisplayQuestion(question);
           const status = q && isSignatureRecord(q) ? "签名记录" : q ? filterLabels[q.verdict] : pageStatus(batch);
@@ -235,7 +236,7 @@ export function GradingPanel({ date, canManage = true, focusFailures = false }: 
         requestAnimationFrame(() => (opener.current?.isConnected ? opener.current : listHeading.current)?.focus({preventScroll:true}));
       }} position={selectedIndex} count={navigation.current.length} move={index => setSelected(navigation.current[index])} itemKey={JSON.stringify(selected)}>
         {selectedBatch && (selectedQuestion || !selected.questionId) ? <>
-          <p className="grade-detail-source">{date.replaceAll("-","/")} · {selectedBatch.subject} · {selectedBatch.title}</p>
+          <p className="grade-detail-source"><SubjectBadge subject={selectedBatch.subject} /> {date.replaceAll("-","/")} · {selectedBatch.title}</p>
           <GradingRuleEvidence rules={selectedBatch.ruleUses}/>
           {selectedBatch.rulesChanged && <div className="grade-explanation">
             <small>这页批改后，家庭约定有更新。</small>
@@ -338,7 +339,7 @@ function MistakeScopeEditor({ item, close, saved }: {
       <p><strong>{summary.title}</strong></p>
       {summary.preview && <p className="reading-muted">{summary.preview}</p>}
       <p className="mistake-origin">{mistakeSourceLabel(item)}</p>
-      <p className="reading-muted">{item.date} · {item.subject}</p>
+      <p className="reading-muted"><SubjectBadge subject={item.subject} /> {item.date}</p>
       <label>本题归属
         <select value={scope} disabled={busy} onChange={event => setScope(LearningScopeSchema.parse(event.target.value))}>
           {LearningScopeSchema.options.map(value => <option key={value} value={value}>{scopeLabels[value]}</option>)}
@@ -466,7 +467,7 @@ export function MistakeBook({ canManage = false, initialReview = false }: { canM
           <span className="mistake-summary">
             <strong>{summary.title}</strong>
             {summary.preview && <span className="mistake-stem-preview">{summary.preview}</span>}
-            <small>{item.lastDate || "日期待补充"} · {item.subject}{sortField === "occurrences" && ` · 收录${item.occurrences}次`}{item.tags?.form[0]&&item.tags.form[0]!=="待分类"?" · "+item.tags.form[0]:""}</small>
+            <small><SubjectBadge subject={item.subject} /> {item.lastDate || "日期待补充"}{sortField === "occurrences" && ` · 收录${item.occurrences}次`}{item.tags?.form[0]&&item.tags.form[0]!=="待分类"?" · "+item.tags.form[0]:""}</small>
           </span>
           <ChevronRight size={18} aria-hidden="true" />
         </button>
@@ -484,7 +485,7 @@ export function MistakeBook({ canManage = false, initialReview = false }: { canM
         setOpenId(null);
         requestAnimationFrame(() => (opener.current?.isConnected ? opener.current : heading.current)?.focus({preventScroll:true}));
       }}>
-      <p className="grade-detail-source">{selected.date || "日期待补充"} · {selected.subject} · {mistakeSourceLabel(selected)}</p>
+      <p className="grade-detail-source"><SubjectBadge subject={selected.subject} /> {selected.date || "日期待补充"} · {mistakeSourceLabel(selected)}</p>
         <QuestionCard key={selected.id} detailMode question={selected.question} date={selected.date} subject={selected.subject} pageId={selected.pageId} imageUrl={selected.imageUrl} displayLabel={mistakeQuestionSummary(selected.question).title} />
         <QuestionTags key={selected.id} item={selected} canManage={canManage} saved={()=>setRevision(n=>n+1)}/>
         {selected.retest && <p className="mistake-retest">复测{selected.retest.rounds}轮 · 已判定{selected.retest.attempts}题 · 通过率{selected.retest.passRate === null ? "暂无" : `${selected.retest.passRate}%`}{selected.retest.uncertain ? ` · ${selected.retest.uncertain}题待确认` : ""}{selected.retest.blank ? ` · ${selected.retest.blank}题未作答` : ""}{selected.retest.lastDate ? ` · 最近${selected.retest.lastDate}` : ""}。通过率只统计已确认的对错。</p>}

@@ -1,4 +1,5 @@
 "use client";
+import { SubjectBadge, SubjectBadges } from "@/components/subject-badge";
 import { useEffect, useRef, useState } from "react";
 import { Copy, Eye, KeyRound, Plus, Printer, RefreshCw, Link2, Pencil, Ban, RotateCcw } from "lucide-react";
 import type { RoomAdmin } from "@/domain/practice-room";
@@ -172,7 +173,7 @@ export function RoomAdminPanel({pending}:{pending?:string}){
       <div className={css.line}><h3>{r.name}</h3><strong>{r.revoked?"已撤销":r.ends<data.today?"已到期":r.starts>data.today?"未生效":"剩余 "+r.available+" / "+r.total+" 份"}</strong></div>
       <p className={css.validity}><span>{r.starts} 至 {r.ends}</span>
         {!r.revoked&&<button type="button" disabled={busy} onClick={()=>editDates(r.id)}><Pencil size={14}/>修改有效期</button>}
-        <span>{r.subjects.join("、")}</span> {r.reserved>0&&" · 出题中 "+r.reserved+" 份"}</p>
+        <span><SubjectBadges subjects={r.subjects} /></span> {r.reserved>0&&" · 出题中 "+r.reserved+" 份"}</p>
       {!r.revoked&&<>
         <div className={css.passwordRow}>
           <strong><KeyRound size={17}/> 托班密码</strong>
@@ -193,11 +194,11 @@ export function RoomAdminPanel({pending}:{pending?:string}){
         <details><summary>分享家里已有的题单 · 不扣额度</summary>
           {data.family.filter(s=>r.subjects.includes(s.subject)&&(s.state!=="expired"||r.sheets.some(x=>x.id===s.id))).map(s=><label className={css.line} key={s.id}>
             <input type="checkbox" disabled={busy} checked={r.sheets.some(x=>x.id===s.id)} onChange={e=>void save({action:"share",id:r.id,task:s.id,enabled:e.target.checked})}/>
-            {s.date} · {s.subject} · {sheetCode(s.id)}　{s.title}{s.state==="expired"&&" · 已过期"}</label>)}
+            <SubjectBadge subject={s.subject} /> {s.date} · {sheetCode(s.id)}　{s.title}{s.state==="expired"&&" · 已过期"}</label>)}
           {!data.family.some(s=>r.subjects.includes(s.subject)&&(s.state!=="expired"||r.sheets.some(x=>x.id===s.id)))&&<p>暂时没有可分享的题单。</p>}
         </details>
       </>}
-      <details><summary>题单记录 · {r.sheets.length} 份</summary>{r.sheets.map(s=><p key={s.id}>{s.date} · {s.subject} · {sheetCode(s.id)} · {s.state==="expired"?"已过期":s.shared?"家庭分享":s.state==="failed"?"生成失败，未扣额度":s.title||"生成中"}</p>)}</details>
+      <details><summary>题单记录 · {r.sheets.length} 份</summary>{r.sheets.map(s=><p key={s.id}><SubjectBadge subject={s.subject} /> {s.date} · {sheetCode(s.id)} · {s.state==="expired"?"已过期":s.shared?"家庭分享":s.state==="failed"?"生成失败，未扣额度":s.title||"生成中"}</p>)}</details>
     </article>)}
   </section>;
 }

@@ -287,7 +287,7 @@ try {
     items.splice(0,items.length,...mixed.map((status,i)=>({
       ...old[0],id:(20000000+i)+"-1111-4111-8111-111111111111",status,
       paper:status==="generating"?null:{...old[0].paper,title:i%2?"四年级上册语文课内错题针对性练习（5题，预计14分钟，仅复习来源错题）":"数学运算练习"},
-      subject:i%2?"语文":"数学",rewarded:i===2||i===3?2:0,
+      subject:["数学","语文","英语"][i%3],rewarded:i===2||i===3?2:0,
       result:status==="graded"?{scopeComplete:true,answers:(i===3?["correct","wrong","uncertain","blank"]:["correct","wrong"]).map(verdict=>({verdict}))}:null
     })));
     await page.setViewport({width:390,height:844,isMobile:true,hasTouch:true});
@@ -297,7 +297,12 @@ try {
     await page.waitForSelector('.practice-history-row[data-status="expired"]');
     const sizes=()=>page.evaluate(()=>Array.from(document.querySelectorAll(".practice-history-row")).map(row=>{
       const rect=row.getBoundingClientRect();
-      return {height:rect.height,overflow:row.scrollWidth-row.clientWidth,
+      const badge=row.querySelector(".practice-sheet-meta .subject-badge");
+      const status=row.querySelector(".practice-sheet-meta > :last-child");
+      const bounds=badge.getBoundingClientRect(),state=status.getBoundingClientRect();
+      return {subject:badge.textContent,tint:getComputedStyle(badge).backgroundColor,
+        sameLine:bounds.bottom>state.top && bounds.top<state.bottom && bounds.right<state.left,
+        height:rect.height,overflow:row.scrollWidth-row.clientWidth,
         bottom:row.querySelector(".practice-sheet-info")?.getBoundingClientRect().bottom-rect.top};
     }));
     for(const width of [320,390,430,700,768,1024]){
@@ -305,6 +310,11 @@ try {
       await page.evaluate(async()=>{await document.fonts.ready;});
       const cards=await sizes();
       assert.equal(cards.length,6);
+      assert.ok(cards.every(c=>c.sameLine && c.tint!=="rgba(0, 0, 0, 0)"),JSON.stringify(cards));
+      const tints=new Map(cards.map(c=>[c.subject,c.tint]));
+      assert.deepEqual([...tints.keys()].sort(),["数学","英语","语文"]);
+      assert.equal(new Set(tints.values()).size,3);
+      assert.ok(cards.every(c=>c.tint===tints.get(c.subject)));
       assert.ok(cards.every(c=>Math.abs(c.height-cards[0].height)<1 && c.overflow<=1),JSON.stringify(cards));
       assert.ok(cards.every(c=>!c.bottom||Math.abs(c.bottom-cards[0].bottom)<1),JSON.stringify(cards));
       await page.waitForSelector(".practice-pages button:last-child:enabled");

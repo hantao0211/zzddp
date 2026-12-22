@@ -1,4 +1,5 @@
 "use client";
+import { SubjectBadge } from "@/components/subject-badge";
 import { useRef, useState } from "react";
 import { PhotoActions, PhotoInput } from "./photo-input";
 import { X, Camera, CheckCircle2, CircleAlert, Images, LoaderCircle, Upload } from "lucide-react";
@@ -134,7 +135,7 @@ export function ScanUpload({items,submit,lookup,selected,trialId,sheets,onResult
       {!target&&<label>选择对应题单<select value="" onChange={e=>setTarget(items.find(s=>s.id===e.target.value))}>
         <option value="">请选择</option>{items.map(s=><option key={s.id} value={s.id}>{s.id===trialId?"测试练习（仅供演示） · ":""}{s.date} · {s.subject} · {sheetCode(s.id)}</option>)}
       </select></label>}
-      {target&&<b>{target.id===trialId?"测试练习 · ":""}{target.subject} · {target.date} · 卷号 {sheetCode(target.id)}</b>}
+      {target&&<b>{target.id===trialId?"测试练习 · ":""}<SubjectBadge subject={target.subject} /> {target.date} · 卷号 {sheetCode(target.id)}</b>}
       {target&&target.id===trialId&&<p>测试卷将调用 AI 真实批改，按现有预算计费。只保留本次结果，不发奖励。</p>}
       <div className="practice-photo-grid">{photos.map((p,i)=><div key={i}>
         <img src={"data:image/jpeg;base64,"+p.image} alt={"第"+(i+1)+"张答卷"}/>

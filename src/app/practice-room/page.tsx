@@ -1,4 +1,5 @@
 "use client";
+import { SubjectBadge } from "@/components/subject-badge";
 import {QuestionText, QuestionAnswers, QuestionNote} from "@/components/question-layout";
 import { useEffect, useRef, useState } from "react";
 import { BookOpen, KeyRound, LogOut, Printer, RefreshCw, Sprout, Plus, Footprints, ChevronDown, FlaskConical, Check, X, Minus, CircleHelp } from "lucide-react";
@@ -232,7 +233,7 @@ export default function RoomPage(){
       {!room.sheets.length&&<p>还没有题单，点「申请题单」选择科目。</p>}
       {visible.map(s=><article key={s.id} className={css.sheet}>
         <button className={css.sheetToggle} aria-expanded={openId===s.id} onClick={()=>setExpanded(openId===s.id?"":s.id)}>
-          <span className={css.line}><small>{s.subject} · {s.date} · <span aria-label="卷号">{sheetCode(s.id)}</span>{s.shared&&" · 家长分享"}</small>
+          <span className={css.line}><small><SubjectBadge subject={s.subject} /> {s.date} · <span aria-label="卷号">{sheetCode(s.id)}</span>{s.shared&&" · 家长分享"}</small>
             <span className={css.sheetState} data-state={s.hasUncertain?"review":s.firstBlank?"blank":s.state==="review"?"done":s.state}>{s.hasUncertain?"待核对":s.firstBlank?"有未答":labels[s.state]}</span></span>
           <span className={css.sheetTitle}><strong>{s.title||"15分钟练习"}</strong><ChevronDown size={18}/></span>
           {s.firstReview&&<small>{s.firstReview}待核对</small>}

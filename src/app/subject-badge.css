@@ -1,0 +1,24 @@
+.subject-badge {
+  display: inline-block;
+  vertical-align: middle;
+  flex: none;
+  padding: 2px 8px;
+  border-radius: 7px;
+  background: var(--field-bg);
+  color: var(--ink);
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, currentColor 20%, transparent);
+  font-size: .8125rem;
+  font-weight: 650;
+  line-height: 1.45;
+  white-space: nowrap;
+}
+.subject-badge + .subject-badge { margin-inline-start: 4px; }
+.subject-badge[data-subject="语文"] { color: #8a304e; background: #ffe6ed; }
+.subject-badge[data-subject="数学"] { color: #583689; background: #f4edff; }
+.subject-badge[data-subject="英语"] { color: #176153; background: #daf6eb; }
+
+@media screen and (prefers-color-scheme: dark) {
+  .subject-badge[data-subject="语文"] { color: #ffd1df; background: #5a2e40; }
+  .subject-badge[data-subject="数学"] { color: #e5d6ff; background: #43305e; }
+  .subject-badge[data-subject="英语"] { color: #b6f5de; background: #19483e; }
+}

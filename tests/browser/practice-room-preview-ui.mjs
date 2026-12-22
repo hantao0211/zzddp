@@ -38,6 +38,7 @@ try {
   await page.setViewport({width:390,height:844,isMobile:true,hasTouch:true});
   await page.goto(origin+"/practice-room/");
   const sheetButton=await page.waitForSelector("article button[aria-expanded]");
+  assert.equal(await sheetButton.evaluate(b=>b.querySelector(".subject-badge")?.textContent),sheet.subject);
   if(await sheetButton.evaluate(b=>b.getAttribute("aria-expanded")!=="true"))await sheetButton.click();
   const toggle=()=>page.locator(".xb-room-original > button").click();
   const loaded=()=>page.waitForFunction(()=>{

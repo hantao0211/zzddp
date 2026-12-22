@@ -1,3 +1,4 @@
+import { SubjectBadge, SubjectBadges } from "@/components/subject-badge";
 import { useState, type ReactNode } from "react";
 import { ChevronLeft, ChevronRight, FolderOpen } from "lucide-react";
 import type { UploadView } from "@/domain/homework";
@@ -21,9 +22,9 @@ export function HomeworkUploadList({ title, uploads, filtered, open, status, chi
       const subject = upload.subjects.join("、");
       const name = upload.kind === "memo" ? "作业备忘录" : upload.target?.title || (subject ? subject + "作业" : "作业照片");
       const time = Date.parse(upload.createdAt);
-      const metadata = [upload.target?.subject || (upload.kind === "memo" ? subject : ""), upload.files.length + " 个原件", Number.isFinite(time) ? uploadTime.format(time) : ""];
+      const metadata = [upload.files.length + " 个原件", Number.isFinite(time) ? uploadTime.format(time) : ""];
       return <button key={upload.id} type="button" className="hw-file-row hw-record-row" aria-haspopup="dialog" onClick={() => open(upload.id)}>
-        <span className="hw-record-main"><strong>{name}</strong><small>{metadata.filter(Boolean).join(" · ")}</small></span>
+        <span className="hw-record-main"><strong>{name}</strong><small>{upload.target?.subject ? <SubjectBadge subject={upload.target.subject} /> : upload.kind === "memo" && <SubjectBadges subjects={upload.subjects} />} {metadata.filter(Boolean).join(" · ")}</small></span>
         {status(upload)}<ChevronRight className="hw-record-arrow" size={15} aria-hidden="true"/>
       </button>;
     })}

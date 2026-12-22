@@ -1,4 +1,5 @@
 "use client";
+import { SubjectBadge } from "@/components/subject-badge";
 import { examDateLabel } from "@/domain/exam-date";
 import { BackLabel } from "./back-label";
 import { useEffect, useRef, useState } from "react";
@@ -35,9 +36,9 @@ function ExamRow({exam,open}:{exam:ArchiveItem;open:(id:string)=>void}){
   const running=exam.status==="整理中", stopped=exam.status==="识读未完成";
   const label=running?"正在识读":stopped?"识读已停止":exam.status;
   const progress=exam.status!=="已整理" && exam.pages>1 && ("共"+exam.pages+"页，已完成"+exam.done+"页");
-  const info=[examDateLabel(exam.date,exam.uploadedAt),exam.subject,progress,stopped&&exam.firstFailedPage&&("第"+exam.firstFailedPage+"页未读完")].filter(Boolean).join(" · ");
+  const info=[examDateLabel(exam.date,exam.uploadedAt),progress,stopped&&exam.firstFailedPage&&("第"+exam.firstFailedPage+"页未读完")].filter(Boolean).join(" · ");
   return <button data-exam-id={exam.id} className={`exam-line exam-status-row status-${tone}`} onClick={()=>open(exam.id)}>
-    <span className="exam-row-info"><strong>{exam.title||"已批试卷"}</strong>{info&&<small>{info}</small>}</span>
+    <span className="exam-row-info"><strong>{exam.title||"已批试卷"}</strong>{(exam.subject||info)&&<small><SubjectBadge subject={exam.subject} /> {info}</small>}</span>
     <span className="exam-row-state">{running?<ExamScanIcon/>:<Icon size={16} aria-hidden="true"/>}{label}<ChevronRight size={14} aria-hidden="true"/></span>
   </button>;
 }

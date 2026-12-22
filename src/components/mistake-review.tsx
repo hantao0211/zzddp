@@ -1,4 +1,5 @@
 "use client";
+import { SubjectBadge } from "@/components/subject-badge";
 import {QuestionText, QuestionAnswers, QuestionNote} from "./question-layout";
 import {useEffect,useRef,useState} from "react";
 import {createPortal,flushSync} from "react-dom";
@@ -157,7 +158,7 @@ export function MistakeReview({read,close,filtered}:{read:ReadChunk;close:()=>vo
       !books?<p role="status">正在按知识点整理错题…</p>:!book&&<>
         {(!scope.length||visible?.length)?<p>{filtered?"按当前筛选范围整理。":""}{books.length?"先看例子，弄懂错在哪里，再遮住答案试一试。":"还没有可整理的错题。"}</p>:null}
         {subjects.map(subject=><section className={css.group} key={subject} data-subject={subject}>
-          <h3>{subject}</h3>
+          <h3><SubjectBadge subject={subject} /></h3>
           {visible?.filter(b=>b.subject===subject).map(b=><button key={b.topic} className={css.topic} onClick={()=>open(b)}>
             <BookOpen size={18}/><strong>{b.topic}</strong><span>{b.items.length} 题</span><ChevronRight size={17}/>
           </button>)}
