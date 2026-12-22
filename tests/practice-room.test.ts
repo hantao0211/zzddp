@@ -636,9 +636,15 @@ test("only the submitting room sees the first confirmed blank, with no answer te
   save();
   assert.equal(f.state().sheets[0].firstBlank,"第2题（1）第2空");
   assert.equal(f.state().sheets[0].hasUncertain,true);
+  assert.equal(f.state().sheets[0].firstReview,"第2题（1）第1空");
   assert.doesNotMatch(JSON.stringify(f.state().sheets[0]),/private-key/);
   result.answers[0].verdict="blank";
+  result.answers[0].parts=[{sub:1,blank:1,verdict:"wrong",expectedAnswer:"private-key"},
+    {sub:2,blank:1,verdict:"blank",expectedAnswer:"private-key"}];
   save();
+  assert.equal(f.state().sheets[0].firstBlank,"第2题第2空");
+  assert.equal(f.state().sheets[0].hasUncertain,false);
+  assert.equal(f.state().sheets[0].firstReview,undefined);
   f.store.db.prepare("UPDATE practice_submissions SET actor='family' WHERE practice_id=?").run(id);
   assert.equal(f.state().sheets[0].firstBlank,undefined);
  }finally{f.close();}

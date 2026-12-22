@@ -341,3 +341,14 @@
 .practice-parts li > strong:last-of-type { color:var(--accent); }
 .practice-parts li[data-verdict=correct] > strong:last-of-type { color:var(--theme-success-text, #36694c); }
 .practice-parts li small { grid-column:1/-1; font-size:13px; }
+
+.practice-history-row[data-status=blank] {background:var(--journal-yellow)}
+.practice-issues {display:grid;gap:8px;margin:10px 0;font-size:14px;overflow-wrap:anywhere}
+.practice-blank,.practice-check {padding:8px 12px;border-radius:12px;background:var(--journal-yellow)}
+.practice-check {background:var(--journal-pink);padding-block:12px}
+.practice-check p {margin:4px 0}
+.practice-blank,.practice-check>div {display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:6px}
+.practice-issues .text-button {min-height:44px;padding:0 4px;font-size:14px}
+.practice-check .practice-check-photo {display:flex;align-items:center;gap:10px;color:var(--accent-dark);background:transparent;padding:8px 0}
+.practice-check-photo img {width:54px;height:68px;object-fit:contain;border-radius:5px}
+.practice-results article:focus {outline:2px solid var(--accent);outline-offset:2px}

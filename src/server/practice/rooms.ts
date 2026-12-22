@@ -3,7 +3,7 @@ import { promisify } from "node:util";
 import { z } from "zod";
 import { DaySchema } from "../../domain/calendar";
 import { PracticeSubjectSchema, type PracticeSubject, type PracticeGrade } from "../../domain/practice";
-import {partLabel} from "../../domain/practice-parts";
+import {practiceIssues} from "../../domain/practice-issues";
 import {practiceRates} from "../../domain/practice-room";
 import type { TeacherRoom, RoomAdmin, RoomSheet, RoomPaperView } from "../../domain/practice-room";
 import { isParent, type Viewer } from "../../domain/accounts";
@@ -54,16 +54,15 @@ function sheet(r:PracticeRow,store:PracticeStore):RoomSheet {
  };
 }
 
-function blankStatus(row: PracticeRow) {
-  if (row.status !== "graded" || row.rewarded !== null || !row.result || !row.paper) return;
-  const {answers} = JSON.parse(row.result) as PracticeGrade;
-  const hasUncertain = answers.some(a => a.verdict === "uncertain" || a.parts?.some(p=>p.verdict==="uncertain"));
-  const blank = answers.find(a => a.verdict === "blank" || a.parts?.some(p=>p.verdict==="blank"));
-  if (!blank) return;
-  const index = JSON.parse(row.paper).questions.findIndex((q: {id:string}) => q.id === blank.questionId);
-  if (index < 0) return;
-  const part = blank.parts?.find(p => p.verdict === "blank");
-  return {firstBlank:"第" + (index + 1) + "题" + (part ? partLabel(part) : ""),hasUncertain};
+function gradingStatus(row: PracticeRow) {
+  if (row.status !== "graded" || !row.result || !row.paper) return;
+  const result = JSON.parse(row.result) as PracticeGrade;
+  const questions = JSON.parse(row.paper).questions as {id:string}[];
+  const {blank,review} = practiceIssues(result,questions);
+  const known = (issue: typeof blank[number]) => questions.some(q => q.id === issue.answer.questionId);
+  // Only send positions to the submitting room. Keep all answer text private.
+  return {firstBlank:blank.find(known)?.location,firstReview:review.find(known)?.location,
+    hasUncertain:review.length > 0};
 }
 
 export class PracticeRooms {
@@ -153,7 +152,7 @@ export class PracticeRooms {
       sheets:rows.filter(r=>subjects.includes(r.subject)).map(r=>{
         const ownUpload = row.upload && r.submitter === "room:"+row.id;
         return {...sheet(r,this.store),shared:!r.request,photoVersion:ownUpload?r.version:undefined,
-          ...(ownUpload?blankStatus(r):undefined)};
+          ...(ownUpload?gradingStatus(r):undefined)};
       })};
   }
   pendingRequests(viewer:Viewer):ParentRequests{

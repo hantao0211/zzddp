@@ -20,6 +20,7 @@ export type RoomSheet = {
   shared?: boolean;
   photoVersion?: number;
   firstBlank?: string;
+  firstReview?: string;
   hasUncertain?: boolean;
   id: string;
   subject: PracticeSubject;

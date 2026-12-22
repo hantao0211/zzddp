@@ -2,6 +2,7 @@
 import {useEffect,useRef,useState} from "react";
 import {StudyImage} from "./photo-preview";
 import {previewSources} from "@/services/photo-source";
+import {answerPartLabel} from "@/domain/practice-issues";
 import {partLabel, practiceTargets} from "@/domain/practice-parts";
 import type {PracticeView,PracticePart} from "@/domain/practice";
 import type {RoomPaperView} from "@/domain/practice-room";
@@ -11,7 +12,7 @@ const labels={correct:"✓ 正确",wrong:"× 错误",uncertain:"? 待核对",bla
 export function PartResults({parts}:{parts:PracticePart[]}) {
   return <ul className="practice-parts">{parts.map(part => (
     <li key={partLabel(part)} data-verdict={part.verdict}>
-      <strong>{partLabel(part)}</strong>
+      <strong>{answerPartLabel(parts,part)}</strong>
       <span>{part.verdict === "blank"
         ? part.expectedAnswer && <>参考答案 <b>{part.expectedAnswer}</b></>
         : <>{part.studentAnswer || "未辨清"}{part.verdict === "wrong" && <> · 应填 <b>{part.expectedAnswer}</b></>}</>}

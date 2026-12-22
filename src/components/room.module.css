@@ -123,10 +123,12 @@
 .sheetToggle[aria-expanded=true] .sheetTitle svg {transform:rotate(180deg);}
 .sheetState {border-radius:10px;color:var(--accent-dark);background:var(--accent-soft);font-size:.82rem;font-weight:650;padding:2px 8px;}
 .sheetState[data-state=ready],.sheetState[data-state=done] {color:#245e44;background:#e2f3e6;}
-.sheetState[data-state=failed],.sheetState[data-state=gradingFailed],.sheetState[data-state=review] {color:#824400;background:#ffedca;}
+.sheetState[data-state=review] {color:#982b40;background:#ffe2e6;}
+.sheetState[data-state=failed],.sheetState[data-state=gradingFailed],.sheetState[data-state=blank] {color:#824400;background:#ffedca;}
 @media(prefers-color-scheme:dark){
  .sheetState[data-state=ready],.sheetState[data-state=done] {color:#a3edc2;background:#214634;}
- .sheetState[data-state=failed],.sheetState[data-state=gradingFailed],.sheetState[data-state=review] {color:#ffd693;background:#513c21;}
+ .sheetState[data-state=review] {color:#ffc4cc;background:#642735;}
+ .sheetState[data-state=failed],.sheetState[data-state=gradingFailed],.sheetState[data-state=blank] {color:#ffd693;background:#513c21;}
 }
 .sheetBody {padding:0 16px 16px;}
 .testBar {border-top:1px solid var(--border);padding-top:8px;flex-wrap:wrap;}

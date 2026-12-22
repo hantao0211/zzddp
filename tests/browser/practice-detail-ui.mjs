@@ -279,6 +279,40 @@ try {
     await page.locator(".xb-mark-save").click();
     await page.waitForFunction(()=>window.savedMarks.length>0);
     assert.deepEqual(await page.evaluate(()=>window.savedMarks),unplaced);
+    assert.match(await page.$eval(".practice-check",el=>el.innerText),/第1题（1）第1空待核对/);
+    await page.locator(".practice-check-photo").click();
+    await page.locator(".photo-viewer-close").click();
+    await page.locator(".practice-check .button").click();
+    await page.waitForSelector("#practice-review-title");
+    await page.locator('[aria-label="关闭更正"]').click();
+    // One unanswered slot is conclusive even though the submission is incomplete.
+    items[0].result={scopeComplete:false,answers:[
+      {questionId:"q2",verdict:"blank",parts:[{...parts[0],verdict:"wrong"},parts[1]]},
+      {questionId:"q1",verdict:"correct"},{questionId:"q3",verdict:"wrong"},{questionId:"q4",verdict:"wrong"}]};
+    items[0].paper={...original.paper,questions:[1,2,3,4].map(n=>({id:"q"+n,question:"练习"+n,estimatedMinutes:3}))};
+    items[0].note="第2题（2）· 未答题";
+    await page.goto(origin+"/?studyDate="+date);
+    await page.locator("button::-p-text(15分钟小练习)").click();
+    await page.waitForSelector('.practice-history-row[data-status="blank"]');
+    const card=await page.$eval(".practice-history-row",el=>el.innerText);
+    assert.match(card,/有未答/);
+    assert.match(card,/第2题第2空未答/);
+    assert.doesNotMatch(card,/待核对/);
+    await page.locator(".practice-history-row").click();
+    assert.equal((await page.$$(".practice-check")).length,0);
+    assert.doesNotMatch(await page.$eval(".practice-dialog",el=>el.innerText),/待核对|待确认|第2题（2）/);
+    await page.locator(".practice-blank button").click();
+    assert.equal(await page.evaluate(()=>document.activeElement.id),"practice-result-2");
+    assert.equal(await page.$eval("#practice-result-2 .practice-parts li:last-child strong",el=>el.innerText),"第2空");
+    items[0].result.answers[0].parts[1]={...parts[1],verdict:"uncertain",explanation:"笔迹重叠"};
+    items[0].result.answers[0].verdict="uncertain";
+    viewer.role="child";
+    await page.goto(origin+"/?studyDate="+date);
+    await page.locator("button::-p-text(15分钟小练习)").click();
+    await page.locator('.practice-history-row[data-status="review"]').click();
+    assert.match(await page.$eval(".practice-check",el=>el.innerText),/第2题第2空待核对[\s\S]*笔迹重叠/);
+    assert.equal((await page.$$(".practice-check .button, .practice-blank")).length,0);
+    viewer.role="parent";
     items[0]=original;
     console.log("Per-blank results, original overlay, saved JPEG and unmarked original OK");
   }

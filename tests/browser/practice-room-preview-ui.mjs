@@ -11,7 +11,7 @@ try {
   const origin="http://127.0.0.1:"+server.address().port;
   const page=await browser.newPage();
   page.setDefaultTimeout(10000);
-  const sheet={id:"be855a33-24dc-4161-b4d1-003cee750f57",subject:"英语",title:"模拟小练习",date:"2026-12-15",state:"review",photoVersion:1,firstBlank:"第1题第2空",hasUncertain:true};
+  const sheet={id:"be855a33-24dc-4161-b4d1-003cee750f57",subject:"英语",title:"模拟小练习",date:"2026-12-15",state:"review",photoVersion:1,firstBlank:"第1题第2空",firstReview:"第3题",hasUncertain:true};
   const room={id:"room",name:"模拟托班",ends:"2027-01-15",subjects:["英语"],available:1,total:2,answers:true,upload:true,sheets:[sheet]};
   const photos=[{id:"abc"},{id:"def"}];
   const answers=[{questionId:"q1",verdict:"correct",mark:{photo:"abc",x:240,y:315}}];
@@ -41,7 +41,7 @@ try {
     return images.length===2&&images.every(i=>i.naturalWidth);
   });
   const receipt=await page.waitForSelector(".xb-upload-receipt");
-  assert.match(await receipt.evaluate(el=>el.innerText),/第1题第2空 · 未答题，另有作答待核对/);
+  assert.match(await receipt.evaluate(el=>el.innerText),/第1题第2空 · 未答题，第3题待核对/);
   await toggle();
   await loaded();
   assert.deepEqual([...calls].sort(),["abc-study","def-screen","def-study","pages"]);
@@ -56,6 +56,14 @@ try {
   await loaded();
   assert.ok(calls.includes("abc-full")&&calls.includes("def-full"));
   assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth),390);
+  sheet.hasUncertain=false;
+  delete sheet.firstReview;
+  await page.reload();
+  const blankSheet=await page.waitForSelector("article button[aria-expanded]");
+  const text=await blankSheet.evaluate(b=>b.innerText);
+  assert.match(text,/有未答/);
+  assert.match(text,/第1题第2空未答/);
+  assert.doesNotMatch(text,/待核对/);
   console.log("Room preview, fallback, reopen, original OK",calls);
 } finally {
   await browser.close();
