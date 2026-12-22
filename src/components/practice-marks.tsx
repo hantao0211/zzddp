@@ -2,27 +2,11 @@
 import {useEffect,useRef,useState} from "react";
 import {StudyImage} from "./photo-preview";
 import {previewSources} from "@/services/photo-source";
-import {answerPartLabel} from "@/domain/practice-issues";
-import {partLabel, practiceTargets} from "@/domain/practice-parts";
-import type {PracticeView,PracticePart} from "@/domain/practice";
+import {practiceTargets} from "@/domain/practice-parts";
+import type {PracticeView} from "@/domain/practice";
 import type {RoomPaperView} from "@/domain/practice-room";
 import {ink, paperKey, paperMarks} from "@/domain/practice-mark-layout";
 type MarkAnswer=RoomPaperView["answers"][number];
-const labels={correct:"✓ 正确",wrong:"× 错误",uncertain:"? 待核对",blank:"○ 未答题"};
-export function PartResults({parts}:{parts:PracticePart[]}) {
-  return <ul className="practice-parts">{parts.map(part => (
-    <li key={partLabel(part)} data-verdict={part.verdict}>
-      <strong>{answerPartLabel(parts,part)}</strong>
-      <span>{part.verdict === "blank"
-        ? part.expectedAnswer && <>参考答案 <b>{part.expectedAnswer}</b></>
-        : <>{part.studentAnswer || "未辨清"}{part.verdict === "wrong" && <> · 应填 <b>{part.expectedAnswer}</b></>}</>}
-      </span>
-      <strong>{labels[part.verdict]}</strong>
-      {part.verdict !== "correct" && part.explanation && <small>{part.explanation}</small>}
-    </li>
-  ))}</ul>;
-}
-
 export function PracticeMarks({item}:{item:PracticeView}){
   if(!item.result||item.status!=="graded"||!item.photos.length)return null;
   const wholeOnly = item.result.answers.some(a => !a.parts?.length &&

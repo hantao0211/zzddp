@@ -99,11 +99,59 @@
 .practice-photo-grid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:12px;margin:16px 0}
 .practice-photo-grid>*{min-width:0;overflow-wrap:anywhere;font-size:13px}
 .practice-photo-grid img{display:block;width:100%;max-height:230px;object-fit:contain;border:1px solid var(--border);border-radius:10px;margin-bottom:8px}
-.practice-results article{border:1px solid var(--border);border-left:4px solid var(--accent);border-radius:10px;padding:18px;margin:16px 0;white-space:pre-wrap;overflow-wrap:anywhere}
-.practice-results article > header {display:flex;align-items:center;justify-content:space-between;gap:10px;margin-bottom:8px;font-weight:600}
-.practice-results .practice-verdict-correct > header span {color:var(--theme-success-text, #36694c)}
-.practice-results .practice-verdict-wrong > header span {color:var(--accent)}
-.practice-results h4{margin-bottom:10px}
+.practice-results {
+  --student-ink:var(--theme-info-text,#355a84);
+  --key-ink:var(--theme-success-text,#29664b);
+  --note-ink:var(--theme-warm-text,#81561c);
+}
+.practice-results article {
+  container-type:inline-size;
+  margin:14px 0;padding:12px 18px 16px;border:1px solid var(--border);border-radius:14px;
+  color:var(--ink);background:var(--journal-paper);overflow-wrap:anywhere;line-height:1.6
+}
+.practice-results [data-verdict] {--result-ink:var(--note-ink);--result-fill:var(--journal-yellow)}
+.practice-results [data-verdict=correct] {--result-ink:var(--key-ink);--result-fill:var(--journal-sage)}
+.practice-results [data-verdict=wrong] {--result-ink:var(--accent-dark);--result-fill:var(--journal-pink)}
+.practice-results article > header {display:flex;align-items:center;gap:6px 10px;flex-wrap:wrap;min-height:36px;margin-bottom:7px}
+.practice-results article > header strong {font-size:17px}
+.practice-results article > header span,.practice-results header .text-button,
+.practice-comparison dt,.practice-explanation strong {display:inline-flex;align-items:center;gap:5px;font-size:13px;font-weight:650}
+.practice-results article > header span {color:var(--result-ink);background:color-mix(in srgb,var(--result-fill) 70%,transparent);padding:3px 9px;border-radius:99px}
+.practice-results header .text-button {margin-left:auto;min-height:44px;padding:0 2px;color:var(--muted);font-weight:500}
+.practice-results header .text-button:hover {color:var(--accent-dark)}
+.practice-results .practice-stem {margin:0;white-space:pre-wrap;font-size:16px;font-weight:550;line-height:1.7}
+.practice-choices,.practice-parts {list-style:none;padding:0;margin:9px 0 0}
+.practice-choices li {display:flex;align-items:baseline;gap:9px;padding:4px 8px;font-size:15px;border-radius:8px}
+.practice-choices b {font-size:13px;color:var(--muted);min-width:1em}
+.practice-choices span {flex:1;white-space:pre-wrap}
+.practice-choices svg {flex:none;align-self:center}
+.practice-choices [data-selected] {background:color-mix(in srgb,var(--result-fill) 55%,transparent);font-weight:600}
+.practice-choices [data-selected],.practice-choices [data-selected] b {color:var(--result-ink)}
+.practice-comparison {display:flex;margin:13px 0 0;padding:12px 0 0;border-top:1px solid var(--border);color:var(--student-ink)}
+.practice-comparison > div {flex:1;min-width:0}
+.practice-comparison > div+div {padding-left:16px;margin-left:12px;border-left:1px solid var(--border)}
+.practice-comparison dt {display:flex}
+.practice-comparison dd {margin:3px 0 0;font-size:17px;line-height:1.5;white-space:pre-wrap;font-weight:650}
+.practice-comparison[data-stacked=true] {display:grid;gap:10px}
+.practice-comparison[data-stacked=true] > div+div {margin:0;padding:0;border:0}
+.practice-comparison[data-stacked=true] dd {font-size:15px;font-weight:550}
+.practice-results article:is([data-verdict=wrong],[data-verdict=blank]) .practice-comparison > div:first-child {color:var(--result-ink)}
+.practice-results .practice-expected {color:var(--key-ink)}
+.practice-explanation {margin-top:12px;padding:10px 12px;border-radius:10px;background:color-mix(in srgb,var(--journal-yellow) 32%,transparent)}
+.practice-explanation strong {display:flex;color:var(--note-ink);font-size:14px}
+.practice-explanation p {margin:4px 0 0;white-space:pre-wrap;font-size:15px;line-height:1.65}
+.practice-parts li {display:grid;grid-template-columns:auto minmax(0,1fr) auto;align-items:baseline;gap:4px 12px;padding:9px 0;border-top:1px solid var(--border);font-size:14px}
+.practice-parts li > strong+strong {grid-column:3;grid-row:1;color:var(--result-ink)}
+.practice-part-values {grid-column:2;grid-row:1;display:flex;flex-wrap:wrap;gap:3px 16px;color:var(--student-ink);white-space:pre-wrap}
+.practice-parts [data-verdict=wrong] .practice-part-values {color:var(--accent-dark)}
+.practice-parts li small {grid-column:1/-1;color:var(--muted);font-size:14px;white-space:pre-wrap}
+@container (max-width:360px) {
+  .practice-parts li {grid-template-columns:1fr auto}
+  .practice-parts li > strong+strong {grid-column:2}
+  .practice-part-values {grid-column:1/-1;grid-row:2}
+  .practice-results article > header {column-gap:6px}
+  .practice-results header .text-button {font-size:12px}
+}
 .curriculum-card{border-top:1px solid var(--border);margin-top:28px;padding-top:24px;min-width:0;overflow-wrap:anywhere}
 .curriculum-card h3{font-size:18px}
 .curriculum-source{display:flex;align-items:center;gap:10px;padding:12px 0;color:var(--accent);font-size:14px}
@@ -335,12 +383,6 @@
 .practice-daily-reward > small {display:block;color:var(--muted);font-size:.85rem;margin-top:3px;}
 .practice-daily-reward .reading-token {white-space:nowrap;}
 .practice-daily-reward .reading-token small {display:inline;}
-
-.practice-parts { list-style:none; padding:0; margin:8px 0; }
-.practice-parts li { display:grid; grid-template-columns:auto minmax(0,1fr) auto; align-items:baseline; gap:2px 8px; padding:7px 0; border-top:1px solid var(--border); font-size:14px; }
-.practice-parts li > strong:last-of-type { color:var(--accent); }
-.practice-parts li[data-verdict=correct] > strong:last-of-type { color:var(--theme-success-text, #36694c); }
-.practice-parts li small { grid-column:1/-1; font-size:13px; }
 
 .practice-history-row[data-status=blank] {background:var(--journal-yellow)}
 .practice-issues {display:grid;gap:8px;margin:10px 0;font-size:14px;overflow-wrap:anywhere}

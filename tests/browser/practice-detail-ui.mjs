@@ -68,6 +68,48 @@ try {
     if(p.startsWith("/assistant-api/tutorials/"))return r.respond({status:302,headers:{Location:p.slice(14)}});
     return send({items:[]});
   });
+  // Keep the question, student work, reference and explanation visually distinct.
+  await page.setViewport({width:390,height:844,isMobile:true,hasTouch:true});
+  {
+    const original=items[0];
+    const question="阅读情境，选择合适的描述。\n小林每天跑步、打球，还常和同学一起游泳。\n哪句话符合这段描述？（  ） A. Lin sleeps early. B. Lin is an active child. C. Lin reads every day.";
+    const questions=[question,"每袋有 12 颗糖， 4 袋共有多少颗？请列式。","选出正确答案。\nA. Yes.\nB. No.","请用自己的话说明理由。","按顺序填空。（ ）＋（ ）＝ 12。"];
+    const answers=[
+      {verdict:"correct",studentAnswer:"B",expectedAnswer:"B",explanation:"跑步、打球和游泳都是运动。这里的 active 表示“爱运动的”，所以选 B。"},
+      {verdict:"wrong",studentAnswer:"12 + 4 = 16（颗）\n答：一共有 16 颗。",expectedAnswer:"12 × 4 = 48（颗）\n答：一共有 48 颗。",explanation:"每袋有 12 颗，4 袋就是 4 个 12 相加。"},
+      {verdict:"blank",studentAnswer:"",expectedAnswer:"A",explanation:"未答题。"},
+      {verdict:"uncertain",studentAnswer:"",expectedAnswer:"不应显示待核对的参考内容",explanation:"笔迹重叠，暂时无法看清。"},
+      {verdict:"wrong",parts:[{sub:0,blank:1,verdict:"correct",studentAnswer:"5"},{sub:0,blank:2,verdict:"wrong",studentAnswer:"6",expectedAnswer:"7",explanation:"12 减 5 等于 7。"}]}
+    ].map((a,i)=>({...a,questionId:"q"+i}));
+    items[0]={...original,status:"graded",result:{scopeComplete:false,answers},
+      paper:{...original.paper,questions:questions.map((question,i)=>({id:"q"+i,question,estimatedMinutes:2}))}};
+    await page.goto(origin+"/?studyDate="+date);
+    await page.locator("button::-p-text(15分钟小练习)").click();
+    await page.locator(".practice-history-row").click();
+    await page.waitForSelector(".practice-explanation");
+    assert.equal(await page.$eval(".practice-choices [data-selected] b",el=>el.innerText),"B");
+    assert.equal((await page.$$("#practice-result-3 .practice-choices [data-selected]")).length,0);
+    assert.equal((await page.$$("#practice-result-4 .practice-expected")).length,0);
+    assert.match(await page.$eval("#practice-result-3 dd",el=>el.innerText),/未答/);
+    for(const width of [320,390,430,768]){
+      await page.setViewport({width,height:844,isMobile:true,hasTouch:true});
+      await page.emulateMediaFeatures([{name:"prefers-color-scheme",value:width===430?"dark":"light"}]);
+      const layout=await page.evaluate(()=>{
+        const [short,long]=document.querySelectorAll(".practice-comparison");
+        const [mine,key]=short.querySelectorAll("dd");
+        return [mine.offsetTop===key.offsetTop,getComputedStyle(mine).color!==getComputedStyle(key).color,
+          long.querySelectorAll("dt")[1].getBoundingClientRect().top>=long.querySelector("dd").getBoundingClientRect().bottom,
+          [...document.querySelectorAll(".practice-results article, .practice-choices li, .practice-comparison, .practice-parts li")].every(el=>el.scrollWidth<=el.clientWidth+1)];
+      });
+      assert.deepEqual(layout,[true,true,true,true],"Answer comparison at "+width);
+    }
+    await page.locator("#practice-result-1 header button").click();
+    await page.waitForSelector("#practice-review-title");
+    await page.locator('[aria-label="关闭更正"]').click();
+    items[0]=original;
+    console.log("Practice answer hierarchy OK");
+  }
+
   for (const width of [390,320,375,430,768,1024]) {
     viewer.role=width===375?"child":"parent";
     await page.setViewport({width,height:844,isMobile:width<600,hasTouch:width<600});
