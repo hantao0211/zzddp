@@ -18,7 +18,7 @@ function fixture() {
       if (rendered) writeFileSync(join(directory, "pages", page.id + ".jpg"), rendered[i]);
       return page;
     });
-    store.db.prepare("UPDATE uploads SET status='processed',result=? WHERE id=?").run(JSON.stringify({ pages: pages.map(p => ({ fileId: p.id, subject: "数学", book: "模拟数学" })) }), view.id);
+    store.db.prepare("UPDATE uploads SET status='processed',result=? WHERE id=?").run(JSON.stringify({ pages: pages.map(p => ({ fileId: p.id, subject: "数学", book: "模拟数学", readable:true, printedPage:null, content:"模拟作答", uncertainties:[] })) }), view.id);
     store.transaction(() => store.grading.queueDay(date, null)); return { view, pages };
   }
   return { store, upload, close() { store.close(); rmSync(directory, { recursive: true, force: true }); } };
@@ -168,5 +168,28 @@ test("a completed result from an obsolete grading policy is not retained through
     f.store.transaction(() => f.store.grading.queueDay(day, null));
     assert.equal(f.store.grading.summary(day).finished, 0); assert.equal(f.store.grading.summary(day).pending, 1);
     assert.notEqual(f.store.grading.claim()!.id, run.id);
+  } finally { f.close(); }
+});
+
+test("editing only a numbered worksheet's punctuation keeps its active grading, unlike a new number or changed requirement", async () => {
+  const { DailyReportSchema } = await import("../src/domain/homework");
+  const f = fixture();
+  try {
+    const page = f.upload([a]).pages[0];
+    const queue = (title:string, requirement="完成本卷") => {
+      const report = DailyReportSchema.parse({date:day, memoId:"memo", updatedAt:"", uncertainties:[], unassigned:[], tasks:[{
+        id:"sheet", subject:"数学", title, requirement, format:"written", coverage:"complete", memoEvidence:[], missing:[],
+        evidence:[{fileId:page.id,page:1,excerpt:"模拟题单"}],
+      }]});
+      f.store.transaction(()=>f.store.grading.queueDay(day,report));
+      return f.store.db.prepare("SELECT id FROM grading_runs WHERE active=1 AND date=?").get(day)!.id;
+    };
+    const id = queue("完成 复习（8）");
+    assert.equal(f.store.grading.claim()!.id, id);
+    assert.equal(queue("完成«复习8»"),id);
+    assert.equal(queue("完成《复习8》"),id);
+    assert.equal(f.store.grading.claim(),undefined);
+    assert.notEqual(queue("完成《复习8》","只做第1题"),id);
+    assert.notEqual(queue("完成《复习9》"),id);
   } finally { f.close(); }
 });

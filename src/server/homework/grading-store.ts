@@ -1,3 +1,4 @@
+import { worksheetTitle } from "../../domain/numbered-worksheet";
 import { gradedAssignmentQuestions } from "../../domain/memo-assignment";
 import { reviewedCompletionQuestion } from "../../domain/homework-task-detail";
 import { isCorrectionSignTask } from "../../domain/submission-policy";
@@ -71,7 +72,10 @@ export class GradingStore {
   private contentKey(source: GradingSource, fallback = "unknown"): string {
     if (!source.pages?.some(page => page.id === source.primaryPageId)) return `unresolved:${source.primaryPageId || fallback}`;
     const normalize = (text: string) => text.normalize("NFKC").replace(/\s+/g, " ").trim();
-    return digest({ version: GRADING_VERSION, subject: source.subject, title: normalize(source.title), assigned: source.assigned,
+    // A punctuation-only edit to a numbered sheet keeps its grading run.
+    // Keep the full normalized title (including unit), requirements and image hashes.
+    const sheet = source.assigned && worksheetTitle({title:source.title, requirement:source.requirements.join("；")});
+    return digest({ version: GRADING_VERSION, subject: source.subject, title: sheet ? sheet.key : normalize(source.title), assigned: source.assigned,
       requirements: source.requirements.map(normalize).sort(), ...(source.familyRules?.length ? {familyRules:source.familyRules} : {}),
       assignmentSheets: source.assignmentSheets, countDiagram: source.countDiagram, primary: source.pages.filter(p => p.id === source.primaryPageId).map(p => this.pageKey(p)), pages: source.pages.map(p => this.pageKey(p)) });
   }

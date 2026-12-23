@@ -1,15 +1,16 @@
 import type { DailyReport, ExtractedHomework } from "./homework";
 
 type Assignment = { title: string; requirement: string; format: string };
-const compact = (s: string) => s.normalize("NFKC").replace(/\s+/gu, "");
+const compact = (s: string) => s.normalize("NFKC").replace(/[\s《》〈〉«»「」『』“”"]/gu, "")
+  .replace(/(复习[卷单]?|练习[卷单]?|预习单)([1-9]\d{0,2})(?=$|[。.;,、])/gu, "$1($2)");
 
 // A bare “复习第几单元” is a study activity. Require both a written action
 // and a named, numbered sheet before overriding a stale reading classification.
 export function worksheetTitle(task: Pick<Assignment,"title"|"requirement">) {
   const instructions = task.requirement.replace(/第[0-9一二三四五六七八九十、至—-]+题(?:不做|不写|不用做|不用写)/gu,"");
   if (/口头|背诵|朗读|只读|只看|只需复习|无需书面|不.{0,4}(?:写|做|书面|提交|作答)|无额外书面/u.test(instructions)) return null;
-  const match = compact(task.title).match(/^(?:完成|做完|做|写完)(?:数学|英语|语文)?[《「]?(?:第[一二三四五六七八九十0-9]+单元)?(复习[卷单]?|练习[卷单]?|预习单)\(([1-9]\d{0,2})\)[》」]?[。.]?$/u);
-  return match && { name: match[1], number: match[2] };
+  const match = compact(task.title).match(/^(?:完成|做完|做|写完)(?:数学|英语|语文)?(?:第[一二三四五六七八九十0-9]+单元)?(复习[卷单]?|练习[卷单]?|预习单)\(([1-9]\d{0,2})\)[。.]?$/u);
+  return match && { name: match[1], number: match[2], key: match[0] };
 }
 
 export function resolveWorksheet<T extends Assignment>(task: T): T {
@@ -36,7 +37,7 @@ export function checkWorksheetHeading(task: Task, pages: ExtractedHomework["page
   for (const page of pages) {
     if (!ids.has(page.fileId) || !page.readable || page.subject !== task.subject) continue;
     const heading = compact(page.content.slice(0, 100).split("\n")[0]);
-    const found = heading.match(/^(?:(?:页眉|标题|卷名|题头)[:：]?|练习\d+[;、,]?|第[一二三四五六七八九十0-9]+单元|[《「])*(复习[卷单]?|练习[卷单]?|预习单)\((\d{1,3})\)/u);
+    const found = heading.match(/^(?:(?:页眉|标题|卷名|题头)[:：]?|练习(?:\d+|\(\d+\))[;、,]?|第[一二三四五六七八九十0-9]+单元)*(复习[卷单]?|练习[卷单]?|预习单)\((\d{1,3})\)/u);
     if (!found || found[1] !== sheet.name || found[2] === sheet.number) continue;
     const reason = "照片标题与作业编号不符。要求是" + sheet.name + "（" + sheet.number + "），照片上是" + sheet.name + "（" + found[2] + "）。";
     return {...task, coverage:"uncertain", missing:[...new Set([...task.missing, reason])], inferredScope:undefined,

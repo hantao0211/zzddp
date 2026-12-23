@@ -317,6 +317,13 @@ test("a numbered worksheet does not override oral review, exceptions or a real b
  }
  assert.equal(resolveWorksheet(base).format,"written");
  assert.match(resolveWorksheet(base).requirement,/第4题不用做/);
+ for (const title of ["完成《复习6》","完成 «复习 ６»","完成复习(6)","完成「复习（6）」","完成复习6"]){
+  const entry=resolveWorksheet({...base,title,requirement:"完成复习（6）"});
+  assert.equal(taskSubmission(entry),"written",title);
+  assert.equal(usesReviewTraces(entry),false,title);
+  assert.equal(entry.title,title);
+ }
+ assert.equal(resolveWorksheet({...base,title:"完成复习2次"}).format,"reading");
  const updated=resolveWorksheet({...base,requirement:"原文编号待确认。只做第3题，家长签字。"});
  assert.match(updated.requirement,/只做第3题，家长签字/);
  assert.equal(taskSubmission(updated),"written");
