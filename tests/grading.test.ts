@@ -1018,3 +1018,22 @@ test("作业初批与定点复查都判对，仍须逐式验算，确认的矛�
     } finally {f.close();}
   }
 });
+
+test("书面作业的面积题核对横式和竖式，真实的部分积冲突仍留待核对", async () => {
+  for (const conflict of [false,true]) {
+    const f=fixture();
+    try {
+      const first={...question(f.page,"correct"),question:"草地的面积是多少平方米？",
+        studentAnswer:"（15×21）－15×8＝195m²；竖式：15×13，部分积为45、15，积为195；答：草地的面积是195m²。",
+        expectedAnswer:"195平方米",explanation:"正确"};
+      const ai:StructuredAI={async run(task,schema,meta){
+        if(task==="grade_homework")return schema.parse({scopeComplete:true,note:"",questions:[first]});
+        const {questions}=meta as {questions:{questionId:string}[]};
+        const studentAnswer="竖式15×13："+(conflict?"46":"45")+"、15、195；15×21－15×8＝195（平方米）；答：草地的面积是195平方米。";
+        return schema.parse({scopeComplete:true,omittedLabels:[],checks:[{...first,questionId:questions[0].questionId,studentAnswer}]});
+      }};
+      await new HomeworkGrader(f.store,()=>ai,{images:()=>[]}).tick();
+      assert.equal(f.store.grading.results(date).batches[0].result?.questions[0].verdict,conflict?"uncertain":"correct");
+    } finally { f.close(); }
+  }
+});
