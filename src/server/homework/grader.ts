@@ -142,8 +142,19 @@ export class HomeworkGrader {
             crossChecks.push(review.check);
             const a=reconcileFocusedQuestion(original,{...original,questionId:original.id},review.check,source.subject);
             const b=reconcileFocusedQuestion(original,blind,review.check,source.subject);
-            const chosen=[a,b].find((q,index)=>q.verification==="agreed" && (!distinct || circleDrawingAgreement(original.question,index===0?original:blind,review.check) || equivalentAnswer((index===0?original:blind).studentAnswer,review.check.studentAnswer) || (index===0?original:blind).studentAnswer.trim()===review.check.studentAnswer.trim()));
-            result.questions[i]=chosen ?? {...graded,verdict:"uncertain",confidence:"low",verification:"uncertain",explanation:"独立复核仍有分歧，留待确认。"};
+            const chosen = [a,b].find((candidate,index) => {
+              if (candidate.verification !== "agreed") return false;
+              const prior = index === 0 ? original : {...original,...blind};
+              return !distinct || wordProblemAgreement(source.subject, prior, review.check)
+                || circleDrawingAgreement(original.question, prior, review.check)
+                || equivalentAnswer(prior.studentAnswer, review.check.studentAnswer)
+                || prior.studentAnswer.trim() === review.check.studentAnswer.trim();
+            });
+            const allCorrect = [original,blind,review.check].every(r => r.verdict === "correct");
+            const explanation = allCorrect
+              ? "三轮都判对，但记录的作答或参考答案还没核对一致。请对照原图检查。"
+              : "独立复核仍有分歧，留待确认。";
+            result.questions[i]=chosen ?? {...graded,verdict:"uncertain",confidence:"low",verification:"uncertain",explanation};
             const verdict=result.questions[i].verdict;
             policy.outcome(review.key,verdict==="uncertain"?"仍待确认":verdict===original.verdict?"与初判一致":"已修正初判");
           }

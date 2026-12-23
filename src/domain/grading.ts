@@ -56,18 +56,30 @@ export function wordProblemAgreement(subject: string, first: z.infer<typeof Grad
   const compact = (s: string) => s.normalize("NFKC").replace(/\s+/gu, "");
   const reference = compact(first.expectedAnswer);
   if (reference !== compact(second.expectedAnswer)) return false;
+  const stem = compact(first.question);
   function reading(text: string) {
-    const match = /^([0-9.+×÷*/()−-]+)=(-?\d+(?:\.\d+)?)\(([\p{Script=Han}]+)\)[;,。]?答:([\p{Script=Han}]+?)(?:是|为)(-?\d+(?:\.\d+)?)([\p{Script=Han}]+)[。.]?$/u.exec(compact(text));
+    // Some solvers label the original and explicitly report no correction.
+    // Never discard a real rewrite, a second equation or a different unit.
+    const raw = compact(text);
+    const answerText = /^原答:(.+)订正:无[。.]?$/u.exec(raw)?.[1] ?? raw;
+    const match = /^([0-9.+×÷*/()−-]+)=(-?\d+(?:\.\d+)?)\(([\p{Script=Han}]+)\)[;,。]?(?:答:)?([\p{Script=Han}]+)(-?\d+(?:\.\d+)?)([\p{Script=Han}]+)[。.]?$/u.exec(answerText);
     if (!match) return null;
-    const [, expression, result, unit, object, answer, answerUnit] = match;
+    const [, expression, result, unit, phrase, answer, answerUnit] = match;
     if (result !== answer || unit !== answerUnit || result + unit !== reference) return null;
-    return { expression, object };
+    return { expression, phrase, unit };
   }
   const a = reading(first.studentAnswer), b = reading(second.studentAnswer);
-  if (!a || !b || a.expression !== b.expression || a.object === b.object) return false;
-  const [longer, shorter] = a.object.length > b.object.length ? [a.object,b.object] : [b.object,a.object];
+  if (!a || !b || a.expression !== b.expression) return false;
+  // Require the action and qualifier in the actual question, not just the same number.
+  const action = (s: string) => s.replace(/(至少|最多)要(?=[\p{Script=Han}])/gu, "$1");
+  if (action(a.phrase) === action(b.phrase) && action(stem).includes(action(a.phrase) + "多少" + a.unit)) return true;
+  const object = (phrase: string) => /^(.+)(?:是|为)$/u.exec(phrase)?.[1];
+  const firstObject = object(a.phrase), secondObject = object(b.phrase);
+  if (!firstObject || !secondObject) return false;
+  if (firstObject === secondObject) return stem.includes(firstObject);
+  const [longer, shorter] = firstObject.length > secondObject.length ? [firstObject,secondObject] : [secondObject,firstObject];
   const noun = /的(?=(?:种植面积|占地面积|面积|体积|长度|宽度|高度|重量|质量|数量|总价|单价)$)/u;
-  return longer.replace(noun, "") === shorter && [longer,shorter].some(object => compact(first.question).includes(object));
+  return longer.replace(noun, "") === shorter && [longer,shorter].some(object => stem.includes(object));
 }
 
 /** A unit printed directly after the only blank is part of the question. */

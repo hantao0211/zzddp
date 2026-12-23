@@ -140,7 +140,18 @@ try {
   assert.equal(photos,0);
   const uncertain = rows.filter({hasText:"第4题"});
   await uncertain.click();
+  await detail.getByText("3 轮均判为正确 · 查看记录").click();
   await detail.getByText("AI 读到：甲 · 正确 · 把握高",{exact:true}).waitFor();
+  // Keep the same question open across successive background refreshes.
+  for (let refresh = 0; refresh < 3; refresh++) {
+    const response = page.waitForResponse(r => new URL(r.url()).pathname.endsWith("/learning/grading"));
+    await page.evaluate(() => window.dispatchEvent(new CustomEvent("xiaobu:homework-updated")));
+    await (await response).finished();
+    await page.evaluate(() => new Promise(done => requestAnimationFrame(() => requestAnimationFrame(done))));
+    assert.equal(await detail.locator(".grade-question").count(), 1);
+    assert.equal(await detail.locator(".grade-reading").count(), 1);
+    assert.equal(await detail.locator(".grade-rounds[open]").count(), 1);
+  }
   await detail.getByRole("button",{name:"家长核对",exact:true}).click();
   await detail.getByLabel("核对依据").fill("模拟核对依据");
   await detail.getByRole("button",{name:"原题照片",exact:true}).click();

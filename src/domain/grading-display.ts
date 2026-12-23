@@ -1,7 +1,7 @@
 import { type GradedQuestion, type GradingReading } from "./grading";
 import { blankCount, numericSlots } from "./grading-decision";
 /** Internal evidence identifiers are links, not readable explanations. Keep genuine problem numbers. */
-export function gradingDisplayQuestion(question: GradedQuestion): GradedQuestion {
+export function gradingDisplayQuestion(question: GradedQuestion, readings: GradingReading[] = []): GradedQuestion {
   const ids = [question.id, ...question.evidence.map(e => e.fileId)].filter(Boolean);
   const clean = (value: string) => {
     // Only remove parentheses that actually enclosed an evidence ID. Empty
@@ -11,7 +11,13 @@ export function gradingDisplayQuestion(question: GradedQuestion): GradedQuestion
     for (const id of ids) text = text.split(id).join("");
     return text.replace(/ {2,}/g, " ").trim();
   };
-  return { ...question, label: clean(question.label), question: clean(question.question), studentAnswer: clean(question.studentAnswer), expectedAnswer: clean(question.expectedAnswer), explanation: clean(question.explanation), knowledgePoints: question.knowledgePoints.map(clean), causeExplanation: clean(question.causeExplanation), nextStep: clean(question.nextStep) };
+  let explanation = clean(question.explanation);
+  if (question.verdict === "uncertain" && explanation === "独立复核仍有分歧，留待确认。" &&
+      readings.length >= 2 && readings.every(r => r.verdict === "correct")) {
+    const target = readings.every(r => r.expectedAnswer === readings[0].expectedAnswer) ? "作答" : "作答和参考答案";
+    explanation = "各轮都判对了。请对照原题照片，核对各轮记录的" + target + "。";
+  }
+  return { ...question, label: clean(question.label), question: clean(question.question), studentAnswer: clean(question.studentAnswer), expectedAnswer: clean(question.expectedAnswer), explanation, knowledgePoints: question.knowledgePoints.map(clean), causeExplanation: clean(question.causeExplanation), nextStep: clean(question.nextStep) };
 }
 
 function shortSentence(text: string) {

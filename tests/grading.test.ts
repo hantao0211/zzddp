@@ -953,3 +953,43 @@ for (const failedRounds of [["one","two"],["two"]]) test(`targeted recheck inter
   f.store.transaction(()=>f.store.grading.queueDay(date,null));assert.equal(await grader.tick(),false);
  }finally{f.close();}
 });
+
+test("数学应用题按算式、题干动作和带单位答句核对，跨模型也能识别无订正的原答", async () => {
+  const answer = "6+1=7（张），答：至少抽出7张。";
+  const concise = "6+1=7（张）；至少抽出7张。";
+  const labeled = "原答：6+1=7（张），答：至少要抽出7张。\n订正：无";
+  const mismatch = concise.replace("6+1","5+2");
+  for (const [blind, cross, expected] of [
+    [concise, null, "correct"],
+    [labeled, null, "correct"],
+    [mismatch, labeled, "correct"],
+    [mismatch, labeled.replace("6+1","4+3"), "uncertain"],
+    [concise.replace("至少","最多"), null, "uncertain"],
+    [concise.replace("抽出","剩下"), null, "uncertain"],
+    [concise.replace("7张","7枚"), null, "uncertain"],
+    [concise.replace("7张","8张"), null, "uncertain"],
+    [labeled.replace("订正：无","订正：8张"), null, "uncertain"],
+  ] as const) {
+    const f = fixture();
+    let paid = 0;
+    const first = {...question(f.page,"correct"), question:"盒子里有六种颜色的卡片各十张，至少要抽出多少张，才能保证有两张同色？",
+      studentAnswer:answer, expectedAnswer:"7张", explanation:"正确"};
+    const ai: StructuredAI = {async run(task,schema,meta) {
+      if (task==="grade_homework") return schema.parse({scopeComplete:true,note:"",questions:[first]});
+      const {questions}=meta as {questions:{questionId:string}[]};
+      return schema.parse({scopeComplete:true,omittedLabels:[],checks:[{...first,questionId:questions[0].questionId,studentAnswer:blind}]});
+    }};
+    const policy = {policy:{dailyQuestions:3},recoveredGradingRound:()=>false,outcome(){},
+      async review(...args:unknown[]) {
+        paid++;
+        return cross && {key:"demo",check:{...first,questionId:args[5],studentAnswer:cross}};
+      }} as unknown as import("../src/server/ai/review-policy").ReviewPolicy;
+    try {
+      await new HomeworkGrader(f.store,()=>ai,{images:()=>[]},undefined,policy).tick();
+      const result = f.store.grading.results(date).batches[0].result?.questions[0];
+      assert.equal(paid,cross || expected==="uncertain" ? 1 : 0,blind);
+      assert.equal(result?.verdict,expected,blind);
+      if (cross && expected==="uncertain") assert.match(result!.explanation,/三轮都判对/);
+    } finally { f.close(); }
+  }
+});

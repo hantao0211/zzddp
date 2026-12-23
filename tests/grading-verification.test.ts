@@ -160,3 +160,14 @@ test("correction work preserves a linked continuation photo, correction-line loc
  assert.equal(agreedRewrite(true,q,{...reading,verdict:"wrong"}),null);
  assert.equal(isCorrectionAssignment("练习（不用订正）",[]),false);
 });
+
+test("旧题卡区分判对与读法分歧，展示不修改原判定", () => {
+  const q: GradedQuestion = {...first, verdict:"uncertain", verification:"uncertain", explanation:"独立复核仍有分歧，留待确认。"};
+  const one = {...first, stage:"inspection" as const, verdict:"correct" as const};
+  const two = {...one, stage:"verification" as const, studentAnswer:"另一种写法"};
+  const display = gradingDisplayQuestion(q,[one,two]);
+  assert.equal(display.verdict,"uncertain");
+  assert.match(gradingTakeaway(display),/各轮都判对了.*对照原题照片/);
+  assert.equal(gradingDisplayQuestion(q,[one,{...two,verdict:"wrong"}]).explanation,q.explanation);
+  assert.equal(gradingDisplayQuestion(q).explanation,q.explanation);
+});

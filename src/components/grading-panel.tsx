@@ -51,14 +51,23 @@ function Explanation({detailMode,label,children}: {detailMode:boolean;label:stri
   return detailMode ? <div className="grade-explanation">{children}</div> : <details className="grade-explanation"><summary>{label}</summary>{children}</details>;
 }
 export function QuestionCard({ showChat = true, question, date, subject, title, pageId, imageUrl, displayLabel, preview, runId, version, canConfirm = false, detailMode = false, readings = [] }: { showChat?: boolean; detailMode?: boolean; runId?: string; version?: string; preview?: GradePreview; canConfirm?: boolean; readings?: GradingReading[]; question: GradedQuestion; date: string; subject: string; title?: string; pageId: string; imageUrl?: string; displayLabel?: string }) {
-  const q = gradingDisplayQuestion(question);
+  const q = gradingDisplayQuestion(question, readings);
   const editorRef=useRef<import("./grade-review-preview").FamilyGradeReviewHandle>(null);
   const [usingReading,setUsingReading]=useState(false);
   useEffect(()=>setUsingReading(false),[version,question.id]);
   const signature = isSignatureRecord(q);
   const takeaway = signature ? "" : gradingTakeaway(q, readings);
   const [tab,setTab] = useState<"result"|"photo"|"review">("result");
+  const [round,setRound] = useState<GradingReading["stage"]>();
+  const uniform = readings.length > 1 && ["correct","wrong","blank"].includes(readings[0].verdict)
+    && readings.every(r => r.verdict === readings[0].verdict && r.expectedAnswer === readings[0].expectedAnswer);
+  const currentRound = readings.find(r => r.stage === round) ?? readings[0];
   const chat = showChat && <button className="text-button" onClick={() => window.dispatchEvent(new CustomEvent("xiaobu:ask-homework", { detail: { date, gradingTopic: { pageId, questionId: question.id, label: `${subject} · ${displayLabel || q.label}`.slice(0,400), stem: q.question.slice(0,600) } } }))}><MessageCircle size={17} aria-hidden="true" />和小步聊这题</button>;
+  const readingDetail = (r: GradingReading) => <div key={r.stage} className="grade-reading">{!uniform && <strong>{gradingReadingTitle(r)}</strong>}
+        <p>AI 读到：{r.studentAnswer || "未辨清"} · {filterLabels[r.verdict]} · 把握{{ high: "高", medium: "中", low: "低" }[r.confidence]}</p>
+        {r.explanation && r.explanation !== filterLabels[r.verdict] && <p><QuestionInline text={r.explanation}/></p>}
+        {!signature && canConfirm && runId && version && <GradingRoundAdoption runId={runId} questionId={q.id} version={version} reading={r} adoptedStage={q.familyReview?.adoptedStage} questionLabel={q.label} onUseForReview={reading=>{setTab("review");editorRef.current?.fillFromReading(reading);}}/>}
+      </div>;
   return <article className={`grade-question grade-verdict-${q.verdict}`}>
     <div className="grade-question-heading"><h3>{displayLabel || q.label}</h3><StatusIndicator kind={q.verdict === "passedWithNote" ? "correct" : q.verdict} className="grade-verdict-badge">{signature ? "签名记录" : verdicts[q.verdict]}</StatusIndicator></div>
     {takeaway && <p className="grade-takeaway">{q.verdict === "passedWithNote" && "疑点 · "}<QuestionInline text={takeaway}/></p>}
@@ -78,11 +87,13 @@ export function QuestionCard({ showChat = true, question, date, subject, title, 
         value:q.studentAnswer||"未填写或未识别清楚"}}
         reference={q.expectedAnswer&&q.verdict!=="uncertain"&&q.verdict!=="passedWithNote"?
           {label:q.verdict==="feedback"?"参考思路":"参考答案",value:q.expectedAnswer}:undefined}/>
-      {readings.map(r => <div key={r.stage} className="grade-reading"><strong>{gradingReadingTitle(r)}</strong>
-        <p>AI 读到：{r.studentAnswer || "未辨清"} · {filterLabels[r.verdict]} · 把握{{ high: "高", medium: "中", low: "低" }[r.confidence]}</p>
-        {r.explanation && <p><QuestionInline text={r.explanation}/></p>}
-        {!signature && canConfirm && runId && version && <GradingRoundAdoption runId={runId} questionId={q.id} version={version} reading={r} adoptedStage={q.familyReview?.adoptedStage} questionLabel={q.label} onUseForReview={reading=>{setTab("review");editorRef.current?.fillFromReading(reading);}}/>}
-      </div>)}
+      {uniform ? <details className="grade-rounds">
+        <summary>{readings.length} 轮均判为{filterLabels[currentRound.verdict]} · 查看记录</summary>
+        <select aria-label="选择批改轮次" value={currentRound.stage} onChange={e=>setRound(e.target.value as GradingReading["stage"])}>
+          {readings.map(r=><option key={r.stage} value={r.stage}>{gradingReadingTitle(r)}</option>)}
+        </select>
+        {readingDetail(currentRound)}
+      </details> : readings.map(readingDetail)}
       {q.explanation && q.explanation !== takeaway && !(q.verdict === "uncertain" && q.explanation === "两次识别或独立解答未取得一致结果，尚未判对错。") && <QuestionNote text={q.explanation} label={q.verdict==="uncertain"?"核对说明":"解析"}/>}
       {q.verdict === "wrong" && <div className="grade-cause"><strong>可能的错因 · {q.cause}</strong><p>{q.causeExplanation || "仅凭这一次作答还不能确定原因。"}</p>{q.nextStep && <><strong>下一步怎么做</strong><p>{q.nextStep}</p></>}</div>}
       {!!q.knowledgePoints.length && <p className="grade-source">知识点：{q.knowledgePoints.join("、")}</p>}
@@ -104,13 +115,11 @@ function GradeDetail({close, position, count, move, itemKey, children, label = "
   close: () => void; position: number; count: number; move: (index: number) => void; itemKey: string; children: React.ReactNode;
 }) {
   const dialog = useRef<HTMLDialogElement>(null);
-  const body = useRef<HTMLDivElement>(null);
   useEffect(() => {
     const element = dialog.current;
     element?.showModal();
     return () => element?.close();
   }, []);
-  useEffect(() => { if (body.current) body.current.scrollTop = 0; },[itemKey]);
   return <dialog ref={dialog} className="dialog grade-detail-dialog" aria-label={label} onCancel={e => { e.preventDefault(); close(); }}>
     <header className="grade-detail-nav">
       <button type="button" onClick={close}><BackLabel>返回列表</BackLabel></button>
@@ -118,7 +127,8 @@ function GradeDetail({close, position, count, move, itemKey, children, label = "
         {position >= 0 && <span>{position + 1} / {count}</span>}
         <button type="button" aria-label="下一条" disabled={position < 0 || position + 1 >= count} onClick={() => move(position + 1)}><ChevronRight size={18} /></button></div>
     </header>
-    <div ref={body} className="grade-detail-body">{children}</div>
+    {/* Reset the whole detail only on navigation. Siblings must not share the item key. */}
+    <div key={itemKey} className="grade-detail-body">{children}</div>
   </dialog>;
 }
 export function GradingPanel({ date, canManage = true, focusFailures = false }: { date: string; canManage?: boolean; focusFailures?: boolean }) {
@@ -216,7 +226,7 @@ export function GradingPanel({ date, canManage = true, focusFailures = false }: 
       {groups.map(group => <section key={group.rows[0].batch.id} className="grade-assignment" aria-label={group.subject+" · "+group.title}>
         <h4 className="grade-list-group"><SubjectBadge subject={group.subject} />{group.title}</h4>
         {group.rows.map(({batch,question}) => {
-          const q = question && gradingDisplayQuestion(question);
+          const q = question && gradingDisplayQuestion(question, batch.readings?.[question.id]);
           const status = q && isSignatureRecord(q) ? "签名记录" : q ? filterLabels[q.verdict] : pageStatus(batch);
           const hint = q && isSignatureRecord(q) ? q.studentAnswer : q ? (q.familyReview?.correction ? `已订正为「${q.familyReview.correction}」` : gradingTakeaway(q,batch.readings?.[q.id]) || q.question) : batch.failure?.reason || (batch.status==="done" ? "" : readableGradeText(batch.note || ""));
           return <button key={JSON.stringify([batch.id,q?.id])} type="button" className="grade-result-row" onClick={e => openRow({batch,question}, e.currentTarget)}>
@@ -251,17 +261,17 @@ export function GradingPanel({ date, canManage = true, focusFailures = false }: 
             }}>按当前约定重批本页</button>}
             {error && <p role="alert">{error}</p>}
           </div>}
-          {selectedQuestion ? <QuestionCard detailMode key={JSON.stringify(selected)} question={selectedQuestion} preview={selectedBatch.previews?.[selectedQuestion.id]} runId={selectedBatch.id} version={selectedBatch.reviewVersions?.[selectedQuestion.id]} canConfirm={canManage} readings={selectedBatch.readings?.[selectedQuestion.id]} date={date} subject={selectedBatch.subject} title={selectedBatch.title} pageId={selectedBatch.primaryPageId} /> :
+          {selectedQuestion ? <QuestionCard detailMode question={selectedQuestion} preview={selectedBatch.previews?.[selectedQuestion.id]} runId={selectedBatch.id} version={selectedBatch.reviewVersions?.[selectedQuestion.id]} canConfirm={canManage} readings={selectedBatch.readings?.[selectedQuestion.id]} date={date} subject={selectedBatch.subject} title={selectedBatch.title} pageId={selectedBatch.primaryPageId} /> :
             <section className="grade-page-detail" aria-label="本页批改情况">
               <h3>{pageStatus(selectedBatch)}</h3>
-              {selectedBatch.status === "failed" ? <FailedPage key={selectedBatch.id} date={date} batch={selectedBatch} canManage={canManage} showPhoto={false} label=""/> : <p>{selectedBatch.status === "done" ? selectedBatch.result?.scopeComplete ? "本页已完成批改。" : selectedBatch.result?.questions.length ? "已批改的内容可在「全部题目」中查看。" : "这页还没有逐题结果。" : readableGradeText(selectedBatch.note || "") || progressText}</p>}
+              {selectedBatch.status === "failed" ? <FailedPage date={date} batch={selectedBatch} canManage={canManage} showPhoto={false} label=""/> : <p>{selectedBatch.status === "done" ? selectedBatch.result?.scopeComplete ? "本页已完成批改。" : selectedBatch.result?.questions.length ? "已批改的内容可在「全部题目」中查看。" : "这页还没有逐题结果。" : readableGradeText(selectedBatch.note || "") || progressText}</p>}
               {error && <p role="alert">{error}</p>}
               <button className="text-button" type="button" onClick={() => window.dispatchEvent(new CustomEvent("xiaobu:ask-homework", { detail: {
                 date, gradingTopic: { batchId: selectedBatch.id, pageId: selectedBatch.primaryPageId, label: `${selectedBatch.subject} · ${selectedBatch.title}`.slice(0,400), stem: pageStatus(selectedBatch) },
               } }))}><MessageCircle size={17} aria-hidden="true" />和小步聊这页</button>
-              <Photo key={selectedBatch.id} id={selectedBatch.primaryPageId} />
+              <Photo id={selectedBatch.primaryPageId} />
             </section>}
-          {selectedBatch.status !== "failed" && <GradingPageNote key={JSON.stringify(selected)} page={!selectedQuestion}
+          {selectedBatch.status !== "failed" && <GradingPageNote page={!selectedQuestion}
             note={selectedBatch.result?.note || (selectedQuestion || selectedBatch.status === "done" ? selectedBatch.note : "") || ""}/>}
         </> : <p>这条记录已经更新，请返回列表查看。</p>}
       </GradeDetail>}
@@ -486,8 +496,8 @@ export function MistakeBook({ canManage = false, initialReview = false }: { canM
         requestAnimationFrame(() => (opener.current?.isConnected ? opener.current : heading.current)?.focus({preventScroll:true}));
       }}>
       <p className="grade-detail-source"><SubjectBadge subject={selected.subject} /> {selected.date || "日期待补充"} · {mistakeSourceLabel(selected)}</p>
-        <QuestionCard key={selected.id} detailMode question={selected.question} date={selected.date} subject={selected.subject} pageId={selected.pageId} imageUrl={selected.imageUrl} displayLabel={mistakeQuestionSummary(selected.question).title} />
-        <QuestionTags key={selected.id} item={selected} canManage={canManage} saved={()=>setRevision(n=>n+1)}/>
+        <QuestionCard detailMode question={selected.question} date={selected.date} subject={selected.subject} pageId={selected.pageId} imageUrl={selected.imageUrl} displayLabel={mistakeQuestionSummary(selected.question).title} />
+        <QuestionTags item={selected} canManage={canManage} saved={()=>setRevision(n=>n+1)}/>
         {selected.retest && <p className="mistake-retest">复测{selected.retest.rounds}轮 · 已判定{selected.retest.attempts}题 · 通过率{selected.retest.passRate === null ? "暂无" : `${selected.retest.passRate}%`}{selected.retest.uncertain ? ` · ${selected.retest.uncertain}题待确认` : ""}{selected.retest.blank ? ` · ${selected.retest.blank}题未作答` : ""}{selected.retest.lastDate ? ` · 最近${selected.retest.lastDate}` : ""}。通过率只统计已确认的对错。</p>}
     </GradeDetail>}
     {pageCount > 1 && <nav className="mistake-pagination" aria-label="错题本分页">
