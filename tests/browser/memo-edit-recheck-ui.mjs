@@ -39,7 +39,8 @@ try{
  await row().getByText('重新检查中',{exact:true}).waitFor();
  assert.equal(await row().getByText('已做完',{exact:true}).count(),0);
  assert.equal(await row().getByText('新照片整理中',{exact:true}).count(),0);
- await row().getByText('按新要求检查中',{exact:true}).waitFor();
+ assert.equal(await row().locator('.status-indicator .spin').count(),1);
+ assert.equal(await row().locator('.hw-row-updating').count(),0);
  await page.locator('.hw-home-summary tbody tr').filter({hasText:'数学P75'}).getByText('已做完',{exact:true}).waitFor();
  for(const width of [320,390,768,1280]){
   await page.setViewportSize({width,height:900});

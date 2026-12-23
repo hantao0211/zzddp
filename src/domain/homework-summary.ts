@@ -8,8 +8,15 @@ import type { HomeworkSnapshot } from "./homework";
 import { isWrittenTask, needsWrittenCompletionUpdate } from "./written-completion";
 import { needsReviewTraceUpdate, usesReviewTraces } from "./review-policy";
 
-type State = { text: string; tone: "good" | "attention" | "muted" };
+type State = { text: string; tone: "good" | "attention" | "muted"; busy?: boolean };
 export type HomeworkSummaryRow = { id: string; title: string; subject: string; photo: State; activity: State; photoDetail: string; activityDetail: string; uploadLabel?: "上传作业" | "选传作业" | "补传照片"; photoCount?: number; recognition?: "failed" | "processing" | "organizing" | "organization_failed" | "unmatched"; failedUploadIds?: string[]; selfTask?: boolean; receiptTask?:boolean; schoolCompletionToken?:string; schoolCompleted?:boolean; completionToken?: string; selfConfirmed?: boolean; updating?: boolean; memoEdited?: boolean; correctionOnly?:boolean; completionOutdated?:boolean; awaitingPhoto?:"upload"|"match"; inferred?:boolean; displayTitle?:string };
+// 旧结果仍可见时，进度另行提示。当前状态本身就是处理进度时，只显示一次。
+export function homeworkActivityKind(activity: State) {
+  if (activity.busy) return "busy";
+  if (activity.tone === "good") return "done";
+  return ["未做", "未做完"].includes(activity.text) ? "blank" : "uncertain";
+}
+
 export function homeworkSummary(snapshot: HomeworkSnapshot | null) {
   if (!snapshot || (!snapshot.uploads.length && !snapshot.report?.tasks.length)) return null;
   const receipt = (kind: "memo" | "homework") => {
@@ -29,7 +36,7 @@ export function homeworkSummary(snapshot: HomeworkSnapshot | null) {
     if (snapshot.memoEdits?.includes(task.id) && taskSubmission(task) !== "self") {
       const hasEvidence = task.evidence.length > 0;
       const photo: State = hasEvidence ? { text: "已关联", tone: "attention" } : { text: "待匹配", tone: "muted" };
-      const activity: State = snapshot.pending ? { text: "重新检查中", tone: "muted" } : { text: "待重试", tone: "attention" };
+      const activity: State = snapshot.pending ? { text: "重新检查中", tone: "muted", busy: true } : { text: "待重试", tone: "attention" };
       return { id: task.id, title: task.title, subject: task.subject, photo, activity, memoEdited: true, updating: snapshot.pending,
         photoDetail: hasEvidence ? "之前关联的照片可继续查看，小步会按新要求核对。" : "已保存新要求，小步会重新核对对应照片。",
         activityDetail: snapshot.pending ? "正在按新要求重新检查。" : "新要求已保存，重新检查未完成。可以用已上传的照片重试。" };
@@ -60,7 +67,7 @@ export function homeworkSummary(snapshot: HomeworkSnapshot | null) {
       };
       return {id:task.id,title:task.title,subject:task.subject,photoCount:count,
         recognition:stage,uploadLabel:"补传照片",failedUploadIds:received.failed.map(u=>u.id),updating:processing||organizing,
-        photo:{text:description,tone:"good"},activity:{text:labels[stage],tone:processing||organizing?"muted":"attention"},
+        photo:{text:description,tone:"good"},activity:{text:labels[stage],busy:processing||organizing,tone:processing||organizing?"muted":"attention"},
         photoDetail:`${description}，已交到这项作业。漏页只需补传新照片。`,activityDetail:explanations[stage],
         receiptTask:taskSubmission(task)==="receipt",completionToken:task.completionToken};
     }
@@ -71,7 +78,7 @@ export function homeworkSummary(snapshot: HomeworkSnapshot | null) {
       const updating=!!snapshot.pending&&!snapshot.processing?.memo&&(!!snapshot.processing?.taskIds?.includes(task.id)||!!snapshot.processing?.subjects.includes(task.subject));
       return {id:task.id,title:task.title,subject:task.subject,receiptTask:true,completionToken:task.completionToken,selfConfirmed:!!confirmed,photoCount,updating,
         photo:{text:photoCount?`已收到${photoCount}张`:confirmed?"照片可选":"待传签字照片",tone:photoCount||confirmed?"good":"attention"},
-        activity:{text:confirmed?"已完成（手动）":done?"已签字完成":updating?"签字检查中":check?.status==="incomplete"?"待签字":check?.status==="unclear"?"签字待核对":photoCount?"待检查签字":"待完成",tone:done?"good":"attention"},
+        activity:{busy:updating && !done,text:confirmed?"已完成（手动）":done?"已签字完成":updating?"签字检查中":check?.status==="incomplete"?"待签字":check?.status==="unclear"?"签字待核对":photoCount?"待检查签字":"待完成",tone:done?"good":"attention"},
         photoDetail:photoCount?"已收到本项回执照片，只检查签字，不批改通知正文。":"签字后上传对应通知回执照片，也可由家长手动完成，无需强制交照片。",
         activityDetail:confirmed?"家长已手动确认这项通知回执完成，可撤销此手动标记。":check?.reason||"这是一项通知回执。签字拍照即可完成，也可由家长直接手动完成；无需抄写通知或补写笔记。",
         uploadLabel:done ? undefined : photoCount ? "补传照片" : updating ? undefined : "上传作业"};

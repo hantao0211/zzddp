@@ -6,7 +6,7 @@ import { useRef, useState } from "react";
 import { CircleHelp, ClipboardList, Download, Image, ImagePlus, Maximize2, Sparkles } from "lucide-react";
 import { taskGradingStatus } from "@/domain/grading";
 import type { HomeworkSnapshot } from "@/domain/homework";
-import type { HomeworkSummaryRow } from "@/domain/homework-summary";
+import { homeworkActivityKind, type HomeworkSummaryRow } from "@/domain/homework-summary";
 import { homeworkTaskDetail, readableTaskText, type TaskEvidencePhoto } from "@/domain/homework-task-detail";
 import { TaskGradingReview } from "./task-grading-review";
 import { HomeworkPageRemove } from "./homework-page-remove";
@@ -62,9 +62,9 @@ export function HomeworkTaskStatus({ snapshot, row, allUploads, openFailedPages,
     && !row.correctionOnly && !row.schoolCompleted && row.activity.tone !== "good";
   const photoBadge = <StatusIndicator kind={row.selfTask && !row.photoCount ? "neutral" : row.photo.tone === "good" || row.photo.text === "已关联" ? "received" : "uncertain"}>照片 · {row.photo.text}</StatusIndicator>;
   return <div className="task-status-body"><h3><SubjectBadge subject={row.subject} /> {row.displayTitle||row.title}</h3>{row.receiptTask&&<p className="hw-secondary">通知回执 · 签字照片或家长手动完成</p>}{row.displayTitle&&<p className="hw-secondary">备忘录原记：{row.title}</p>}
-    <div className="task-status-badges">{grade && <StatusIndicator kind={grade.kind}>批改 · {grade.label}</StatusIndicator>}{detail ? <button className="text-button task-detail-jump" type="button" aria-label={"查看对应照片，"+row.photo.text} onClick={()=>jumpTo(photosSection.current)}>{photoBadge}</button> : photoBadge}<button className="text-button task-detail-jump" type="button" aria-label={"查看完成情况，"+row.activity.text} onClick={()=>jumpTo(completionSection.current)}><StatusIndicator kind={row.activity.tone === "good" ? "done" : ["未做", "未做完"].includes(row.activity.text) ? "blank" : "uncertain"}>完成情况 · {row.activity.text}</StatusIndicator></button></div>
+    <div className="task-status-badges">{grade && <StatusIndicator kind={grade.kind}>批改 · {grade.label}</StatusIndicator>}{detail ? <button className="text-button task-detail-jump" type="button" aria-label={"查看对应照片，"+row.photo.text} onClick={()=>jumpTo(photosSection.current)}>{photoBadge}</button> : photoBadge}<button className="text-button task-detail-jump" type="button" aria-label={"查看完成情况，"+row.activity.text} onClick={()=>jumpTo(completionSection.current)}><StatusIndicator kind={homeworkActivityKind(row.activity)}>完成情况 · {row.activity.text}</StatusIndicator></button></div>
     {task && !simpleCompletion && <EssayExport key={snapshot.date+":"+task.id} date={snapshot.date} task={task} canManage={canManage}/> }
-    <section ref={completionSection} tabIndex={-1} aria-label="完成情况" className="study-status-explanation task-status-completion"><h4>{row.activity.tone==="good" ? "这项已完成" : row.selfTask ? "完成后直接确认" : row.recognition ? row.activity.text : row.updating || snapshot.pending ? "正在核对完成情况" : row.awaitingPhoto ? row.activity.text : showBlanks ? `还需补 ${detail.parts.length} 处` : onlyBlur ? "还不能确认是否写完" : "这项还卡在哪里"}</h4>
+    <section ref={completionSection} tabIndex={-1} aria-label="完成情况" className="study-status-explanation task-status-completion"><h4>{row.activity.tone==="good" ? "这项已完成" : row.selfTask ? "完成后直接确认" : row.recognition ? row.activity.text : row.updating ? "正在核对完成情况" : row.awaitingPhoto ? row.activity.text : showBlanks ? `还需补 ${detail.parts.length} 处` : onlyBlur ? "还不能确认是否写完" : "这项还卡在哪里"}</h4>
     {showBlanks && <>
       <ul className="task-blank-list">{detail.parts.map((part, i) => <li key={i}>
         <strong>{readableTaskText(part.label, detail.homework.photos)}</strong>

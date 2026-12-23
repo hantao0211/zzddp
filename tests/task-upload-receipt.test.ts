@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { DailyReportSchema, type HomeworkSnapshot } from '../src/domain/homework';
-import { homeworkSummary } from '../src/domain/homework-summary';
+import { homeworkActivityKind, homeworkSummary } from '../src/domain/homework-summary';
 import { homeworkTaskDetail } from '../src/domain/homework-task-detail';
 function fixture():HomeworkSnapshot{
  const date='2026-11-20';return {date,status:'processed',pending:false,note:'',dates:[date],quota:{calls:0,limit:100},uploads:[{id:'u',date,kind:'homework',status:'failed',resolvedTaskId:'task',target:{taskId:'task',subject:'语文',title:'作文誊写',requirement:'誊写作文',format:'written'},createdAt:'',subjects:[],aiMs:0,issues:[],note:'识别失败',files:[{id:'f',name:'synthetic.jpg',size:1,stored:true,pages:[{id:'p',number:1}]}]}],report:DailyReportSchema.parse({date,memoId:'m',tasks:[{id:'task',subject:'语文',title:'作文誊写',requirement:'誊写作文',format:'written',coverage:'none',evidence:[],memoEvidence:[],missing:['尚未收到材料'],writtenCompletion:{version:'written-v2',status:'missing',parts:[],reason:'未找到照片'}}],updatedAt:'',uncertainties:[],unassigned:[]})};
@@ -60,4 +60,24 @@ test('photos reserved for another assignment do not imply a pending match',()=>{
   u.status='uploading';
   assert.equal(homeworkSummary(s)!.rows[0].awaitingPhoto,'upload');
  }
+});
+
+test('progress icons follow the task state, including transitions while another task is still running',()=>{
+ const s=fixture(),u=s.uploads[0];
+ const kind=()=>homeworkActivityKind(homeworkSummary(s)!.rows[0].activity);
+ s.pending=true;
+ assert.equal(kind(),'uncertain','another running task cannot hide a recognition failure');
+ u.status='recognizing';
+ assert.equal(kind(),'busy');
+ u.status='processed';s.report!.organizedUploadIds=[];
+ assert.equal(kind(),'busy');
+ s.pending=false;
+ assert.equal(kind(),'uncertain');
+ s.pending=true;s.memoEdits=['task'];
+ assert.equal(kind(),'busy');
+ s.pending=false;
+ assert.equal(kind(),'uncertain');
+ s.memoEdits=[];s.report!.organizedUploadIds=['u'];
+ assert.equal(kind(),'uncertain');
+ assert.equal(homeworkActivityKind({text:'任意进度文案',tone:'muted',busy:true}),'busy');
 });
