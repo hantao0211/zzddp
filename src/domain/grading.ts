@@ -1,3 +1,4 @@
+import { checkMathWork } from "./math-work";
 import { circleDrawingAgreement, isCircleDrawingQuestion } from "./circle-agreement";
 import { sameChoice } from "./grading-decision";
 import { blankCount, matchingCorrectAnswer, mixedCalculationReading, numericSlots, singleCalculation } from "./grading-decision";
@@ -52,34 +53,8 @@ export function equivalentAnswer(a: string, b: string) {
 }
 /** Both readings must preserve the calculation, quantity and measured result. */
 export function wordProblemAgreement(subject: string, first: z.infer<typeof GradingQuestionSchema>, second: z.infer<typeof GradingVerificationSchema>["checks"][number]) {
-  if (subject !== "数学" || [first, second].some(q => q.kind !== "objective" || q.verdict !== "correct" || q.confidence !== "high")) return false;
-  const compact = (s: string) => s.normalize("NFKC").replace(/\s+/gu, "");
-  const reference = compact(first.expectedAnswer);
-  if (reference !== compact(second.expectedAnswer)) return false;
-  const stem = compact(first.question);
-  function reading(text: string) {
-    // Some solvers label the original and explicitly report no correction.
-    // Never discard a real rewrite, a second equation or a different unit.
-    const raw = compact(text);
-    const answerText = /^原答:(.+)订正:无[。.]?$/u.exec(raw)?.[1] ?? raw;
-    const match = /^([0-9.+×÷*/()−-]+)=(-?\d+(?:\.\d+)?)\(([\p{Script=Han}]+)\)[;,。]?(?:答:)?([\p{Script=Han}]+)(-?\d+(?:\.\d+)?)([\p{Script=Han}]+)[。.]?$/u.exec(answerText);
-    if (!match) return null;
-    const [, expression, result, unit, phrase, answer, answerUnit] = match;
-    if (result !== answer || unit !== answerUnit || result + unit !== reference) return null;
-    return { expression, phrase, unit };
-  }
-  const a = reading(first.studentAnswer), b = reading(second.studentAnswer);
-  if (!a || !b || a.expression !== b.expression) return false;
-  // Require the action and qualifier in the actual question, not just the same number.
-  const action = (s: string) => s.replace(/(至少|最多)要(?=[\p{Script=Han}])/gu, "$1");
-  if (action(a.phrase) === action(b.phrase) && action(stem).includes(action(a.phrase) + "多少" + a.unit)) return true;
-  const object = (phrase: string) => /^(.+)(?:是|为)$/u.exec(phrase)?.[1];
-  const firstObject = object(a.phrase), secondObject = object(b.phrase);
-  if (!firstObject || !secondObject) return false;
-  if (firstObject === secondObject) return stem.includes(firstObject);
-  const [longer, shorter] = firstObject.length > secondObject.length ? [firstObject,secondObject] : [secondObject,firstObject];
-  const noun = /的(?=(?:种植面积|占地面积|面积|体积|长度|宽度|高度|重量|质量|数量|总价|单价)$)/u;
-  return longer.replace(noun, "") === shorter && [longer,shorter].some(object => stem.includes(object));
+  return subject === "数学" && first.kind === "objective" && second.kind === "objective"
+    && checkMathWork(first.question,first,second) === "verified";
 }
 
 /** A unit printed directly after the only blank is part of the question. */
@@ -95,7 +70,7 @@ export function printedUnitAgreement(first: z.infer<typeof GradingQuestionSchema
   });
   return first.studentAnswer.trim() !== second.studentAnswer.trim() && values.every(v => /^-?\d+(?:\.\d+|\/[1-9]\d*)?$/u.test(v) && v === values[0]);
 }
-export function reconcileQuestion(id: string, first: z.infer<typeof GradingQuestionSchema>, second: z.infer<typeof GradingVerificationSchema>["checks"][number]): GradedQuestion {
+export function reconcileQuestion(id: string, first: z.infer<typeof GradingQuestionSchema>, second: z.infer<typeof GradingVerificationSchema>["checks"][number], subject = ""): GradedQuestion {
   if (first.kind === "subjective" || second.kind === "subjective") return { ...first, id, verdict: "feedback", confidence: "medium", explanation: second.explanation || first.explanation, verification: "subjective", cause: "原因待确认" };
   if (singleCalculation(first.question) && [first, second].some(mixedCalculationReading)) {
     const scoped = [first, second].find(r => !mixedCalculationReading(r));
@@ -108,6 +83,10 @@ export function reconcileQuestion(id: string, first: z.infer<typeof GradingQuest
     return { ...first, id, verdict: "uncertain", confidence: "low", verification: "uncertain", explanation: "有填写位置还没核对齐，需要按原图逐空查看。" };
   if (circleDrawingAgreement(first.question,first,second)) return {...first,...second,id,verdict:"correct",verification:"agreed",drawingAgreement:true,explanation:"两轮核对的圆心及半径（或圆经过的点）一致，符合题目要求。",cause:"原因待确认",causeExplanation:"",nextStep:""};
   if (isCircleDrawingQuestion(first.question) && first.verdict==="correct" && second.verdict==="correct") return {...first,id,verdict:"uncertain",confidence:"low",verification:"uncertain",explanation:"画圆的圆心、半径或经过点尚未取得一致依据，请对照原图核对。"};
+  const work = subject === "数学" ? checkMathWork(first.question,first,second) : "unknown";
+  if (work === "conflict") return { ...first, id, verdict:"uncertain", confidence:"low", verification:"uncertain",
+    explanation:"作答中的算式、单位或答句没有核对一致，请对照原图检查计算过程。" };
+  if (work === "verified") return { ...first, id, verification:"agreed", cause:"原因待确认", causeExplanation:"" };
   const sameStudent = normalized(first.studentAnswer) === normalized(second.studentAnswer) || equivalentAnswer(first.studentAnswer, second.studentAnswer);
   const visualFraction = (s: string) => {
     if (/厘米|毫米|千米|平方米|平方厘米|千克|公斤|(?:cm|mm|km|kg|m2|m²)\b/i.test(s)) return null;

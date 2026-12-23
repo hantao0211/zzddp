@@ -1,3 +1,4 @@
+import { checkMathWork } from "./math-work";
 import { circleDrawingAgreement, isCircleDrawingQuestion } from "./circle-agreement";
 import type { GradedQuestion, GradingReading } from "./grading";
 
@@ -55,7 +56,7 @@ function quote(text: string) {
 }
 
 /** Settle completed objective reviews from the two independent, question-specific observations. */
-export function settleReviewedQuestion(q: GradedQuestion, readings: GradingReading[]): GradedQuestion {
+export function settleReviewedQuestion(q: GradedQuestion, readings: GradingReading[], subject = ""): GradedQuestion {
   if (q.kind !== "objective" || q.verdict !== "uncertain" || q.columnLocationUnconfirmed) return q;
   if (!q.familyReview && new Set(readings.map(r=>r.stage)).size===readings.length && circleDrawingAgreement(q.question,...readings)) return {...q,verdict:"correct",verification:"agreed",confidence:"high",drawingAgreement:true,explanation:"各轮核对的圆心及半径（或圆经过的点）一致，符合题目要求。",cause:"原因待确认",causeExplanation:"",nextStep:""};
   if (isCircleDrawingQuestion(q.question)) return q;
@@ -76,6 +77,8 @@ export function settleReviewedQuestion(q: GradedQuestion, readings: GradingReadi
   }
   const a = readings.find(r => r.stage === "focusOne"), b = readings.find(r => r.stage === "focusTwo");
   if (!a || !b || q.explanation.startsWith("有填写位置还没核对齐")) return q;
+  // A concrete arithmetic conflict must survive the generic "passed with note" fallback.
+  if (subject === "数学" && checkMathWork(q.question,a,b) === "conflict") return q;
   const x = answer(a.studentAnswer), y = answer(b.studentAnswer);
   const u = answer(a.expectedAnswer), v = answer(b.expectedAnswer);
   const bothCorrect = a.verdict === "correct" && b.verdict === "correct";

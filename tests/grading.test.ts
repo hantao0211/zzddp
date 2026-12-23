@@ -993,3 +993,28 @@ test("数学应用题按算式、题干动作和带单位答句核对，跨模�
     } finally { f.close(); }
   }
 });
+
+test("作业初批与定点复查都判对，仍须逐式验算，确认的矛盾不能降为通过但存疑", async () => {
+  for (const invalid of [true,false]) {
+    const f=fixture();
+    try {
+      const expression = invalid ? "14+15=30（枝）" : "14+16=30（枝）";
+      const first = {...question(f.page,"correct"),question:"文具店共有50枝笔，卖出14枝和16枝，还剩多少枝？",
+        studentAnswer:expression+"；50-30=20（枝）。答：还剩20枝。",expectedAnswer:"20枝",explanation:"正确"};
+      const calls:string[]=[];
+      const ai:StructuredAI = {async run(task,schema,meta){
+        calls.push(task);
+        if(task==="grade_homework") return schema.parse({scopeComplete:true,note:"",questions:[first]});
+        const {questions}=meta as {questions:{questionId:string}[]};
+        assert.ok(!JSON.stringify(meta).includes("20枝"));
+        return schema.parse({scopeComplete:true,omittedLabels:[],checks:[{...first,questionId:questions[0].questionId,
+          studentAnswer:first.studentAnswer.replace("答：","")}]});
+      }};
+      await new HomeworkGrader(f.store,()=>ai,{images:()=>[]}).tick();
+      const result = f.store.grading.results(date).batches[0].result?.questions[0];
+      assert.equal(result?.verdict,invalid?"uncertain":"correct");
+      if(invalid) assert.match(result!.explanation,/计算过程/);
+      assert.equal(calls.length,invalid?4:2);
+    } finally {f.close();}
+  }
+});

@@ -113,7 +113,7 @@ export class HomeworkGrader {
           const agreed = agreedRewrite(correctionTask, q, check) ?? agreedDictationCorrection(source.subject, source.primaryPageId, q, check)
             ?? agreedWordCopies(source.subject, source.primaryPageId, q, check);
           if (agreed) agreedReadings.add(q.id);
-          return agreed ?? reconcileQuestion(q.id, q, check);
+          return agreed ?? reconcileQuestion(q.id, q, check, source.subject);
         }) };
 
         const policy=this.modelPolicy;

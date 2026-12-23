@@ -149,3 +149,28 @@ test("a missing or duplicated numbered key leaves later independent keys in plac
     assert.deepEqual(result.parts?.map(p=>p.verdict),["correct","uncertain","correct","wrong","correct"]);
   }
 });
+
+test("单道应用题按原过程逐式验算，保留原答、批改位置和独立参考答案", () => {
+  const sheet = {...paper, questions:[{...paper.questions[0], question:"书架上原有60本书，借出24本，还剩多少本？请列式。", answer:"36本"}]};
+  const a = read(), b = read();
+  const first = "60−24＝36（本）。答：还剩36本。";
+  const second = "60-24=36(本)；还剩36本";
+  for (const pass of [a,b]) Object.assign(pass.answers[0], {parts:undefined,verdict:"correct",expectedAnswer:"36本",studentAnswer:first});
+  const grade = () => reconcilePractice(sheet,a,b).answers[0];
+  assert.equal(grade().verdict,"correct");
+  b.answers[0].studentAnswer=second;
+  assert.equal(grade().verdict,"correct");
+  assert.equal(grade().studentAnswer,second);
+  assert.equal(grade().mark?.photo,"page");
+  for (const text of ["60-24=38（本）。答：还剩36本。","60-23=36（本）。答：还剩36本。","60-24=36（支）。答：还剩36本。","60-24=36（本）。答：借出36本。","60-24=36（本）。答：还剩3.6本。"]) {
+    a.answers[0].studentAnswer=b.answers[0].studentAnswer=text;
+    assert.equal(grade().verdict,"uncertain",text);
+  }
+  a.answers[0].studentAnswer=first;b.answers[0].studentAnswer=second;
+  b.answers[0].confidence="low";
+  assert.equal(grade().verdict,"uncertain");
+  b.answers[0].confidence="high";b.answers[0].evidenceIds=["other"];
+  assert.equal(grade().verdict,"uncertain");
+  b.answers[0].evidenceIds=["page"];sheet.questions[0].answer="35本";
+  assert.equal(grade().verdict,"uncertain");
+});

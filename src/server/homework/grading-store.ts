@@ -309,7 +309,7 @@ export class GradingStore {
       const source = JSON.parse(run.source) as GradingSource;
       result = { ...result, questions: gradedAssignmentQuestions(result.questions, source.requirements) };
       const reviews = reviewReadings(this.store.db, run.id, result);
-      if (reviews) result = { ...result, questions: result.questions.map(q => settleReviewedQuestion(q, reviews[q.id] || [])) };
+      if (reviews) result = { ...result, questions: result.questions.map(q => settleReviewedQuestion(q, reviews[q.id] || [], source.subject)) };
       result = {...result, questions:result.questions.map(q => isSignatureRecord(q) ? signatureRecord(q) : q)};
       const active = this.store.db.prepare("SELECT active FROM grading_runs WHERE id=?").get(run.id) as { active: number };
       this.store.db.prepare("UPDATE grading_runs SET status='done',result=?,note='',updated_at=? WHERE id=?").run(JSON.stringify(GradingResultSchema.parse(result)), new Date(this.store.now()).toISOString(), run.id);

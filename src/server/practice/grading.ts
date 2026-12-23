@@ -1,3 +1,4 @@
+import { checkMathWork } from "../../domain/math-work";
 import { z } from "zod";
 import { PracticeAnswerSchema, PracticeGradeSchema, PracticePartSchema } from "../../domain/practice";
 import { AIServiceError } from "../ai/provider";
@@ -114,13 +115,19 @@ function uniqueReading(parts: PracticePart[], target: PartPosition) {
   return matches.length === 1 ? matches[0] : undefined;
 }
 
-function reconcileQuestion(q: PracticePaper["questions"][number], a: PracticeAnswer, b: PracticeAnswer): PracticeAnswer {
+function reconcileQuestion(subject: PracticePaper["subject"], q: PracticePaper["questions"][number], a: PracticeAnswer, b: PracticeAnswer): PracticeAnswer {
   const first = a.parts ?? [], second = b.parts ?? [];
   const layout = practiceLayout(q.question);
   let targets = layout.targets;
   if (layout.singleResponse || (!targets.length && Math.max(first.length, second.length) < 2)) {
     const sharedPage = a.evidenceIds.some(id => b.evidenceIds.includes(id));
+    const work = sharedPage && subject === "数学" && !first.length && !second.length
+      ? checkMathWork(q.question,a,b,q.answer) : "unknown";
+    if (work === "verified") return {...b, questionId:q.id, parts:undefined, expectedAnswer:q.answer,
+      mark:agreeOnMark(a,b), evidenceIds:[...new Set([...a.evidenceIds,...b.evidenceIds])]};
     const result = sharedPage ? reconcileReading(a, b, q.answer) : unresolved();
+    if (work === "conflict") return {...result, questionId:q.id, parts:undefined, verdict:"uncertain", confidence:"low",
+      explanation:"算式、单位或答句没有核对一致，请对照原卷检查计算过程。"};
     return { ...result, questionId: q.id, parts: undefined };
   }
   // Unnumbered open questions may still contain separately answerable tasks.
@@ -162,7 +169,7 @@ export function reconcilePractice(paper: PracticePaper, one: PracticeGrade, two:
     const matches=pass.answers.filter(a=>a.questionId===questionId);
     return matches.length===1 ? matches[0] : {questionId,...unresolved()};
   }
-  const answers=paper.questions.map(q=>reconcileQuestion(q,read(one,q.id),read(two,q.id)));
+  const answers=paper.questions.map(q=>reconcileQuestion(paper.subject,q,read(one,q.id),read(two,q.id)));
   const missing=answers.some(a=>a.parts?.length
     ? a.parts.some(p=>!p.evidenceIds.length)
     : !a.evidenceIds.length);
