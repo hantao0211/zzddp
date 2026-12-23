@@ -74,9 +74,16 @@ export class GradingStore {
     const normalize = (text: string) => text.normalize("NFKC").replace(/\s+/g, " ").trim();
     // A punctuation-only edit to a numbered sheet keeps its grading run.
     // Keep the full normalized title (including unit), requirements and image hashes.
-    const sheet = source.assigned && worksheetTitle({title:source.title, requirement:source.requirements.join("；")});
+    const sheet = source.assigned && worksheetTitle({title:source.title, requirement:source.requirements.join("；"), format:"written"});
+    // The effective requirement may repeat the corrected title when an OCR doubt is removed.
+    const requirements = source.requirements.map(text=>{
+      if (!sheet) return normalize(text);
+      const [first,...rest] = text.split("；");
+      const heading = worksheetTitle({title:first,requirement:"",format:"written"});
+      return normalize(heading?.key===sheet.key ? [sheet.key,...rest].join("；") : text);
+    }).sort();
     return digest({ version: GRADING_VERSION, subject: source.subject, title: sheet ? sheet.key : normalize(source.title), assigned: source.assigned,
-      requirements: source.requirements.map(normalize).sort(), ...(source.familyRules?.length ? {familyRules:source.familyRules} : {}),
+      requirements, ...(source.familyRules?.length ? {familyRules:source.familyRules} : {}),
       assignmentSheets: source.assignmentSheets, countDiagram: source.countDiagram, primary: source.pages.filter(p => p.id === source.primaryPageId).map(p => this.pageKey(p)), pages: source.pages.map(p => this.pageKey(p)) });
   }
   /** Keep history and originals; only equivalent active work is folded into one run. */

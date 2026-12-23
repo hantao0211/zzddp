@@ -272,7 +272,10 @@ test("a second targeted task does not change the first task's independently esta
 });
 
 test("a corrected numbered review worksheet uses both photos for written inspection despite a stale reading format",async()=>{
- for(const mismatch of [false,true]){
+ for(const [title,mismatch] of [
+   ["完成 复习（4）",false],["完成复习4",false],["完成 复习4",false],["完成 《复习4》",false],
+   ["完全 复习（4）",false],["复习4",false],["完成复习4",true],
+ ] as const){
   const f=fixture(true);
   try {
    f.seed("memo",null,"memo");await f.drain();
@@ -289,10 +292,11 @@ test("a corrected numbered review worksheet uses both photos for written inspect
    const first=f.seed("homework","数学","a",task.id,"页眉：练习4；第六单元 复习（"+(mismatch?5:4)+"）。\n1. 计算。2.（1）列式。");
    const next=f.seed("homework","数学","b",task.id,"（2）接上页。3. 比较。");
    await f.drain();
-   edit("完成 复习（4）");await f.drain();
+   edit(title);await f.drain();
    const snap=f.store.snapshot(date),result=snap.report!.tasks[0];
    assert.equal(result.format,"written");
-   assert.equal(result.requirement,"完成 复习（4）");
+   assert.equal(result.requirement,title);
+   assert.equal(result.title,title);
    const match=f.calls.filter(c=>c.task==="organize_homework"&&c.input.candidates[0].title===result.title).at(-1)!;
    assert.equal(match.input.candidates[0].writtenCompletionCheck,true);
    assert.match(match.input.instructions,/跨页题号/);
@@ -334,4 +338,19 @@ test("a numbered worksheet does not override oral review, exceptions or a real b
   const task=DailyReportSchema.parse({date,memoId:"memo",updatedAt:"",uncertainties:[],unassigned:[],tasks:[{id:"t",subject:"数学",title:base.title,requirement:base.title,format:"written",evidence:[evidence],memoEvidence:[],missing:[],coverage:"complete",writtenCompletion:{version:"written-v2",status,scopeComplete:status==="incomplete",reason:"模拟",parts:[{label:"第1题",status:status==="incomplete"?"blank":"answered",evidence}]}}]}).tasks[0];
   assert.equal(inferTaskScope(task,pages).writtenCompletion?.status,status);
  }
+});
+
+test("short titles need a matching directed heading and cannot override oral instructions", async()=>{
+ const {resolveTargetedWorksheet}=await import("../src/domain/numbered-worksheet");
+ const task={subject:"数学",title:"复习7",requirement:"原文编号待确认。",format:"reading"};
+ const page=ExtractedHomeworkSchema.parse({pages:[{fileId:"one",subject:"数学",content:"页眉：第七单元 复习7。",readable:true,book:null,printedPage:null,uncertainties:[]}]}).pages[0];
+ const other={...page,content:"页眉：复习（8）"};
+ for(const pages of [[],[other],[page,other],[{...page,readable:false}],[{...page,subject:"英语" as const}],[{...page,content:"本页仅有续题"}]]){
+   assert.equal(resolveTargetedWorksheet(task,()=>pages).format,"reading");
+ }
+ for (const requirement of ["只需口头复习","不用提交书面作业"])
+   assert.equal(resolveTargetedWorksheet({...task,requirement},()=>[page]).format,"reading");
+ const written=resolveTargetedWorksheet(task,()=>[page]);
+ assert.equal(written.format,"written");
+ assert.equal(written.title,task.title);
 });

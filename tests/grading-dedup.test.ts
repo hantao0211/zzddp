@@ -191,5 +191,10 @@ test("editing only a numbered worksheet's punctuation keeps its active grading, 
     assert.equal(f.store.grading.claim(),undefined);
     assert.notEqual(queue("完成《复习8》","只做第1题"),id);
     assert.notEqual(queue("完成《复习9》"),id);
+    const repeated = queue("完成 复习（8）","完成 复习（8）；第3题不做");
+    for(const title of ["完成复习8","完成 复习8","完成 《复习8》","复习8"]){
+      assert.equal(queue(title,title+"；第3题不做"),repeated);
+    }
+    assert.notEqual(queue("完成复习8","完成复习8；第4题不做"),repeated);
   } finally { f.close(); }
 });

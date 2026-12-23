@@ -1,8 +1,8 @@
-import { resolveWorksheet } from "../../domain/numbered-worksheet";
+import { resolveTargetedWorksheet } from "../../domain/numbered-worksheet";
 import { createHash } from "node:crypto";
 import { MemoRecognitionSchema } from "../../domain/ai-contracts";
 import { MemoNoteSchema, type ClarificationReceipt } from "../../domain/clarifications";
-import type { DailyReport } from "../../domain/homework";
+import { ExtractedHomeworkSchema, type DailyReport } from "../../domain/homework";
 import type { HomeworkStore, UploadRow } from "./store";
 export const sourceHash = (value: unknown) => createHash("sha256").update(JSON.stringify(value)).digest("hex");
 export type NoteRow = { id: string; owner: string; date: string; memo_id: string; entry_index: number; source_hash: string; payload: string; created_at: string; undone_at: string | null };
@@ -34,7 +34,14 @@ export function effectiveMemo(store: HomeworkStore, upload: UploadRow, appliedId
     for (const receipt of receipts) if (receipt.entryId === entryId) receipt.current = false;
     receipts.push({ id: note.id, date: upload.date, entryId, current: true, requirement: removed?`已从家庭作业移除：${payload.reason}`:assignment.requirement, userQuote: payload.userQuote, title: assignment.title, createdAt: note.created_at, ...(removed ? { removed:true,reason:payload.reason } : {}) });
   }
-  result.assignments = result.assignments.map(resolveWorksheet);
+  result.assignments = result.assignments.map((task,index)=>resolveTargetedWorksheet(task,()=>{
+    // Match the immutable memo entry, never a mutable display position or just the subject.
+    const rows = store.db.prepare(`SELECT u.result FROM submitted_uploads u JOIN upload_targets t ON t.upload_id=u.id
+      WHERE u.date=? AND u.kind='homework' AND u.status!='uploading' AND u.result IS NOT NULL
+      AND json_extract(t.payload,'$.memoId')=? AND json_extract(t.payload,'$.entryIndex')=?
+      AND json_extract(t.payload,'$.sourceHash')=?`).all(upload.date,upload.id,index,sourceHash(original.assignments[index]));
+    return rows.flatMap(row=>ExtractedHomeworkSchema.parse(JSON.parse(String(row.result))).pages);
+  }));
   result.uncertainties = result.uncertainties.filter((_, i) => !resolved.has(i));
   return { original, result, receipts, excludedIndices, unresolved: original.uncertainties.flatMap((text, index) => resolved.has(index) ? [] : [{ index, text }]) };
 }
