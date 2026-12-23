@@ -54,14 +54,14 @@ export function homeworkSummary(snapshot: HomeworkSnapshot | null) {
       const explanations = {
         processing:`${description}，正在识别。完成后会继续检查作业。`,
         failed:`${description}，后台识别未成功。原件保留，可直接重试；这不表示孩子没做。`,
-        organizing:`${description}，识别已完成，正在整理并检查这项作业，请稍等，无需重复上传。`,
+        organizing:`${description}，识别已完成，正在整理并检查这项作业。`,
         organization_failed:`${description}，识别已完成，但后续整理检查尚未完成。可继续整理已有照片，无需重新上传。`,
         unmatched:`${description}，尚未确认这些照片与作业要求的对应关系。请先查看已上传照片并核对内容，无需重复上传。`,
       };
       return {id:task.id,title:task.title,subject:task.subject,photoCount:count,
-        recognition:stage,failedUploadIds:received.failed.map(u=>u.id),updating:processing||organizing,
+        recognition:stage,uploadLabel:"补传照片",failedUploadIds:received.failed.map(u=>u.id),updating:processing||organizing,
         photo:{text:description,tone:"good"},activity:{text:labels[stage],tone:processing||organizing?"muted":"attention"},
-        photoDetail:`${description}，上传时已指定给这项作业，无需重复上传。`,activityDetail:explanations[stage],
+        photoDetail:`${description}，已交到这项作业。漏页只需补传新照片。`,activityDetail:explanations[stage],
         receiptTask:taskSubmission(task)==="receipt",completionToken:task.completionToken};
     }
     if(taskSubmission(task)==="receipt") {
@@ -74,7 +74,7 @@ export function homeworkSummary(snapshot: HomeworkSnapshot | null) {
         activity:{text:confirmed?"已完成（手动）":done?"已签字完成":updating?"签字检查中":check?.status==="incomplete"?"待签字":check?.status==="unclear"?"签字待核对":photoCount?"待检查签字":"待完成",tone:done?"good":"attention"},
         photoDetail:photoCount?"已收到本项回执照片，只检查签字，不批改通知正文。":"签字后上传对应通知回执照片，也可由家长手动完成，无需强制交照片。",
         activityDetail:confirmed?"家长已手动确认这项通知回执完成，可撤销此手动标记。":check?.reason||"这是一项通知回执。签字拍照即可完成，也可由家长直接手动完成；无需抄写通知或补写笔记。",
-        uploadLabel:done||updating?undefined:photoCount?"补传照片":"上传作业"};
+        uploadLabel:done ? undefined : photoCount ? "补传照片" : updating ? undefined : "上传作业"};
     }
     const photo: State = { text: { complete: "已收到", partial: "对应待确认", none: hasPhotos ? "未匹配" : "未上传", uncertain: task.evidence.length ? "已关联" : hasPhotos ? "待匹配" : "未上传" }[task.coverage], tone: task.coverage === "complete" ? "good" : "attention" };
     let activity: State = { text: "尚未判断", tone: "muted" };
@@ -107,8 +107,9 @@ export function homeworkSummary(snapshot: HomeworkSnapshot | null) {
     const updating=!!snapshot.pending&&!snapshot.processing?.memo&&(!!snapshot.processing?.taskIds?.includes(task.id)||!!snapshot.processing?.subjects.includes(task.subject));
     const awaitingPhoto = activity.tone!=="good" && !task.evidence.length && (task.coverage==="none"||task.coverage==="uncertain") ? hasPhotos ? "match" as const : "upload" as const : undefined;
     if(awaitingPhoto&&!updating){activity={text:awaitingPhoto==="upload"?"未上传":"照片待匹配",tone:"muted"};activityDetail=awaitingPhoto==="upload"?"这项作业尚未上传照片，完成后直接上传即可。":"当天有已上传照片，但尚未对应到这项作业。可查看已上传照片，或上传本项照片。";}
-    const uploadLabel = !updating && (photo.tone !== "good" || activity.tone !== "good")
-      ? task.evidence.length ? "补传照片" : "上传作业" : undefined;
+    // 后台整理不影响定向补交。没有对应照片时，先等匹配结束再提示首次上传。
+    const uploadLabel = photo.tone === "good" && activity.tone === "good" ? undefined
+      : task.evidence.length || received.fileCount ? "补传照片" : updating ? undefined : "上传作业";
     return { id: task.id, title: task.title, correctionOnly, completionOutdated, awaitingPhoto, uploadLabel, displayTitle:task.inferredMeaning?.displayTitle, subject: task.subject, inferred:!!task.inferredScope||!!task.inferredMeaning, photo, activity, photoDetail:photoDetail+(task.missing.some(text=>text.startsWith("这张照片交给"))?" "+task.missing.filter(text=>text.startsWith("这张照片交给")).join(" "):"")+(updating?" 新照片还在整理，当前显示上次结果。":""), activityDetail:activityDetail+(updating?" 新照片还在整理，当前显示上次结果。":""), updating };
   });
   for(const row of rows)row.schoolCompletionToken=snapshot.report?.tasks.find(t=>t.id===row.id)?.schoolCompletionToken;

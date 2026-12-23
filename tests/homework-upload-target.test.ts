@@ -183,3 +183,23 @@ test("removing one PDF page during recognition preserves its siblings and reject
     assert.throws(()=>withdrawHomeworkPage(store,mf+"-p1",date,"parent"),HomeworkError);
   } finally { f.cleanup(); }
 });
+
+test("a second targeted photo can be submitted while the first is queued, and both are checked together", async () => {
+  const f = fixture(false, true);
+  try {
+    f.memo(); await f.drain();
+    const task = f.store().snapshot(date).report!.tasks[0];
+    const first = f.upload("queued-page", task.id);
+    const row = homeworkSummary(f.store().snapshot(date))!.rows[0];
+    assert.equal(row.updating, true);
+    assert.equal(row.uploadLabel, "补传照片");
+    const second = f.upload("extra-page", row.id);
+    await f.drain();
+    const after = f.store().snapshot(date);
+    const [target, other] = after.report!.tasks;
+    assert.deepEqual(target.evidence.map(e => e.fileId).sort(), [first, second].map(u => u.files[0].id + "-p1").sort());
+    assert.equal(target.writtenCompletion?.status, "done");
+    assert.equal(other.evidence.length, 0);
+    assert.equal(homeworkSummary(after)!.rows[0].uploadLabel, undefined);
+  } finally { f.cleanup(); }
+});

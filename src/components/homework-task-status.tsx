@@ -83,7 +83,9 @@ export function HomeworkTaskStatus({ snapshot, row, allUploads, openFailedPages,
       {photo&&<PhotoPreviewButton src={pagePhotoUrl(photo.pageId,"full")} alt={"作业照片"+number}>查看照片{number}大图</PhotoPreviewButton>}
     </div>)}
     {onlyBlur&&(!snapshot.pending||!feedback||!saved)&&<p className="task-completion-next">{snapshot.pending?"小步还在处理照片，等结果更新后再核对，不用重复上传。":"请对照原作业核对。写齐了，家长可直接确认写完。也可以只补拍看不清的地方。"}</p>}
-    {row.recognition && <div className="study-status-actions">{row.recognition==="failed" && !!row.failedUploadIds?.length && saved && <button type="button" className="button primary compact" disabled={retrying} onClick={()=>void retryRecognition()}>{retrying?"正在排队…":"重试识别"}</button>}{row.recognition==="organization_failed" && canManage && onRecheck && <button type="button" className="button primary compact" disabled={snapshot.pending} onClick={onRecheck}>继续整理已上传照片</button>}<button type="button" className="text-button" onClick={()=>jumpTo(photosSection.current)}>查看已上传照片</button></div>}
+    {row.recognition && <div className="study-status-actions">
+      {onUpload && row.uploadLabel && <button type="button" className="study-task-upload" onClick={onUpload}><span>{row.uploadLabel}</span><ImagePlus size={16} aria-hidden="true" /></button>}
+      {row.recognition==="failed" && !!row.failedUploadIds?.length && saved && <button type="button" className="button primary compact" disabled={retrying} onClick={()=>void retryRecognition()}>{retrying?"正在排队…":"重试识别"}</button>}{row.recognition==="organization_failed" && canManage && onRecheck && <button type="button" className="button primary compact" disabled={snapshot.pending} onClick={onRecheck}>继续整理已上传照片</button>}<button type="button" className="text-button" onClick={()=>jumpTo(photosSection.current)}>查看已上传照片</button></div>}
     {retryError && <p role="alert">{retryError}</p>}
     {row.selfTask && row.completionToken && saved && <TaskCompleteButton row={row} date={snapshot.date} saved={saved} />}
     {canManage&&saved&&row.schoolCompletionToken&&!row.receiptTask&&<SchoolCompleteButton key={snapshot.date+row.id} row={row} date={snapshot.date} saved={saved} disabled={snapshot.pending}/> }

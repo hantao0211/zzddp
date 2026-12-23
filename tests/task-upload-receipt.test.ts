@@ -8,10 +8,10 @@ function fixture():HomeworkSnapshot{
 }
 test('failed targeted upload shows receipt and retry, with original preview independent of recognition',()=>{
  const s=fixture(),row=homeworkSummary(s)!.rows[0],detail=homeworkTaskDetail(s,s.report!.tasks[0]);
- assert.equal(row.photo.text,'已收到1张照片');assert.equal(row.activity.text,'识别未完成');assert.deepEqual(row.failedUploadIds,['u']);assert.equal(row.uploadLabel,undefined);assert.equal(detail.homework.photos[0].pageId,'p');assert.equal(row.activity.tone,'attention');
+ assert.equal(row.photo.text,'已收到1张照片');assert.equal(row.activity.text,'识别未完成');assert.deepEqual(row.failedUploadIds,['u']);assert.equal(row.uploadLabel,'补传照片');assert.equal(detail.homework.photos[0].pageId,'p');assert.equal(row.activity.tone,'attention');
 });
 test('queued and processing uploads stay received, conversions need no generated page to prove receipt',()=>{
- for(const status of ['queued','converting','recognizing','retrying'] as const){const s=fixture();s.uploads[0].status=status;s.uploads[0].files[0].pages=[];const row=homeworkSummary(s)!.rows[0];assert.equal(row.recognition,'processing');assert.equal(row.photo.text,'已收到1份原件');assert.equal(row.activity.text,'识别中');}
+ for(const status of ['queued','converting','recognizing','retrying'] as const){const s=fixture();s.uploads[0].status=status;s.uploads[0].files[0].pages=[];const row=homeworkSummary(s)!.rows[0];assert.equal(row.recognition,'processing');assert.equal(row.photo.text,'已收到1份原件');assert.equal(row.activity.text,'识别中');assert.equal(row.uploadLabel,'补传照片');}
 });
 test('stale saved targets, unrelated days/tasks, incomplete transfers and withdrawn files never claim receipt',()=>{
  for(const mode of ['stale','other-task','other-day','unstored','withdrawn','incomplete']){
@@ -28,17 +28,17 @@ test('receipt survives recognition success while the old daily report is still b
  const task=s.report!.tasks[0];task.writtenCompletion=null;
  const row=homeworkSummary(s)!.rows[0];
  assert.equal(row.photo.text,'已收到1张照片');assert.equal(row.activity.text,'整理检查中');assert.equal(row.recognition,'organizing');
- assert.equal(row.uploadLabel,undefined);assert.equal(row.awaitingPhoto,undefined);assert.equal(row.updating,true);
+ assert.equal(row.uploadLabel,'补传照片');assert.equal(row.awaitingPhoto,undefined);assert.equal(row.updating,true);
  assert.equal(homeworkTaskDetail(s,task).homework.photos.length,1);
 });
 test('organization failure offers recovery without claiming the already saved photos are missing',()=>{
  const s=fixture();s.uploads[0].status='processed';s.report!.organizedUploadIds=[];s.status='failed';
- const row=homeworkSummary(s)!.rows[0];assert.equal(row.recognition,'organization_failed');assert.equal(row.activity.text,'整理未完成');assert.equal(row.photo.tone,'good');assert.equal(row.uploadLabel,undefined);
+ const row=homeworkSummary(s)!.rows[0];assert.equal(row.recognition,'organization_failed');assert.equal(row.activity.text,'整理未完成');assert.equal(row.photo.tone,'good');assert.equal(row.uploadLabel,'补传照片');
  assert.equal(homeworkTaskDetail(s,s.report!.tasks[0]).homework.photos.length,1);
 });
 test('finished organization without a match retains the receipt but does not invent completion',()=>{
  const s=fixture();s.uploads[0].status='processed';s.report!.organizedUploadIds=['u'];
- const row=homeworkSummary(s)!.rows[0];assert.equal(row.recognition,'unmatched');assert.equal(row.activity.text,'对应待确认');assert.equal(row.photo.text,'已收到1张照片');assert.notEqual(row.activity.tone,'good');
+ const row=homeworkSummary(s)!.rows[0];assert.equal(row.recognition,'unmatched');assert.equal(row.uploadLabel,'补传照片');assert.equal(row.activity.text,'对应待确认');assert.equal(row.photo.text,'已收到1张照片');assert.notEqual(row.activity.tone,'good');
 });
 test('completed organization preserves a genuine incomplete result and deduplicates targeted photos',()=>{
  const s=fixture(),task=s.report!.tasks[0];s.uploads[0].status='processed';s.report!.organizedUploadIds=['u'];task.coverage='complete';task.evidence=[{fileId:'p',page:1,excerpt:'matched'}];task.writtenCompletion={version:'written-v2',status:'incomplete',parts:[{label:'one',status:'answered',evidence:task.evidence[0]},{label:'two',status:'blank',evidence:task.evidence[0]}],reason:'one blank'};
