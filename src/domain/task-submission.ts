@@ -1,9 +1,11 @@
+import { worksheetTitle } from "./numbered-worksheet";
 import { isReceiptTask } from "./submission-policy";
 import { assignmentRequirement } from "./memo-assignment";
 import { usesReviewTraces } from "./review-policy";
 export type TaskSubmission = "written" | "self" | "receipt" | "unknown";
 export function taskSubmission(task: {title:string;requirement:string;format:string}): TaskSubmission {
  if(isReceiptTask(task))return "receipt";
+ if (task.format === "written" && worksheetTitle(task)) return "written";
  const text=`${task.title} ${assignmentRequirement(task.requirement)}`.replace(/(?:无需|不需要|没有要求|未要求|不要求|不用|不必|没要求|未布置|未写明)[^，。；;\n]*/gu,"");
  // A composition is the object of review here, not an instruction to write one.
  // Keep explicit deliverables (e.g. copying or a review note) in the remaining text.

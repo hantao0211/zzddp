@@ -1,3 +1,4 @@
+import { resolveWorksheet } from "../../domain/numbered-worksheet";
 import { createHash } from "node:crypto";
 import { MemoRecognitionSchema } from "../../domain/ai-contracts";
 import { MemoNoteSchema, type ClarificationReceipt } from "../../domain/clarifications";
@@ -33,6 +34,7 @@ export function effectiveMemo(store: HomeworkStore, upload: UploadRow, appliedId
     for (const receipt of receipts) if (receipt.entryId === entryId) receipt.current = false;
     receipts.push({ id: note.id, date: upload.date, entryId, current: true, requirement: removed?`已从家庭作业移除：${payload.reason}`:assignment.requirement, userQuote: payload.userQuote, title: assignment.title, createdAt: note.created_at, ...(removed ? { removed:true,reason:payload.reason } : {}) });
   }
+  result.assignments = result.assignments.map(resolveWorksheet);
   result.uncertainties = result.uncertainties.filter((_, i) => !resolved.has(i));
   return { original, result, receipts, excludedIndices, unresolved: original.uncertainties.flatMap((text, index) => resolved.has(index) ? [] : [{ index, text }]) };
 }

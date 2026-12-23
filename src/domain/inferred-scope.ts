@@ -1,3 +1,4 @@
+import { checkWorksheetHeading, worksheetTitle } from "./numbered-worksheet";
 import type { DailyReport, ExtractedHomework } from "./homework";
 import { taskSubmission } from "./task-submission";
 import { SELECTED_SUBMISSION_POLICY, isCorrectionSignTask, usesCorrectionInspection } from "./submission-policy";
@@ -36,6 +37,7 @@ function dictationCorrection(task:Task) {
 }
 
 export function inferTaskScope(task: Task, pages: ExtractedHomework["pages"]): Task {
+  if (worksheetTitle(task)) return checkWorksheetHeading(task,pages);
   if (usesCorrectionInspection(task)) return task;
   if (task.selectedSubmission && isCorrectionSignTask(task)) return task;
   if (!task.evidence.length || !task.writtenCompletion?.parts.length) return task;

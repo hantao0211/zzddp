@@ -1,3 +1,4 @@
+import { resolveWorksheet } from "../../domain/numbered-worksheet";
 import {usesCorrectionInspection} from "../../domain/submission-policy";
 import {isReceiptTask} from "../../domain/submission-policy";
 import { HomeworkEssays } from "./essays";
@@ -371,6 +372,7 @@ export class HomeworkStore {
     const pending = !!this.db.prepare("SELECT id FROM jobs WHERE date=? AND status IN ('queued','running') AND (kind='recognize' OR revision=(SELECT revision FROM days WHERE date=jobs.date)) LIMIT 1").get(date);
     let report = day?.report ? reviewReportConclusion(DailyReportSchema.parse(JSON.parse(day.report)), this.reviewPolicy) : null;
     if (report) {
+      report.tasks = report.tasks.map(resolveWorksheet);
       const pages = this.uploads(date).filter(u=>u.kind==="homework" && u.result).flatMap(u=>ExtractedHomeworkSchema.parse(JSON.parse(u.result!)).pages).filter(p=>{const file=this.file(this.page(p.fileId)?.file_id||"");const owner=file?this.upload(file.upload_id):undefined;return !!file?.stored&&owner?.kind==="homework"&&owner.date===date;});
       report=inferredReportScope(selectedSubmissionReport(this,report),pages);
     }

@@ -26,12 +26,12 @@ function fixture(written=false){
  }};
  const pipeline={async convert(){throw Error("Seeded records need no conversion");},images(pages:{id:string}[]){return pages.map(p=>({fileId:p.id,mimeType:"image/jpeg" as const,base64:"synthetic"}));}};
  let worker=new HomeworkWorker(store,()=>ai,pipeline);
- function seed(kind:"memo"|"homework",subject:Subject|null,seed:string,targetTaskId?:string){
+ function seed(kind:"memo"|"homework",subject:Subject|null,seed:string,targetTaskId?:string,content="模拟作答"){
   now+=1000;
   const upload=store.begin({date,kind,targetTaskId,files:[{name:seed+".png",size:1,sha256:hash(seed)}]});
   store.stored(upload.files[0].id,"image/png");store.finalize(upload.id);
   const job=store.claim()!;assert.equal(job.upload_id,upload.id);const file=store.files(upload.id)[0],id=file.id+"-p1";store.setPages(file.id,[{id,file_id:file.id,number:1}]);
-  const result=kind==="memo"?{date,readable:true,assignments:(["数学","英语","语文"] as Subject[]).map(s=>({subject:s,title:s+"练习",requirement:s+"第1页",format:"written",evidence:[{fileId:id,page:1,excerpt:s}]})),uncertainties:[]}:{pages:[{fileId:id,readable:true,subject,book:"模拟作业",printedPage:seed,content:"模拟作答",uncertainties:[],studyTrace:null}]};
+  const result=kind==="memo"?{date,readable:true,assignments:(["数学","英语","语文"] as Subject[]).map(s=>({subject:s,title:s+"练习",requirement:s+"第1页",format:"written",evidence:[{fileId:id,page:1,excerpt:s}]})),uncertainties:[]}:{pages:[{fileId:id,readable:true,subject,book:"模拟作业",printedPage:seed,content,uncertainties:[],studyTrace:null}]};
   store.recognized(job,result,subject?[subject]:[],false,1,"");return {uploadId:upload.id,pageId:id};
  }
  async function drain(){for(let i=0;i<20;i++)if(!await worker.tick())return;throw Error("Queue did not drain");}
@@ -269,4 +269,62 @@ test("a second targeted task does not change the first task's independently esta
   await f.drain();
   assert.ok(f.store.snapshot(date).report!.tasks[0].evidence.some(e=>e.fileId===extra.pageId));
  }finally{f.cleanup();}
+});
+
+test("a corrected numbered review worksheet uses both photos for written inspection despite a stale reading format",async()=>{
+ for(const mismatch of [false,true]){
+  const f=fixture(true);
+  try {
+   f.seed("memo",null,"memo");await f.drain();
+   const conversation=new HomeworkConversation(f.store);
+   const edit=(title:string)=>{
+    const context=conversation.context(date);
+    const {entryId,...entry}=context.entries.find(item=>item.subject==="数学")!;
+    conversation.editEntry({requestId:randomUUID(),date,revision:context.revision,entryId,
+     entry:{...entry,title,requirement:"进行数学复习；原文所写编号需确认。",format:"reading"}},"test-owner");
+   };
+   edit("复习（范围待确认）");await f.drain();
+   const task=f.store.snapshot(date).report!.tasks[0];
+   assert.equal(task.format,"reading");
+   const first=f.seed("homework","数学","a",task.id,"页眉：练习4；第六单元 复习（"+(mismatch?5:4)+"）。\n1. 计算。2.（1）列式。");
+   const next=f.seed("homework","数学","b",task.id,"（2）接上页。3. 比较。");
+   await f.drain();
+   edit("完成 复习（4）");await f.drain();
+   const snap=f.store.snapshot(date),result=snap.report!.tasks[0];
+   assert.equal(result.format,"written");
+   assert.equal(result.requirement,"完成 复习（4）");
+   const match=f.calls.filter(c=>c.task==="organize_homework"&&c.input.candidates[0].title===result.title).at(-1)!;
+   assert.equal(match.input.candidates[0].writtenCompletionCheck,true);
+   assert.match(match.input.instructions,/跨页题号/);
+   const inspect=f.calls.find(c=>c.task==="assess_written_completion"&&c.input.title===result.title)!;
+   assert.deepEqual(inspect.input.pages.map((p:any)=>p.fileId).sort(),[first.pageId,next.pageId].sort());
+   assert.equal(result.writtenCompletion?.status,mismatch?"unclear":"done");
+   if(mismatch)assert.match(result.missing.join(""),/编号不符/);
+   else assert.equal(homeworkSummary(snap)!.rows[0].activity.text,"已做完");
+  } finally {f.cleanup();}
+ }
+});
+
+test("a numbered worksheet does not override oral review, exceptions or a real blank", async()=>{
+ const {resolveWorksheet}=await import("../src/domain/numbered-worksheet");
+ const {taskSubmission}=await import("../src/domain/task-submission");
+ const {usesReviewTraces}=await import("../src/domain/review-policy");
+ const {inferTaskScope}=await import("../src/domain/inferred-scope");
+ const {DailyReportSchema}=await import("../src/domain/homework");
+ const base={title:"完成复习（6）",format:"reading",requirement:"复习；原文编号待确认。第4题不用做。"};
+ for(const entry of [{...base,format:"oral"},{...base,title:"复习第六单元"},{...base,requirement:"只需口头复习，无需书面提交。"}]){
+  assert.deepEqual(resolveWorksheet(entry),entry);
+ }
+ assert.equal(resolveWorksheet(base).format,"written");
+ assert.match(resolveWorksheet(base).requirement,/第4题不用做/);
+ const updated=resolveWorksheet({...base,requirement:"原文编号待确认。只做第3题，家长签字。"});
+ assert.match(updated.requirement,/只做第3题，家长签字/);
+ assert.equal(taskSubmission(updated),"written");
+ assert.equal(usesReviewTraces(updated),false);
+ const evidence={fileId:"first",page:1,excerpt:"模拟题干"};
+ const pages=ExtractedHomeworkSchema.parse({pages:[{fileId:"first",subject:"数学",readable:true,content:"页眉：复习（6）",printedPage:null,book:null,uncertainties:[]}]}).pages;
+ for(const status of ["incomplete","unclear"]){
+  const task=DailyReportSchema.parse({date,memoId:"memo",updatedAt:"",uncertainties:[],unassigned:[],tasks:[{id:"t",subject:"数学",title:base.title,requirement:base.title,format:"written",evidence:[evidence],memoEvidence:[],missing:[],coverage:"complete",writtenCompletion:{version:"written-v2",status,scopeComplete:status==="incomplete",reason:"模拟",parts:[{label:"第1题",status:status==="incomplete"?"blank":"answered",evidence}]}}]}).tasks[0];
+  assert.equal(inferTaskScope(task,pages).writtenCompletion?.status,status);
+ }
 });
