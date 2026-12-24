@@ -28,7 +28,7 @@ import type { MistakeSort } from "@/domain/mistake-sort";
 import { isSignatureRecord } from "@/domain/grading-signature";
 import { MistakeSortControls } from "./mistake-sort-controls";
 import { MistakeFilterMenu } from "./mistake-filter-menu";
-import { GradingFilters, filterLabels, type GradingFilter } from "./grading-filters";
+import { GradingFilters, filterLabels, gradeCategoryLabel, type GradingFilter } from "./grading-filters";
 import { StatusIndicator } from "./status-indicator";
 const verdicts = { passedWithNote: "通过但存疑", correct: "正确", wrong: "错误 · 已入错题本", blank: "未作答", uncertain: "AI尚未确认", feedback: "主观题点评" };
 function Photo({ id, url, alwaysOpen = false }: { id: string; url?: string; alwaysOpen?: boolean }) {
@@ -225,13 +225,13 @@ export function GradingPanel({ date, canManage = true, focusFailures = false }: 
         }}>按当前要求恢复本页批改</button>
       </article>)}
       {!data.batches.length && <div><p>还没有批改记录。新上传的书面作业会自动处理；已上传的作业可以直接开始，无需重新上传。</p>{canManage && <button className="button primary" disabled={retrying} onClick={async () => { setRetrying(true); try { await homeworkPost("/grading/start", { date }); setError(""); } catch (e) { setError(e instanceof Error ? e.message : "暂时无法开始批改"); } finally { setRetrying(false); } }}>批改这一天的作业</button>}</div>}
-      {!!batches.length && <h3 ref={listHeading} tabIndex={-1} className="grade-list-caption">{filter === "ungraded" ? `未批改 · ${ungradedPages.length}页` : isCategory ? `只看${filterLabels[filter]} · ${shownCount}题` : `${filter === "all" ? "全部题目" : "需要留意"} · ${shownCount}题`}</h3>}
+      {!!batches.length && <h3 ref={listHeading} tabIndex={-1} className="grade-list-caption">{filter === "ungraded" ? `未批改 · ${ungradedPages.length}页` : isCategory ? `只看${gradeCategoryLabel(filter,data?.summary)} · ${shownCount}题` : `${filter === "all" ? "全部题目" : "需要留意"} · ${shownCount}题`}</h3>}
       {!!batches.length && !rows.length && <p className="grade-filter-empty">{filter === "ungraded" ? "暂无未批改的页面。" : filter === "feedback" ? "暂无点评。" : isCategory ? `暂无${filterLabels[filter]}的题目。` : "当前没有需要留意的题。"}</p>}
       {groups.map(group => <section key={group.rows[0].batch.id} className="grade-assignment" aria-label={group.subject+" · "+group.title}>
         <h4 className="grade-list-group"><SubjectBadge subject={group.subject} />{group.title}</h4>
         {group.rows.map(({batch,question}) => {
           const q = question && gradingDisplayQuestion(question, batch.readings?.[question.id]);
-          const status = q && isSignatureRecord(q) ? "签名记录" : q ? filterLabels[q.verdict] : pageStatus(batch);
+          const status = q && isSignatureRecord(q) ? "签名记录" : q ? isHelpQuestion(q) ? "需要讲解" : filterLabels[q.verdict] : pageStatus(batch);
           const hint = q && isSignatureRecord(q) ? q.studentAnswer : q ? (q.familyReview?.correction ? `已订正为「${q.familyReview.correction}」` : gradingTakeaway(q,batch.readings?.[q.id]) || q.question) : batch.failure?.reason || (batch.status==="done" ? "" : readableGradeText(batch.note || ""));
           return <button key={JSON.stringify([batch.id,q?.id])} type="button" className="grade-result-row" onClick={e => openRow({batch,question}, e.currentTarget)}>
             <span className="grade-row-copy"><strong>{q?.label || "本页批改"}</strong>{hint && <small>{hint}</small>}</span>

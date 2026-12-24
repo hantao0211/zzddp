@@ -1084,3 +1084,56 @@ test("two independent explicit help readings do not require extra rounds or a pa
     assert.equal(batches[0].result?.questions[0].studentAnswer,"不会");
   } finally {f.close();}
 });
+
+test("a resolved help request counts as covered only when the page and independent inventory agree", async () => {
+  const {resolveHelpCoverage} = await import("../src/domain/homework-help");
+  const q = {...question("photo"),id:"one",studentAnswer:"不会",verdict:"blank" as const,
+    verification:"agreed" as const,sourcePartLabels:["写理由"]};
+  const base = {version:"grading-v2" as const,scopeComplete:false,note:"第1题的字迹不清，需补拍。",questions:[q]};
+  const verification = {scopeComplete:true,omittedLabels:[],checks:[{questionId:q.id}]};
+  const result = structuredClone(base);
+  resolveHelpCoverage(result,q.sourcePartLabels,"photo",verification);
+  assert.equal(result.scopeComplete,true);
+  assert.match(result.note,/讲解/);
+  for (const bad of [
+    {labels:["写理由","另一个空"]}, {page:"other"}, {checks:[]},
+    {omittedLabels:["其他题"]}, {scopeComplete:false},
+    {note:"第2题的字迹不清，需补拍。"}, {note:"第1题的字迹不清，另一题漏拍。"},
+    {note:"第1题的字迹不清。右侧题号被遮挡。"}, {answer:""},
+  ]){
+    const copy=structuredClone(base);
+    copy.note=bad.note??copy.note;
+    copy.questions[0].studentAnswer=bad.answer??q.studentAnswer;
+    resolveHelpCoverage(copy,bad.labels??q.sourcePartLabels,bad.page??"photo",{...verification,...bad});
+    assert.equal(copy.scopeComplete,false);
+  }
+});
+
+test("enumeration tables compare by row, column, unit and explicit unavailable marks",async()=>{
+  const {sameEnumerationTable}=await import("../src/domain/enumeration-grading");
+  const a={...question("photo","correct"),id:"table",verification:"agreed" as const,question:"将方案填入下表",
+    sourcePartLabels:["a","b","c","d"],studentAnswer:"第一行：2辆，5辆；第二行：3辆，／。",
+    expectedAnswer:"第一行：2辆，5辆；第二行：3辆，无整数方案。"};
+  const b={...a,studentAnswer:"第1行：2辆，5辆；第2行：3辆，斜线。",expectedAnswer:a.expectedAnswer.replace("无整数方案","无整数解")};
+  assert(sameEnumerationTable(a,a,b));
+  for(const change of ["第1行：5辆，2辆","第2行：2辆，5辆","第1行：2辆，5吨","第1行：2辆，"])
+    assert(!sameEnumerationTable(a,a,{...b,studentAnswer:b.studentAnswer.replace("第1行：2辆，5辆",change)}));
+  assert(!sameEnumerationTable(a,a,{...b,expectedAnswer:b.expectedAnswer.replace("无整数解","0辆")}));
+  assert(!sameEnumerationTable(a,a,{...b,confidence:"low"}));
+});
+
+test("only a shared false equation can settle a plan despite a disputed answer digit",async()=>{
+  const {sharedPlanError}=await import("../src/domain/enumeration-grading");
+  const q={...question("p"),id:"q",question:"大、小筐各有多少个？",verification:"uncertain" as const,
+    expectedAnswer:"大筐1个，小筐4个。",studentAnswer:"①2×3＋3×2＝11（个）；②1×3＋4×2＝11（个）；答：两种，最后小筐4个。"};
+  const other={...q,studentAnswer:q.studentAnswer.replace("4个","6个")};
+  const result=sharedPlanError(q,[q,other,q]);
+  assert.equal(result?.verdict,"wrong");assert.match(result!.explanation,/应得 12/);
+  assert(!result!.studentAnswer.includes("小筐6个"));
+  for(const conflict of [{confidence:"low" as const},{verdict:"correct" as const},{expectedAnswer:"无解"},
+    {studentAnswer:q.studentAnswer.replace("2×3","2×4")},{studentAnswer:"已划去"+q.studentAnswer}])
+    assert.equal(sharedPlanError(q,[q,other,{...q,...conflict}]),undefined);
+  const valid={...q,studentAnswer:q.studentAnswer.replace("2×3＋3×2","3×3＋1×2")};
+  assert.equal(sharedPlanError(valid,[valid,valid,valid]),undefined);
+  assert.equal(sharedPlanError({...q,question:"判断大、小筐各有多少个的方案是否正确"},[q,q,q]),undefined);
+});

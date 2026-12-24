@@ -1,3 +1,4 @@
+import { sameEnumerationTable, sharedPlanError } from "../../domain/enumeration-grading";
 import { agreedHelp } from "../../domain/homework-help";
 import { circleDrawingAgreement } from "../../domain/circle-agreement";
 import { COPY_COLUMN_CHECK, copiedWord, isChineseCopying, possibleColumnMixups, readsWholeColumn, unresolvedColumn } from "../../domain/copy-column-check";
@@ -115,6 +116,11 @@ export class HomeworkGrader {
             ?? agreedWordCopies(source.subject, source.primaryPageId, q, check);
           if (agreed) agreedReadings.add(q.id);
           const graded = agreed ?? reconcileQuestion(q.id, q, check, source.subject);
+          if (source.subject === "数学" && source.assigned && !correctionTask && sameEnumerationTable(graded,q,check)) {
+            agreedReadings.add(q.id);
+            return {...graded,studentAnswer:q.studentAnswer,expectedAnswer:q.expectedAnswer,verdict:"correct" as const,
+              confidence:"high" as const,verification:"agreed" as const,explanation:q.explanation};
+          }
           const help = source.assigned && !correctionTask && agreedHelp(graded,[q,check]);
           if (help) { agreedReadings.add(q.id); return help; }
           return graded;
@@ -158,7 +164,11 @@ export class HomeworkGrader {
             const explanation = allCorrect
               ? "三轮都判对，但记录的作答或参考答案还没核对一致。请对照原图检查。"
               : "独立复核仍有分歧，留待确认。";
-            result.questions[i]=(source.assigned && !correctionTask ? agreedHelp(graded,[original,blind,review.check]) : undefined) ?? chosen ?? {...graded,verdict:"uncertain",confidence:"low",verification:"uncertain",explanation};
+            const readings = [original,blind,review.check];
+            const resolved = source.assigned && !correctionTask
+              ? agreedHelp(graded,readings) ?? (source.subject==="数学" ? sharedPlanError(graded,readings) : undefined)
+              : undefined;
+            result.questions[i]=resolved ?? chosen ?? {...graded,verdict:"uncertain",confidence:"low",verification:"uncertain",explanation};
             const verdict=result.questions[i].verdict;
             policy.outcome(review.key,verdict==="uncertain"?"仍待确认":verdict===original.verdict?"与初判一致":"已修正初判");
           }

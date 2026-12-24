@@ -1,4 +1,4 @@
-import { agreedHelp, isHelpQuestion, linkHelpParts } from "../../domain/homework-help";
+import { agreedHelp, isHelpQuestion, linkHelpParts, resolveHelpCoverage } from "../../domain/homework-help";
 import { worksheetTitle } from "../../domain/numbered-worksheet";
 import { gradedAssignmentQuestions } from "../../domain/memo-assignment";
 import { reviewedCompletionQuestion } from "../../domain/homework-task-detail";
@@ -320,6 +320,7 @@ export class GradingStore {
     this.store.transaction(() => {
       const source = JSON.parse(run.source) as GradingSource;
       result = { ...result, questions: gradedAssignmentQuestions(result.questions, source.requirements) };
+      this.checkHelpCoverage(run,source,result);
       const reviews = reviewReadings(this.store.db, run.id, result);
       if (reviews) result = { ...result, questions: result.questions.map(q => settleReviewedQuestion(q, reviews[q.id] || [], source.subject)) };
       result = {...result, questions:result.questions.map(q => isSignatureRecord(q) ? signatureRecord(q) : q)};
@@ -465,10 +466,18 @@ export class GradingStore {
       return count;
     });
   }
+  private checkHelpCoverage(run: GradingRun, source: GradingSource, result: GradingResult) {
+    if (result.scopeComplete || !source.assigned || !result.questions.some(isHelpQuestion)) return;
+    const key = `grade-verify-blind-${result.pageLocated ? "v3" : "v2"}:${result.version}:${run.id}`;
+    const cached = this.store.db.prepare("SELECT result FROM analysis_cache WHERE key=?").get(key);
+    if (!cached) return;
+    const verification = GradingVerificationSchema.safeParse(JSON.parse(String(cached.result)));
+    if (verification.success) resolveHelpCoverage(result, source.expectedLabels, source.primaryPageId, verification.data);
+  }
   // Interpret an older unresolved result using the saved independent readings.
   // Review versions always refer to the unmodified record.
   private showHelp(run:GradingRun, result:GradingResult, readings?:Record<string,GradingReading[]>) {
-    if (!result.questions.some(q=>q.verdict==="uncertain" && q.studentAnswer.includes("不会"))) return;
+    if (!result.questions.some(q=>q.verdict==="uncertain" && q.studentAnswer.includes("不会") || !result.scopeComplete && isHelpQuestion(q))) return;
     const source:GradingSource=JSON.parse(run.source);
     if (!source.assigned || isCorrectionSignTask({title:source.title,requirement:source.requirements.join("；")})) return;
     const saved = readings ?? reviewReadings(this.store.db,run.id,result,true);
@@ -478,6 +487,7 @@ export class GradingStore {
       const help=agreedHelp(q,rows);
       if(help)Object.assign(q,help);
     }
+    this.checkHelpCoverage(run,source,result);
   }
   summary(date: string): GradingSummary {
     const summary: GradingSummary = { ...emptyCounts(), enabled: this.store.autoGradingEnabled, pending: 0, failed: 0, pages: 0, finished: 0, incomplete: 0, tasks: {} };
