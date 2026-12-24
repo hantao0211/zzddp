@@ -1047,7 +1047,7 @@ test("a help request stays attached to its own unanswered part, without suppress
   const third={studentAnswer:"不会",verdict:"blank"};
   const help=agreedHelp(q,[q,second,third])!;
   assert.ok(help && isHelpQuestion(help));
-  assert.equal(help.verdict,"blank");assert.equal(help.expectedAnswer,"5");
+  assert.equal(help.verdict,"wrong");assert.equal(help.expectedAnswer,"5");
   assert.match(gradingTakeaway(help),/讲解/);
   assert.equal(agreedHelp(q,[q,second]),undefined);
   for(const conflict of ["不会是5吗","不会。补答：5","上面写了5；不会","第1空不会，第2空5","看不清"])
@@ -1056,8 +1056,8 @@ test("a help request stays attached to its own unanswered part, without suppress
   assert.equal(agreedHelp({...q,familyReview:{correction:"5",evidence:"有补答"}},[q,third]),undefined);
   const part={status:"unclear" as const,label,evidence:{fileId:"page",page:1,excerpt:"浅字"}};
   const check={status:"unclear" as const,parts:[part,{...part,status:"answered" as const},{...part,label:"第4题"},{...part,evidence:{...part.evidence,fileId:"next"}}],reason:"需核对"};
-  assert.deepEqual(linkHelpParts(check,[help]).parts.map(p=>p.status),["needs_help","answered","unclear","unclear"]);
-  assert.equal(linkHelpParts(check,[help,help]),check);
+  assert.deepEqual(linkHelpParts(check,[help],true).parts.map(p=>p.status),["needs_help","answered","unclear","unclear"]);
+  assert.equal(linkHelpParts(check,[help,help],true),check);
 });
 
 test("two independent explicit help readings do not require extra rounds or a parent verdict",async()=>{
@@ -1080,14 +1080,26 @@ test("two independent explicit help readings do not require extra rounds or a pa
     const {summary,batches}=f.store.grading.results(date);
     assert.equal(calls.length,2);
     assert.equal(summary.tasks.math.needsHelp,1);
-    assert.equal(summary.uncertain,0);assert.equal(summary.correct,0);assert.equal(summary.wrong,0);
+    assert.equal(summary.uncertain,0);assert.equal(summary.correct,0);assert.equal(summary.wrong,1);
+    assert.equal(summary.blank,0);
+    assert.equal(f.store.grading.mistakes("数学").total,1);
     assert.equal(batches[0].result?.questions[0].studentAnswer,"不会");
+    const batch=batches[0],result=batch.result!,q=result.questions[0];
+    const original={...q,verdict:"blank",explanation:"旧版明确求助",verification:"agreed"};
+    f.store.db.prepare("UPDATE grading_runs SET result=? WHERE id=?").run(JSON.stringify({...result,questions:[original]}),batch.id);
+    f.store.db.exec("DELETE FROM grading_occurrences; DELETE FROM grading_mistakes");
+    assert.equal(f.store.grading.mistakes(null).total,0);
+    assert.equal(f.store.grading.repairHelpQuestion(batch.id,q.id),true);
+    assert.equal(f.store.grading.repairHelpQuestion(batch.id,q.id),false);
+    assert.equal(f.store.grading.mistakes(null).total,1);
+    assert.equal(f.store.grading.summary(date).wrong,1);
+    assert.equal(f.store.db.prepare("SELECT COUNT(*) n FROM grading_reviews").get()!.n,1);
   } finally {f.close();}
 });
 
 test("a resolved help request counts as covered only when the page and independent inventory agree", async () => {
   const {resolveHelpCoverage} = await import("../src/domain/homework-help");
-  const q = {...question("photo"),id:"one",studentAnswer:"不会",verdict:"blank" as const,
+  const q = {...question("photo"),id:"one",studentAnswer:"不会",verdict:"wrong" as const,
     verification:"agreed" as const,sourcePartLabels:["写理由"]};
   const base = {version:"grading-v2" as const,scopeComplete:false,note:"第1题的字迹不清，需补拍。",questions:[q]};
   const verification = {scopeComplete:true,omittedLabels:[],checks:[{questionId:q.id}]};
@@ -1136,4 +1148,20 @@ test("only a shared false equation can settle a plan despite a disputed answer d
   const valid={...q,studentAnswer:q.studentAnswer.replace("2×3＋3×2","3×3＋1×2")};
   assert.equal(sharedPlanError(valid,[valid,valid,valid]),undefined);
   assert.equal(sharedPlanError({...q,question:"判断大、小筐各有多少个的方案是否正确"},[q,q,q]),undefined);
+});
+
+test("a verified wrong help answer completes only its own slot and cannot complete a missing page",async()=>{
+  const {agreedHelp,linkHelpParts}=await import("../src/domain/homework-help");
+  const q={...question("p"),id:"help",verification:"agreed" as const,studentAnswer:"不会做",sourcePartLabels:["列式","回答"]};
+  const help=agreedHelp(q,[q,{...q,studentAnswer:"不会做。"}])!;
+  assert.equal(help.verdict,"wrong");
+  const answer={label:"回答",status:"unclear" as const,evidence:{fileId:"p",page:1,excerpt:"未辨清"}};
+  const completion={scopeComplete:true,status:"unclear" as const,reason:"待识别",parts:[answer,{...answer,label:"列式",status:"answered" as const}]};
+  assert.equal(linkHelpParts(completion,[help],true).status,"done");
+  assert.equal(linkHelpParts(completion,[help],false).status,"unclear");
+  assert.equal(linkHelpParts({...completion,scopeComplete:false},[help],true).status,"unclear");
+  const mixed={...completion,status:"incomplete" as const,parts:[answer,{...answer,label:"列式",status:"blank" as const}]};
+  assert.equal(linkHelpParts(mixed,[help],true).status,"incomplete");
+  assert.equal(linkHelpParts(mixed,[{...help,sourcePartLabels:["回答"]}],true).status,"incomplete");
+  assert.equal(agreedHelp(q,[q,{...q,verdict:"correct"}]),undefined);
 });

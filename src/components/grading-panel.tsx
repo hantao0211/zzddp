@@ -28,7 +28,7 @@ import type { MistakeSort } from "@/domain/mistake-sort";
 import { isSignatureRecord } from "@/domain/grading-signature";
 import { MistakeSortControls } from "./mistake-sort-controls";
 import { MistakeFilterMenu } from "./mistake-filter-menu";
-import { GradingFilters, filterLabels, gradeCategoryLabel, type GradingFilter } from "./grading-filters";
+import { GradingFilters, filterLabels, type GradingFilter } from "./grading-filters";
 import { StatusIndicator } from "./status-indicator";
 const verdicts = { passedWithNote: "通过但存疑", correct: "正确", wrong: "错误 · 已入错题本", blank: "未作答", uncertain: "AI尚未确认", feedback: "主观题点评" };
 function Photo({ id, url, alwaysOpen = false }: { id: string; url?: string; alwaysOpen?: boolean }) {
@@ -70,7 +70,7 @@ export function QuestionCard({ showChat = true, question, date, subject, title, 
         {!signature && canConfirm && runId && version && <GradingRoundAdoption runId={runId} questionId={q.id} version={version} reading={r} adoptedStage={q.familyReview?.adoptedStage} questionLabel={q.label} onUseForReview={reading=>{setTab("review");editorRef.current?.fillFromReading(reading);}}/>}
       </div>;
   return <article className={`grade-question grade-verdict-${q.verdict}`}>
-    <div className="grade-question-heading"><h3>{displayLabel || q.label}</h3><StatusIndicator kind={q.verdict === "passedWithNote" ? "correct" : q.verdict} className="grade-verdict-badge">{signature ? "签名记录" : isHelpQuestion(q) ? "需要讲解" : verdicts[q.verdict]}</StatusIndicator></div>
+    <div className="grade-question-heading"><h3>{displayLabel || q.label}</h3><StatusIndicator kind={q.verdict === "passedWithNote" ? "correct" : q.verdict} className="grade-verdict-badge">{signature ? "签名记录" : isHelpQuestion(q) ? "错题 · 需要讲解" : verdicts[q.verdict]}</StatusIndicator></div>
     {takeaway && <p className="grade-takeaway">{q.verdict === "passedWithNote" && "疑点 · "}<QuestionInline text={takeaway}/></p>}
     {q.familyReview && <p className="grade-source">家长已{q.familyReview.adoptedStage ? `采用${readingStageLabels[q.familyReview.adoptedStage]}的结果` : "核对"}{q.familyReview.correction && ` · 已订正为「${q.familyReview.correction}」`}</p>}
     {detailMode && <div className="grade-detail-tabs" role="group" aria-label="本题内容">
@@ -225,7 +225,7 @@ export function GradingPanel({ date, canManage = true, focusFailures = false }: 
         }}>按当前要求恢复本页批改</button>
       </article>)}
       {!data.batches.length && <div><p>还没有批改记录。新上传的书面作业会自动处理；已上传的作业可以直接开始，无需重新上传。</p>{canManage && <button className="button primary" disabled={retrying} onClick={async () => { setRetrying(true); try { await homeworkPost("/grading/start", { date }); setError(""); } catch (e) { setError(e instanceof Error ? e.message : "暂时无法开始批改"); } finally { setRetrying(false); } }}>批改这一天的作业</button>}</div>}
-      {!!batches.length && <h3 ref={listHeading} tabIndex={-1} className="grade-list-caption">{filter === "ungraded" ? `未批改 · ${ungradedPages.length}页` : isCategory ? `只看${gradeCategoryLabel(filter,data?.summary)} · ${shownCount}题` : `${filter === "all" ? "全部题目" : "需要留意"} · ${shownCount}题`}</h3>}
+      {!!batches.length && <h3 ref={listHeading} tabIndex={-1} className="grade-list-caption">{filter === "ungraded" ? `未批改 · ${ungradedPages.length}页` : isCategory ? `只看${filterLabels[filter]} · ${shownCount}题` : `${filter === "all" ? "全部题目" : "需要留意"} · ${shownCount}题`}</h3>}
       {!!batches.length && !rows.length && <p className="grade-filter-empty">{filter === "ungraded" ? "暂无未批改的页面。" : filter === "feedback" ? "暂无点评。" : isCategory ? `暂无${filterLabels[filter]}的题目。` : "当前没有需要留意的题。"}</p>}
       {groups.map(group => <section key={group.rows[0].batch.id} className="grade-assignment" aria-label={group.subject+" · "+group.title}>
         <h4 className="grade-list-group"><SubjectBadge subject={group.subject} />{group.title}</h4>
@@ -350,7 +350,7 @@ function MistakeScopeEditor({ item, close, saved }: {
       <button type="button" className="icon-button" aria-label="关闭归属编辑" disabled={busy} onClick={close}><X aria-hidden="true" /></button>
     </header>
     <form className="reading-dialog-body" onSubmit={event => { event.preventDefault(); void save(); }}>
-      <p><strong>{summary.title}</strong></p>
+      <p><strong>{summary.title}{isHelpQuestion(item.question) && " · 需要讲解"}</strong></p>
       {summary.preview && <p className="reading-muted">{summary.preview}</p>}
       <p className="mistake-origin">{mistakeSourceLabel(item)}</p>
       <p className="reading-muted"><SubjectBadge subject={item.subject} /> {item.date}</p>
@@ -479,7 +479,7 @@ export function MistakeBook({ canManage = false, initialReview = false }: { canM
         <button type="button" className="mistake-toggle" aria-haspopup="dialog"
           onClick={event => {opener.current=event.currentTarget; setOpenId(item.id);}}>
           <span className="mistake-summary">
-            <strong>{summary.title}</strong>
+            <strong>{summary.title}{isHelpQuestion(item.question) && " · 需要讲解"}</strong>
             {summary.preview && <span className="mistake-stem-preview">{summary.preview}</span>}
             <small><SubjectBadge subject={item.subject} /> {item.lastDate || "日期待补充"}{sortField === "occurrences" && ` · 收录${item.occurrences}次`}{item.tags?.form[0]&&item.tags.form[0]!=="待分类"?" · "+item.tags.form[0]:""}</small>
           </span>

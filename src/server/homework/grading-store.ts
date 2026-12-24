@@ -474,20 +474,34 @@ export class GradingStore {
     const verification = GradingVerificationSchema.safeParse(JSON.parse(String(cached.result)));
     if (verification.success) resolveHelpCoverage(result, source.expectedLabels, source.primaryPageId, verification.data);
   }
-  // Interpret an older unresolved result using the saved independent readings.
-  // Review versions always refer to the unmodified record.
-  private showHelp(run:GradingRun, result:GradingResult, readings?:Record<string,GradingReading[]>) {
-    if (!result.questions.some(q=>q.verdict==="uncertain" && q.studentAnswer.includes("不会") || !result.scopeComplete && isHelpQuestion(q))) return;
-    const source:GradingSource=JSON.parse(run.source);
-    if (!source.assigned || isCorrectionSignTask({title:source.title,requirement:source.requirements.join("；")})) return;
-    const saved = readings ?? reviewReadings(this.store.db,run.id,result,true);
-    for(const q of result.questions){
-      const rows=saved?.[q.id];
-      if(q.verdict!=="uncertain" || !rows?.some(r=>r.stage==="inspection") || !rows.some(r=>r.stage==="verification")) continue;
-      const help=agreedHelp(q,rows);
-      if(help)Object.assign(q,help);
-    }
-    this.checkHelpCoverage(run,source,result);
+  // Upgrade one explicitly selected legacy help response. Merely rendering the
+  // grade must never create a mistake, change progress or alter a review token.
+  repairHelpQuestion(runId: string, questionId: string) {
+    return this.store.transaction(() => {
+      const run = this.store.db.prepare("SELECT * FROM grading_runs WHERE id=? AND active=1 AND status='done'").get(runId) as GradingRun | undefined;
+      if (!run?.result) throw new HomeworkError(409,"这页批改已更新。");
+      const source: GradingSource = JSON.parse(run.source);
+      const result = GradingResultSchema.parse(JSON.parse(run.result));
+      const q = result.questions.find(item => item.id === questionId);
+      if (!source.assigned || isCorrectionAssignment(source.title,source.requirements) || !q ||
+          !q.evidence.some(e => e.fileId === source.primaryPageId) || q.familyReview ||
+          this.store.db.prepare("SELECT 1 FROM grading_previews WHERE run_id=? AND question_id=? AND applied=0").get(runId,questionId))
+        throw new HomeworkError(409,"题目已变更或已有核对操作。");
+      if (isHelpQuestion(q) && q.verification === "agreed") return false;
+      const readings = reviewReadings(this.store.db, run.id, result, true)?.[q.id] ?? [];
+      const help = agreedHelp(q,readings);
+      if (!help || !readings.some(r=>r.stage==="inspection") || !readings.some(r=>r.stage==="verification"))
+        throw new HomeworkError(409,"没有一致的明确求助证据。");
+      const time = new Date(this.store.now()).toISOString();
+      this.store.db.prepare("INSERT INTO grading_reviews(id,run_id,question_id,previous_question,reason,created_at) VALUES(?,?,?,?,?,?)")
+        .run(randomUUID(),run.id,q.id,JSON.stringify(q),JSON.stringify({actor:"system",reason:"明确求助计入作答并收录为错题"}),time);
+      Object.assign(q,help);
+      this.checkHelpCoverage(run,source,result);
+      this.syncMistake(run,source,q);
+      this.store.db.prepare("UPDATE grading_runs SET result=?,updated_at=? WHERE id=?").run(JSON.stringify(GradingResultSchema.parse(result)),time,run.id);
+      this.store.db.prepare("INSERT INTO task_completion_versions(date,revision) VALUES(?,1) ON CONFLICT(date) DO UPDATE SET revision=revision+1").run(source.date);
+      return true;
+    });
   }
   summary(date: string): GradingSummary {
     const summary: GradingSummary = { ...emptyCounts(), enabled: this.store.autoGradingEnabled, pending: 0, failed: 0, pages: 0, finished: 0, incomplete: 0, tasks: {} };
@@ -498,7 +512,6 @@ export class GradingStore {
       if (run.status === "done" && run.result) {
         summary.finished++;
         const result = GradingResultSchema.parse(JSON.parse(run.result));
-        this.showHelp(run,result);
         for (const q of gradedAssignmentQuestions(result.questions, source.requirements)) {
           counts[isSignatureRecord(q) ? "feedback" : q.verdict]++;
           if(isHelpQuestion(q))needsHelp++;
@@ -522,17 +535,16 @@ export class GradingStore {
   applyReviewedCompletion(date:string, task:DailyReport["tasks"][number]) {
     const completion=task.writtenCompletion;
     if (completion?.version==="written-v2" && completion.status!=="done" && !task.selfCompletion && !task.schoolCompletion
-        && completion.parts.some(p=>p.status==="unclear" || p.status==="blank")){
+        && completion.parts.some(p=>p.status==="unclear" || p.status==="blank" || p.status==="needs_help")){
       const runs=this.store.db.prepare(`SELECT r.* FROM grading_runs r WHERE r.date=? AND r.active=1
         AND r.status='done' AND r.result LIKE '%不会%' AND json_extract(r.source,'$.subject')=?
         AND EXISTS(SELECT 1 FROM json_each(r.source,'$.taskIds') WHERE value=?)`).all(date,task.subject,task.id) as GradingRun[];
       const questions=runs.flatMap(run=>{
         if(!task.evidence.some(e=>e.fileId===run.primary_page_id))return [];
         const result=GradingResultSchema.parse(JSON.parse(run.result!));
-        this.showHelp(run,result);
         return result.questions.filter(q=>q.evidence.some(e=>e.fileId===run.primary_page_id));
       });
-      task.writtenCompletion=linkHelpParts(completion,questions);
+      task.writtenCompletion=linkHelpParts(completion,questions,task.coverage==="complete" && !task.missing.length);
     }
     if (!isCorrectionSignTask(task) || task.coverage!=="complete" || task.missing.length ||
         completion?.status!=="unclear" || !completion.parts.some(p=>p.status==="answered" && /签字|签名/.test(p.label))) return;
@@ -579,7 +591,6 @@ export class GradingStore {
       if (result) result.questions = gradedAssignmentQuestions(result.questions, source.requirements);
       const readings = reviewReadings(this.store.db, run.id, result, true);
       const reviewVersions = Object.fromEntries((result?.questions || []).map(q => [q.id,digest(q)]));
-      if(result)this.showHelp(run,result,readings);
       for (const question of result?.questions || []) {
         if (isSignatureRecord(question)) {
           Object.assign(question, signatureRecord(question));

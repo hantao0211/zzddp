@@ -14,7 +14,7 @@ export type HomeworkSummaryRow = { id: string; title: string; subject: string; p
 export function homeworkActivityKind(activity: State) {
   if (activity.busy) return "busy";
   if (activity.tone === "good") return "done";
-  return ["未做", "未做完", "需要讲解"].includes(activity.text) ? "blank" : "uncertain";
+  return ["未做", "未做完"].includes(activity.text) ? "blank" : "uncertain";
 }
 
 export function homeworkSummary(snapshot: HomeworkSnapshot | null) {
@@ -92,7 +92,6 @@ export function homeworkSummary(snapshot: HomeworkSnapshot | null) {
     if (task.writtenCompletion) {
       const value = task.writtenCompletion;
       activity = { text: value.status === "done" ? "已做完" : value.status === "incomplete" ? value.parts.every(p => p.status === "blank") ? "未做" : "未做完" : value.status === "missing" ? "缺照片" : "AI未判清", tone: value.status === "done" ? "good" : "attention" };
-      if(value.parts.some(p=>p.status==="needs_help"))activity={text:"需要讲解",tone:"attention"};
       if(correctionOnly)activity={text:completionOutdated?"订正待复核":value.status==="done"?"订正已完成":value.status==="incomplete"?"订正待完成":value.status==="missing"?"缺订正照片":"订正待核对",tone:value.status==="done"?"good":"attention"};
     } else if (needsWrittenCompletionUpdate(task, snapshot.writtenCompletionEnabled)) activity = { text: "需检查", tone: "attention" };
     const photoDetail = task.selectedSubmission ? task.selectedSubmission.note : task.inferredScope ? "已根据对应作业推断本次检查范围，照片已收到。未说明的额外词语或续页不算缺交；答案对错另看批改。" : task.coverage === "complete" ? "已收到与这项作业对应的照片。照片收到与作业做完、答案正确是不同的判断。" : task.coverage === "partial" || task.evidence.length > 0 ? "已关联这项作业的照片，但AI尚未确认是否覆盖全部要求。具体疑点和对应照片见下方；这不等于需要重新上传。" : hasPhotos ? "当天已经有作业照片，但AI还没把照片与这一项对应起来。可能是内容不一致、页码不清，或备忘录识别有误；不代表孩子没做，也不必重复上传所有照片。" : "还没有收到这项作业的照片。做好后点“上传作业”即可。";

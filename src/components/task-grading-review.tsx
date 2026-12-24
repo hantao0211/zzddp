@@ -65,7 +65,7 @@ function ReviewItem({batch, question:q, canManage, expanded}: {batch:GradingBatc
     {needsReview && canManage && version && <FamilyGradeReview key={version} runId={batch.id} questionId={q.id} version={version}
       editorRef={editorRef} onImportReading={()=>setUsingReading(true)} questionLabel={q.label} initiallyOpen={!preview} decisionReadings={readings} initial={{original:q.studentAnswer,expected:q.expectedAnswer,correction:q.familyReview?.correction || ""}}/>}
     {needsReview && !canManage && <p className="hw-secondary">家长登录后可以为这题判定对错。</p>}
-    {(needsReview || q.familyReview?.adoptedStage) && readings.length > 0 && <details open={!noted}><summary>各轮批改依据</summary>
+    {(needsReview || q.familyReview?.adoptedStage) && readings.length > 0 && <details open={!noted && !isHelpQuestion(q)}><summary>各轮批改依据</summary>
     <ul className={styles.rounds}>{readings.map(r => <li key={r.stage}>
       <strong>{gradingReadingTitle(r)} · {verdictText[r.verdict]}</strong>
       <div>读到的作答 · {r.studentAnswer || "未辨清"}</div>
@@ -162,10 +162,9 @@ export function TaskGradingReview({date,taskId,counts,canManage,photos,openFaile
     const i = photos.findIndex(p=>p.pageId === batch.primaryPageId);
     return i < 0 ? batch.title + " · 作业原图" : `照片 ${i+1} · ${photos[i].name} · 原件第${photos[i].number}页`;
   }
-  const blankLabel = !counts.needsHelp ? "未作答" : counts.needsHelp===blank ? "需要讲解" : "需要讲解或未作答";
   const groups = [
     ["uncertain", "待家长确认", uncertain], ["passedWithNote", "通过但存疑", passedWithNote],
-    ["wrong", "错题", wrong], ["blank", blankLabel, blank], ["feedback", "点评", feedback],
+    ["wrong", "错题", wrong], ["blank", "未作答", blank], ["feedback", "点评", feedback],
   ] as const;
   const reviewedLabel = checkCompletion && batches && !error ? reviewedCompletionQuestion(completion.part,batches)?.label : null;
   async function confirmFinished(){

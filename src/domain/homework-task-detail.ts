@@ -69,7 +69,7 @@ export function homeworkTaskDetail(snapshot: HomeworkSnapshot, original: DailyRe
   const homework = resolve([...task.evidence, ...taskUploadReceipt(snapshot,task).uploads.flatMap(u=>u.files.filter(f=>f.stored).flatMap(f=>f.pages.map(p=>({fileId:p.id,page:p.number,excerpt:"上传时已指定给这项作业。"}))))], "homework");
   const review=reviewConcerns(taskSubmission(task)==="self"?[]:task.missing,homework.photos);
   const check = task.writtenCompletion;
-  const parts = check?.parts.filter(p => p.status !== "answered") || [];
+  const parts = check?.parts.filter(p => p.status !== "answered" && p.status !== "needs_help") || [];
   // A generic OCR warning can coexist with a complete check of the writing.
   // Keep separate scope concerns and any unreviewed photo in the full view.
   const onlyBlanks = check?.version === "written-v2" && check.status === "incomplete" && check.scopeComplete === true

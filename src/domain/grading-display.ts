@@ -28,7 +28,7 @@ function shortSentence(text: string) {
 
 export function gradingTakeaway(q: GradedQuestion, readings: GradingReading[] = []): string {
   if (q.verdict === "correct") return "";
-  if (isHelpQuestion(q)) return "需要讲解，理解后再试一次。";
+  if (isHelpQuestion(q)) return "写了「不会」，已入错题本，需要讲解。";
   if (q.verdict === "blank") return "这题还空着，补上答案吧。";
   if (q.verdict === "wrong") {
     if (q.dictationCorrection && !q.familyReview) return q.explanation;

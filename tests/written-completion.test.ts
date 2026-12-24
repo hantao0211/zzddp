@@ -7,6 +7,7 @@ import { HomeworkStore } from "../src/server/homework/store";
 import { LearnedMemories } from "../src/server/homework/memory";
 import { HomeworkWorker } from "../src/server/homework/worker";
 import { WrittenInspectionSchema, evaluateWrittenInspection, readWrittenCompletion, isWrittenTask, needsWrittenCompletionUpdate } from "../src/domain/written-completion";
+import { isHomeworkDayComplete } from "../src/domain/homework-reward";
 import { homeworkHomeStatus } from "../src/domain/homework-home";
 import { homeworkSummary } from "../src/domain/homework-summary";
 const date = "2026-11-17";
@@ -45,16 +46,17 @@ for (const state of ["answered", "blank", "unclear", "resolved", "needs_help"] a
   try {
     store.bump(date); await worker.tick();
     const report = store.snapshot(date).report!, task = report.tasks[0];
-    assert.equal(task.writtenCompletion!.status, ["answered", "resolved"].includes(state) ? "done" : state === "blank" || state==="needs_help" ? "incomplete" : "unclear");
-    assert.equal(homeworkSummary(store.snapshot(date))!.rows[0].activity.text, ["answered", "resolved"].includes(state) ? "已做完" : state === "blank" ? "未做完" : state==="needs_help" ? "需要讲解" : "AI未判清");
-    if (["answered", "resolved"].includes(state)) {
+    assert.equal(task.writtenCompletion!.status, ["answered", "resolved", "needs_help"].includes(state) ? "done" : state === "blank" ? "incomplete" : "unclear");
+    assert.equal(homeworkSummary(store.snapshot(date))!.rows[0].activity.text, ["answered", "resolved", "needs_help"].includes(state) ? "已做完" : state === "blank" ? "未做完" : "AI未判清");
+    if (["answered", "resolved", "needs_help"].includes(state)) {
       const summaryState = store.snapshot(date); summaryState.report!.uncertainties.push("原始提取阶段尚未批改答案对错");
       assert.match(homeworkHomeStatus(summaryState).text, /都已做完/);
       assert.equal(homeworkHomeStatus(summaryState).help, false, "non-completion notes must not ask the child to explain finished work again");
     }
     if(state==="needs_help"){
-      assert.match(homeworkHomeStatus(store.snapshot(date)).text,/讲解/);
-      assert.match(task.writtenCompletion!.reason,/补做/);
+      assert.equal(homeworkHomeStatus(store.snapshot(date)).help,false);
+      assert.match(task.writtenCompletion!.reason,/已作答/);
+      assert.equal(isHomeworkDayComplete(store.snapshot(date)),true);
       assert.equal(task.writtenCompletion!.parts[0].status,"answered");
     }
     assert.equal(task.coverage, "complete", "a blank answer is separate from photo receipt");
@@ -92,4 +94,17 @@ test("memo progress marks can neither complete nor block a written assignment", 
   assert.equal(evaluateWrittenInspection({...input,parts:[{...note,status:"answered"}]}, "complete", requirement).status, "unclear");
   assert.equal(evaluateWrittenInspection({...input,parts:[{...real,status:"blank"},note]}, "complete", requirement).status, "incomplete");
   assert.equal(evaluateWrittenInspection({...input,parts:[real,{...note,label:"备忘录上的完成勾选"}]}, "complete", "计算练习").status, "done");
+});
+
+test("help counts as an attempt without covering missing work, a blurred answer or an unseen page",()=>{
+  const help={label:"第二题",status:"needs_help" as const,evidence:{fileId:"paper",page:1,excerpt:"不会算"}};
+  const inspection={scopeComplete:true,reason:"检查记录",parts:[help]};
+  assert.equal(evaluateWrittenInspection(inspection,"complete").status,"done");
+  assert.equal(evaluateWrittenInspection(inspection,"partial").status,"unclear");
+  assert.equal(evaluateWrittenInspection({...inspection,scopeComplete:false},"complete").status,"unclear");
+  assert.equal(evaluateWrittenInspection({...inspection,parts:[{...help,evidence:{...help.evidence,excerpt:"没有看清"}}]},"complete").status,"unclear");
+  for(const status of ["blank","unclear"] as const) {
+    const mixed={...inspection,parts:[help,{...help,label:"另一空",status,evidence:{...help.evidence,excerpt:"另一处"}}]};
+    assert.equal(evaluateWrittenInspection(mixed,"complete").status,status==="blank"?"incomplete":"unclear");
+  }
 });

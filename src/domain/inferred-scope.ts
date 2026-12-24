@@ -58,20 +58,20 @@ export function inferTaskScope(task: Task, pages: ExtractedHomework["pages"]): T
   });
   if (!mayInferScope(task) || explicitList) {
     if (parts.length === task.writtenCompletion.parts.length) return task;
-    const hasBlank = parts.some(p => p.status === "blank" || p.status === "needs_help");
+    const hasBlank = parts.some(p => p.status === "blank");
     return {...task,writtenCompletion:{...task.writtenCompletion,parts,status:hasBlank ? "incomplete" : "unclear",
       reason:hasBlank ? "仍有明确的作答处空着，具体位置见下方。" : "需要按布置的词表或数量核对；仅凭手写序号无法定位漏写的词。"}};
   }
   const concerns = task.missing.filter(text => !speculativeScopeConcern(text));
   if (concerns.length || (task.coverage !== "complete" && !task.missing.length)) return task;
   if (!parts.length) return {...task,writtenCompletion:{...task.writtenCompletion,parts,status:"unclear",reason:"当前记录只有手写序号，没有定位到可核对的词语作答。"}};
-  if (parts.every(p=>p.status==="answered") && /裁切|遮挡|模糊|看不清|无法辨认|现有记录不足以确认整项作业|未完成逐题检查|超过.{0,8}页/u.test(task.writtenCompletion.reason)) return task;
-  const status = parts.some(p => p.status === "blank" || p.status === "needs_help") ? "incomplete" : parts.some(p => p.status === "unclear") ? "unclear" : "done";
+  if (parts.every(p=>p.status==="answered" || p.status==="needs_help") && /裁切|遮挡|模糊|看不清|无法辨认|现有记录不足以确认整项作业|未完成逐题检查|超过.{0,8}页/u.test(task.writtenCompletion.reason)) return task;
+  const status = parts.some(p => p.status === "blank") ? "incomplete" : parts.some(p => p.status === "unclear") ? "unclear" : "done";
   const printed = [...new Set(matched.flatMap(p => p?.printedPage ? [p.printedPage] : []))];
   const correction = dictation ? dictationCorrection(task) : "";
   const description = dictation ? "按已上传照片中的词语默写和订正内容检查。" : `按已上传${printed.length ? `第${printed.join("、")}页` : "照片中"}符合清单要求的内容检查。`;
   const note = dictation ? "备忘录未写明具体词语和数量，已根据对应默写作业推断检查范围，不要求补填总词数。" : task.inferredMeaning ? "课号和课题与简称相符，已理解具体作业内容，并按对应页面检查；不因页末留白而要求证明没有续页。" : "已根据对应照片推断备忘录未写明的范围，按清单明确说明核对。";
-  return {...task,coverage:"complete",missing:[],inferredScope:{version:"submitted-work-v1",description,note,pageIds:ids},writtenCompletion:{...task.writtenCompletion,parts,status,reason:parts.some(p=>p.status==="needs_help") ? HELP_MESSAGE : status === "done" ? correction || `按已传作业推断范围，已检查${parts.length}处作答，均有填写；答案对错另看批改。` : status === "incomplete" ? "已按所传作业推断范围，仍有明确空题，具体位置见下方。" : "已按所传作业推断范围，仍有作答看不清，具体位置见下方。"}};
+  return {...task,coverage:"complete",missing:[],inferredScope:{version:"submitted-work-v1",description,note,pageIds:ids},writtenCompletion:{...task.writtenCompletion,parts,status,reason:status==="done" && parts.some(p=>p.status==="needs_help") ? HELP_MESSAGE : status === "done" ? correction || `按已传作业推断范围，已检查${parts.length}处作答，均有填写；答案对错另看批改。` : status === "incomplete" ? "已按所传作业推断范围，仍有明确空题，具体位置见下方。" : "已按所传作业推断范围，仍有作答看不清，具体位置见下方。"}};
 }
 export function inferredReportScope(report: DailyReport, pages: ExtractedHomework["pages"]): DailyReport {
   const tasks=report.tasks.map(task=>inferTaskScope(inferTaskMeaning(task,pages),pages));
