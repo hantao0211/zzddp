@@ -1,3 +1,5 @@
+import { BookOpen, Lightbulb } from "lucide-react";
+import { helpGuide } from "@/domain/help-guide";
 import type { GradedQuestion } from "@/domain/grading";
 import { capacityGuide, gradedSlots, separateWorking } from "@/domain/grading-guide";
 import { isHelpQuestion } from "@/domain/homework-help";
@@ -16,7 +18,23 @@ export function GradeGuide({q,signature,takeaway,expanded}:{
   const wrong=q.verdict==="wrong", help=isHelpQuestion(q);
   const slots=checked && !signature ? gradedSlots(q) : undefined;
   const guide=checked && !signature ? capacityGuide(q) : undefined;
-  const steps=checked && !signature && q.expectedAnswer ? guide?.method || (!q.familyReview && q.solutionSteps?.trim()) : "";
+  const lesson=help && checked && !signature ? helpGuide(q,guide?.method) : undefined;
+  if (lesson) return <>
+    <QuestionAnswers student={{label:"我的作答",value:q.studentAnswer}}/>
+    <section className="practice-explanation question-note grade-lesson" aria-label="解题思路">
+      <strong><Lightbulb size={16} aria-hidden="true"/>解题思路</strong>
+      {lesson.start && <p>{lesson.start}</p>}
+      <ol>{lesson.steps.map(({title,text},i)=><li key={i}>
+        {title && <b>{title}</b>}
+        <p><QuestionInline text={text}/></p>
+      </li>)}</ol>
+    </section>
+    <dl className="practice-comparison question-answers" data-stacked="true">
+      <div className="practice-expected"><dt><BookOpen size={15} aria-hidden="true"/>参考答案</dt>
+        <dd><QuestionInline text={lesson.answer}/></dd></div>
+    </dl>
+  </>;
+  const steps=checked && !help && !signature && q.expectedAnswer ? guide?.method || (!q.familyReview && q.solutionSteps?.trim()) : "";
   const showKey=!!q.expectedAnswer && !signature && q.verdict!=="uncertain" && q.verdict!=="passedWithNote";
   const comment = q.explanation && !/^(正确|错误|未作答|回答正确)[。！]?$/.test(q.explanation) &&
     q.explanation!=="两次识别或独立解答未取得一致结果，尚未判对错。" &&

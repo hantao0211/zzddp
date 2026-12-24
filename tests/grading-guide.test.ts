@@ -1,3 +1,5 @@
+import {helpGuide} from "../src/domain/help-guide";
+import {agreedHelp} from "../src/domain/homework-help";
 import {test} from "node:test";
 import assert from "node:assert/strict";
 import {createElement} from "react";
@@ -82,4 +84,33 @@ test("缺少可靠依据就保留原文，不能因一行模糊而取消其他�
     {familyReview:{correction:"已另订正",evidence:"另有改动"}},{studentAnswer:"试算："+packing.studentAnswer}]){
     assert.doesNotMatch(render({...packing,...change}),/class="grade-sum"/);
   }
+});
+
+const ticket:GradedQuestion={...question,studentAnswer:"不会",
+  question:"同学们去科技馆，准备了150元用于购买门票。已知科技馆门票价格为：成人票每张30元，学生票每张15元。需要老师陪同，1名老师最多带4名学生。最多可以有几名老师和几名学生参加？",
+  expectedAnswer:"老师2名，学生6名。理由：2×30＋6×15＝150（元），最多8人。",
+  explanation:"已记为错题，需要讲解。",nextStep:"讲解后再独立做一次。"};
+test("旧求助卡先从一名老师试起，逐项解释限制并排除更多人，最后给出结论",()=>{
+  const html=render(ticket);
+  assert.match(html,/我的作答.*解题思路.*安排 1 名老师.*只能去 5 人.*安排 2 名老师.*90 ÷ 15 = 6.*能不能再多去 1 人.*165 元.*参考答案.*最多 8 人/s);
+  assert.doesNotMatch(html,/讲解后再独立|已记为错题|理由：/);
+  assert.equal(helpGuide(ticket)?.steps.length,3);
+  for(const change of [{question:ticket.question+"每名老师还要买保险。"},{question:"一人免票。"+ticket.question},
+      {expectedAnswer:"老师2名，学生5名。理由：旧记录。"}, {question:ticket.question.replace("30元","15元")}]){
+    assert.doesNotMatch(render({...ticket,...change}),/安排 1 名老师/);
+  }
+  for(const change of [{familyReview:{correction:"已补答",evidence:"已核定"}},{verification:"uncertain" as const},
+    {verdict:"uncertain" as const},{studentAnswer:"已回答"},{question:"用不会造句"}]) {
+    assert.equal(helpGuide({...ticket,...change}),undefined);
+  }
+});
+test("通用求助讲解保留同答案的复核步骤，旧记录可拆分显式理由，不把结论或求助状态重复当方法",()=>{
+  const q={...ticket,question:"请填出 go 的过去式。",expectedAnswer:"went"};
+  const reading={studentAnswer:"不会",expectedAnswer:"went",verdict:"wrong",confidence:"high",solutionSteps:"1、先看题目要哪种时态。\n2、go 的过去式是不规则变化，要写 went。"};
+  const merged=agreedHelp(q,[q,reading])!;
+  assert.equal(merged.solutionSteps,reading.solutionSteps);
+  assert.match(render(merged),/解题思路.*先看题目.*不规则变化.*参考答案.*went/s);
+  assert.equal(agreedHelp(q,[q,{...reading,expectedAnswer:"goes"}])?.solutionSteps,undefined);
+  assert.equal(helpGuide({...q,solutionSteps:"went"}),undefined);
+  assert.deepEqual(helpGuide({...q,expectedAnswer:"went。解析：go 的过去式是不规则变化。"}),{answer:"went",steps:[{text:"go 的过去式是不规则变化。"}]});
 });

@@ -3,7 +3,7 @@ import type { WrittenCompletion } from "./written-completion";
 
 export const HELP_POLICY = "孩子在答题处明确写「不会」「不会做」「不会写」是求助。原样转录，完成检查计为已作答，批改记错并标为需要讲解。不得当成照片模糊、空白或答对。分清题干原文、默写词和孩子的求助，也要分清已划去的草稿与最后的补答。已作答的其他小问照常检查，不能整页跳过。";
 export const HELP_INSPECTION = HELP_POLICY + "只对明确求助且未补答的位置记 needs_help，evidence.excerpt 只抄求助原话。不要因旁边有浅字就漏掉求助。确有冲突才记 unclear。";
-export const HELP_GRADING = HELP_POLICY + "只有求助而没有实际答案时，studentAnswer只抄求助原话，客观题verdict用wrong，仍独立给出参考答案和解题步骤。scopeComplete只表示要求的题目是否都已收录，明确求助的题也算已收录，不因求助要求重拍。";
+export const HELP_GRADING = HELP_POLICY + "只有求助而没有实际答案时，studentAnswer只抄求助原话，客观题verdict用wrong，expectedAnswer 只写简短结论。solutionSteps 单独写给孩子看：先点出从哪个条件入手，再一步一步解释为什么这样做，最后验证答案。用孩子学过的方法，每步另起一行。不能仅验证一个猜出的答案。scopeComplete只表示要求的题目是否都已收录，明确求助的题也算已收录，不因求助要求重拍。";
 export const HELP_MESSAGE = "已写「不会」，算作已作答。这题需要讲解。";
 
 export function helpText(text: string) {
@@ -16,7 +16,7 @@ function helpReading(text: string) {
   const note = /^(?:上方)?(?:浅色|浅字|淡色)(?:算式|文字|算式及文字)(?:未辨清|看不清|无法辨认)[；;]\s*/u;
   return helpText(text.trim().replace(note,""));
 }
-type Observation = {studentAnswer:string;verdict:string};
+type Observation = {studentAnswer:string;verdict:string;expectedAnswer?:string;solutionSteps?:string;confidence?:string};
 export function agreedHelp(question: GradedQuestion, readings: readonly Observation[]): GradedQuestion | undefined {
   if (question.kind !== "objective" || question.familyReview || question.columnLocationUnconfirmed ||
       question.recheckFailures?.length || /不会|默写|听写|抄写|造句/u.test(question.question) ||
@@ -24,7 +24,14 @@ export function agreedHelp(question: GradedQuestion, readings: readonly Observat
   if (readings.length < 2 || !readings.every(r=>["blank","uncertain","wrong"].includes(r.verdict) && helpReading(r.studentAnswer))) return;
   const clear = readings.find(r=>helpText(r.studentAnswer));
   if (!clear || (readings.some(r=>!helpText(r.studentAnswer)) && !readings.some(r=>(r.verdict==="blank" || r.verdict==="wrong") && helpText(r.studentAnswer)))) return;
-  return {...question,studentAnswer:clear.studentAnswer,verdict:"wrong",verification:"agreed",confidence:"high",
+  // An agreeing reading can supply teaching steps even when reconciliation
+  // kept only the original answer. Never borrow a method for a different key.
+  const key=question.expectedAnswer.trim();
+  const lesson=key && readings.find(r=>r.expectedAnswer?.trim()===key && r.confidence==="high" &&
+    r.verdict!=="uncertain" && r.solutionSteps?.trim() && r.solutionSteps.trim()!==key);
+  const steps=question.solutionSteps?.trim();
+  const solutionSteps=steps && steps!==key ? steps : lesson ? lesson.solutionSteps : undefined;
+  return {...question,solutionSteps,studentAnswer:clear.studentAnswer,verdict:"wrong",verification:"agreed",confidence:"high",
     explanation:"孩子写了「不会」，已记为错题，需要讲解。",cause:"原因待确认",causeExplanation:"",nextStep:"讲解后再独立做一次。"};
 }
 

@@ -162,6 +162,12 @@
 .grade-sentence {margin-top:4px}
 .grade-sum .grade-mismatch {color:var(--accent-dark)}
 .grade-detail-body .question-note {color:var(--ink)}
+.grade-lesson ol {margin:0;padding:0;list-style:none;counter-reset:lesson}
+.grade-lesson li {position:relative;margin-top:10px;padding-left:28px;counter-increment:lesson;overflow-wrap:anywhere}
+.grade-lesson li::before {content:counter(lesson);position:absolute;left:0;top:1px;display:grid;place-items:center;width:21px;height:21px;border-radius:50%;background:var(--journal-yellow);color:var(--note-ink);font-size:.8125rem;font-weight:700}
+.grade-lesson li b {font-size:.9375rem;line-height:1.5}
+.grade-lesson li+li {padding-top:10px;border-top:1px solid var(--border)}
+.grade-lesson li+li::before {top:11px}
 .grade-slots {padding:0;margin:10px 0 0;list-style:none;font-size:.9375rem}
 .grade-slots li {display:flex;flex-wrap:wrap;align-items:baseline;gap:4px 10px;padding:8px 0;border-top:1px solid var(--border);color:var(--ink)}
 .grade-slots span {color:var(--theme-info-text,#355a84)}
