@@ -12,6 +12,7 @@ const JudgmentSchema = z.enum(["correct", "wrong", "blank", "uncertain", "feedba
 const AnswerSchema = z.object({
   kind: z.enum(["objective", "subjective"]), studentAnswer: z.string().max(3000), expectedAnswer: z.string().max(3000),
   verdict: JudgmentSchema, confidence: z.enum(["high", "medium", "low"]), explanation: z.string().max(1800),
+  solutionSteps: z.string().max(1200).optional(),
   knowledgePoints: z.array(z.string().max(100)).max(8), cause: CauseSchema, causeExplanation: z.string().max(900), nextStep: z.string().max(900),
 });
 export const GradingQuestionSchema = AnswerSchema.extend({ sourcePartLabels: z.array(z.string().max(200)).max(160).default([]), label: z.string().min(1).max(180), question: z.string().min(1).max(5000), evidence: z.array(EvidenceSchema).min(1).max(4) });

@@ -124,3 +124,50 @@
 .grade-unread li span { flex:0 0 5em; font-size:.85rem; }
 .grade-unread li div { color:var(--ink); min-width:0; white-space:pre-wrap; font-size:.9375rem; }
 .grade-observations p { margin:6px 0; line-height:1.7; color:var(--ink); }
+
+/* Keep the same paper, heading and answer hierarchy as the practice cards. */
+.grade-detail-body .grade-question {
+  margin-block:12px;
+  padding:0 14px 10px;
+  border:1px solid var(--border);
+  border-radius:14px;
+  background:var(--journal-paper);
+  min-width:0;
+}
+.grade-detail-body .grade-question-heading {
+  margin:0 -14px;
+  padding:9px 14px;
+  min-height:46px;
+  gap:6px 10px;
+  justify-content:flex-start;
+  border-radius:13px 13px 0 0;
+  background:color-mix(in srgb,var(--journal-pink) 48%,var(--journal-paper));
+}
+.grade-detail-body .grade-question-heading h3 {flex:0 1 auto;min-width:0}
+.grade-detail-body .grade-verdict-badge {border:0;border-radius:99px;padding:3px 9px;gap:5px;font-size:13px}
+.grade-detail-body .grade-verdict-badge > svg {width:16px;height:16px}
+.grade-detail-body .grade-detail-tabs {margin:0 0 10px;gap:0;flex-wrap:wrap}
+.grade-detail-body .grade-detail-tabs button {flex:1 1 auto;padding:0 3px;font-size:.875rem}
+.grade-detail-body .grade-explanation {margin:10px 0 0}
+.grade-detail-body .grade-source {margin:10px 0 0;font-size:.8125rem;line-height:1.55}
+.grade-detail-body .grade-stem .question-lines {line-height:1.65}
+.grade-detail-body .grade-takeaway {margin:10px 0;line-height:1.6}
+.grade-comment {margin:10px 0 0;line-height:1.6;white-space:pre-wrap;font-size:.9375rem;color:var(--ink)}
+.grade-comment strong {margin-right:8px;font-size:.875rem}
+.grade-comment[data-wrong=true] strong {color:var(--accent-dark)}
+.grade-sum,.grade-sentence {display:block}
+.grade-sum b {display:inline-block;font-size:.8125rem;white-space:nowrap}
+.grade-sentence {margin-top:4px}
+.grade-sum .grade-mismatch {color:var(--accent-dark)}
+.grade-detail-body .question-note {color:var(--ink)}
+.grade-slots {padding:0;margin:10px 0 0;list-style:none;font-size:.9375rem}
+.grade-slots li {display:flex;flex-wrap:wrap;align-items:baseline;gap:4px 10px;padding:8px 0;border-top:1px solid var(--border);color:var(--ink)}
+.grade-slots span {color:var(--theme-info-text,#355a84)}
+.grade-slots strong {margin-left:auto;font-size:.875rem;color:var(--accent-dark)}
+.grade-slots strong[data-correct=true],.grade-slots .grade-key,.grade-sum .grade-key {color:var(--theme-success-text,#29664b)}
+.grade-more {margin-top:8px;font-size:.875rem;line-height:1.6}
+.grade-more summary {padding:6px 0}
+@media (max-width:360px) {
+  .grade-detail-dialog .grade-detail-body {padding-inline:10px}
+  .grade-detail-body .grade-detail-tabs button {font-size:.8125rem}
+}

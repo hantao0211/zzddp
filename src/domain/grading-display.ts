@@ -18,7 +18,7 @@ export function gradingDisplayQuestion(question: GradedQuestion, readings: Gradi
     const target = readings.every(r => r.expectedAnswer === readings[0].expectedAnswer) ? "作答" : "作答和参考答案";
     explanation = "各轮都判对了。请对照原题照片，核对各轮记录的" + target + "。";
   }
-  return { ...question, label: clean(question.label), question: clean(question.question), studentAnswer: clean(question.studentAnswer), expectedAnswer: clean(question.expectedAnswer), explanation, knowledgePoints: question.knowledgePoints.map(clean), causeExplanation: clean(question.causeExplanation), nextStep: clean(question.nextStep) };
+  return { ...question, label: clean(question.label), question: clean(question.question), studentAnswer: clean(question.studentAnswer), expectedAnswer: clean(question.expectedAnswer), ...(question.solutionSteps && {solutionSteps:clean(question.solutionSteps)}), explanation, knowledgePoints: question.knowledgePoints.map(clean), causeExplanation: clean(question.causeExplanation), nextStep: clean(question.nextStep) };
 }
 
 function shortSentence(text: string) {

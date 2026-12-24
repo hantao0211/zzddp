@@ -1,7 +1,8 @@
 "use client";
 import { isHelpQuestion } from "@/domain/homework-help";
 import { SubjectBadge } from "@/components/subject-badge";
-import {QuestionText, QuestionAnswers, QuestionNote, QuestionInline} from "./question-layout";
+import { GradeGuide } from "./grade-guide";
+import {QuestionText, QuestionInline} from "./question-layout";
 import type { Selections } from "./mistake-advanced-filters";
 import { GradingPageNote } from "./grading-page-note";
 import { readableGradeText } from "@/domain/grading-page-note";
@@ -71,7 +72,7 @@ export function QuestionCard({ showChat = true, question, date, subject, title, 
       </div>;
   return <article className={`grade-question grade-verdict-${q.verdict}`}>
     <div className="grade-question-heading"><h3>{displayLabel || q.label}</h3><StatusIndicator kind={q.verdict === "passedWithNote" ? "correct" : q.verdict} className="grade-verdict-badge">{signature ? "签名记录" : isHelpQuestion(q) ? "错题 · 需要讲解" : verdicts[q.verdict]}</StatusIndicator></div>
-    {takeaway && <p className="grade-takeaway">{q.verdict === "passedWithNote" && "疑点 · "}<QuestionInline text={takeaway}/></p>}
+    {takeaway && (!detailMode || q.verdict==="passedWithNote" || q.verdict==="uncertain") && <p className="grade-takeaway">{q.verdict === "passedWithNote" && "疑点 · "}<QuestionInline text={takeaway}/></p>}
     {q.familyReview && <p className="grade-source">家长已{q.familyReview.adoptedStage ? `采用${readingStageLabels[q.familyReview.adoptedStage]}的结果` : "核对"}{q.familyReview.correction && ` · 已订正为「${q.familyReview.correction}」`}</p>}
     {detailMode && <div className="grade-detail-tabs" role="group" aria-label="本题内容">
       <button type="button" aria-pressed={tab === "result"} onClick={() => setTab("result")}>批改依据</button>
@@ -83,11 +84,7 @@ export function QuestionCard({ showChat = true, question, date, subject, title, 
       {!detailMode && <p className="grade-source"><SubjectBadge subject={subject} /> {date}{title && ` · ${title}`}</p>}
       <QuestionText className="grade-stem" text={q.question} answer={q}/>
       <GradingRecheckFailures question={q}/>
-      <QuestionAnswers wrong={q.verdict==="wrong"} student={{
-        label:signature?"签名及日期":q.verdict==="uncertain"?"AI 读到的作答":"识别到的作答",
-        value:q.studentAnswer||"未填写或未识别清楚"}}
-        reference={q.expectedAnswer&&q.verdict!=="uncertain"&&q.verdict!=="passedWithNote"?
-          {label:q.verdict==="feedback"?"参考思路":"参考答案",value:q.expectedAnswer}:undefined}/>
+      <GradeGuide q={q} signature={signature} takeaway={takeaway} expanded={detailMode}/>
       {isHelpQuestion(q) && readings.length > 0 ? <details className="grade-rounds">
         <summary>查看原始识读记录</summary>
         {readings.map(readingDetail)}
@@ -98,8 +95,6 @@ export function QuestionCard({ showChat = true, question, date, subject, title, 
         </select>
         {readingDetail(currentRound)}
       </details> : readings.map(readingDetail)}
-      {q.explanation && q.explanation !== takeaway && !(q.verdict === "uncertain" && q.explanation === "两次识别或独立解答未取得一致结果，尚未判对错。") && <QuestionNote text={q.explanation} label={q.verdict==="uncertain"?"核对说明":"解析"}/>}
-      {q.verdict === "wrong" && <div className="grade-cause"><strong>可能的错因 · {q.cause}</strong><p>{q.causeExplanation || "仅凭这一次作答还不能确定原因。"}</p>{q.nextStep && <><strong>下一步怎么做</strong><p>{q.nextStep}</p></>}</div>}
       {!!q.knowledgePoints.length && <p className="grade-source">知识点：{q.knowledgePoints.join("、")}</p>}
     </Explanation>}
     {detailMode ? <>{tab === "photo" && <Photo id={pageId} url={imageUrl} alwaysOpen />}{tab === "result" && chat}</> :
