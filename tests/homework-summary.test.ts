@@ -1,3 +1,6 @@
+import { createElement } from "react";
+import { renderToStaticMarkup } from "react-dom/server";
+import { TaskCompleteButton } from "../src/components/task-complete-button";
 import assert from "node:assert/strict";
 import test from "node:test";
 import { DailyReportSchema, type HomeworkSnapshot } from "../src/domain/homework";
@@ -145,4 +148,24 @@ test("correction scope concerns are distinct from unanswered or unreadable parts
   assert.match(row().activityDetail!,/已检查的部分都有作答/);
   t.writtenCompletion.parts[0].status="unclear";
   assert.equal(row().activityDetail,"内容看不清");
+});
+
+test("automatic completion counts once without a manual action, while manual completion remains reversible", () => {
+  const s=snapshot(), task=s.report!.tasks[0];
+  task.completionToken="synthetic-token";
+  const row=()=>homeworkSummary(s)!.rows[0];
+  const action=()=>renderToStaticMarkup(createElement(TaskCompleteButton,{row:row(),date:s.date,saved:async()=>{}}));
+  const progress=()=>homeworkProgress(s,homeworkSummary(s),false)?.text;
+  assert.equal(row().activity.text,"已做");
+  assert.equal(action(),"");
+  assert.doesNotMatch(row().activityDetail,/自己确认|我完成了/);
+  assert.match(progress()!,/1项已完成/);
+  task.selfCompletion={confirmedBy:"测试",confirmedAt:"2026-11-17T09:00:00Z",role:"child"};
+  assert.match(action(),/撤销确认/);
+  assert.match(progress()!,/1项已完成/);
+  delete task.selfCompletion;
+  assert.equal(action(),"");
+  task.reviewActivity=null;
+  assert.match(action(),/我完成了/);
+  assert.match(progress()!,/0项已完成/);
 });
