@@ -1,3 +1,5 @@
+import { selectGradingLessons } from "../src/server/homework/grading-guidance";
+import { verifiedRewriteSpelling } from "../src/domain/grading-verification";
 import assert from "node:assert/strict";
 import test from "node:test";
 import { mkdtempSync, rmSync } from "node:fs";
@@ -422,7 +424,7 @@ test("paid independent review resolves a real conflict, enforces limits and reus
     f.store.db.prepare("UPDATE grading_runs SET result=?,status='done',active=1 WHERE id=?").run(saved.result,run);
     const image=f.store.file(f.u.files[0].id)!;
     const source=JSON.parse(String(f.store.db.prepare("select source from grading_runs limit 1").get()!.source));
-    const identity=[[[image.sha256,1]],source.subject,source.title,source.assigned,source.requirements,source.familyRules,"第1题",0];
+    const identity=[[[image.sha256,1]],source.subject,source.title,source.assigned,source.requirements,source.familyRules,...source.gradingLessons.map((lesson:{version:string})=>lesson.version),"第1题",0];
     assert.equal((await policy.review(identity,"同题","识读冲突",{},[],"new-id",run))?.check.questionId,"new-id");
     assert.equal(await policy.review(["other"],"其他","正误冲突",{},[],"other",run),null);
     assert.equal(generated,2);
@@ -1164,4 +1166,80 @@ test("a verified wrong help answer completes only its own slot and cannot comple
   assert.equal(linkHelpParts(mixed,[help],true).status,"incomplete");
   assert.equal(linkHelpParts(mixed,[{...help,sourcePartLabels:["回答"]}],true).status,"incomplete");
   assert.equal(agreedHelp(q,[q,{...q,verdict:"correct"}]),undefined);
+});
+
+function rewriteSample(page: string, word: string) {
+  return { ...question(page, "correct"), label: "第1词 " + word, question: "这个成语的订正书写。",
+    studentAnswer: "原答：未见（仅拍到订正页）\n订正：" + word, expectedAnswer: word, explanation: "字形正确。",
+    evidence: [{ fileId: page, page: 1, excerpt: "第1行第1词「" + word + "」，旁有红勾" }] };
+}
+function scopeDoubt(word: string) {
+  return { verdict: "uncertain" as const, confidence: "medium" as const, expectedAnswer: "",
+    studentAnswer: "原答：未见\n订正：" + word, explanation: "未见原题及原答，无法确认订正是否对应。" };
+}
+
+test("订正字形与指定原词匹配分开核对，孤立勾、疑似字、目标词和不同作答不能放行", () => {
+  const source = { title:"订正词语", requirements:["订正练习本"], assigned:true, subject:"语文", primaryPageId:"page", pages:[{}] };
+  const q = {...rewriteSample("page","山清水秀"), id:"a"};
+  const blind = {...q, ...scopeDoubt("山清水秀"), questionId:"a"};
+  assert.equal(verifiedRewriteSpelling(source,q,blind)?.verdict,"correct");
+  for (const change of [{subject:"英语"},{assigned:false},{pages:[{},{}]},{familyRules:[{}]},
+    {requirements:["请对照原词表逐项订正"]},{title:"订正看拼音写词语"}]) {
+    assert.equal(verifiedRewriteSpelling({...source,...change},q,blind),null);
+  }
+  for (const change of [{questionId:"b"},{confidence:"low" as const},{verdict:"wrong" as const},
+    {expectedAnswer:"山青水秀"},{studentAnswer:"原答：未见\n订正：山青水秀"},{explanation:"有一笔看不清"}]) {
+    assert.equal(verifiedRewriteSpelling(source,q,{...blind,...change}),null);
+  }
+  for (const excerpt of ["旁有红勾","山清水秀","山清水秀，旁有红勾，字形不清"]) {
+    assert.equal(verifiedRewriteSpelling(source,{...q,evidence:[{...q.evidence[0],excerpt}]},blind),null);
+  }
+});
+
+test("新作业按科目与任务选用审定的 Markdown，初批、盲核、局部复查和跨模型使用同一版且不泄题", async () => {
+  const title="订正成语本", subject="语文";
+  const pick=(subject:string,title:string)=>selectGradingLessons({subject,title,requirements:[]}).map(l=>l.id);
+  assert.deepEqual(pick("英语",title),[]);
+  assert.deepEqual(pick("语文","无需订正"),[]);
+  assert.deepEqual(pick("语文","家庭默写"),["chinese-dictation"]);
+  assert.deepEqual(pick("数学","分组方案"),["math-enumeration"]);
+  const f=fixture(undefined,subject,title);
+  try {
+    const task={id:"words",subject,title,requirement:"订正成语",format:"written",coverage:"complete",missing:[],memoEvidence:[],evidence:[{fileId:f.page,page:1,excerpt:"词语"}]};
+    f.store.grading.queueDay(date,DailyReportSchema.parse({date,memoId:"memo",updatedAt:"",tasks:[task],unclassified:[],uncertainties:[],unassigned:[]}),f.page);
+    const row=f.store.db.prepare("SELECT source FROM grading_runs WHERE active=1").get()!;
+    const lessons=JSON.parse(String(row.source)).gradingLessons;
+    assert.equal(lessons.length,1);assert.equal(lessons[0].id,"chinese-word-rewrite");
+    assert.match(lessons[0].version,/^[a-f0-9]{16}$/);assert.match(lessons[0].guidance,/原答缺席/);
+    const words=["百花齐放","春暖花开","天高云淡"];
+    const questions=words.map((word,i)=>({...rewriteSample(f.page,word),label:"第"+(i+1)+"词 "+word,
+      ...(i===1 ? {confidence:"low" as const,verdict:"uncertain" as const,explanation:"笔画存疑。"}:{})}));
+    const calls:string[]=[];
+    function inspect(meta:unknown,stage:string) {
+      const input=meta as {source?:{gradingLessons:unknown;focus?:boolean};gradingLessons?:unknown;questions:{questionId:string;locator:{order:number}}[]};
+      assert.deepEqual((input.source??input).gradingLessons,lessons);
+      if(input.source) for(const word of words) assert(!JSON.stringify(meta).includes(word));
+      calls.push(input.source?.focus && stage!=="cross" ? "focus" : stage);
+      return input;
+    }
+    const policy={policy:{dailyQuestions:10},recoveredGradingRound:()=>false,async review(_id:unknown,_title:string,_reason:string,meta:unknown){
+      const input=inspect(meta,"cross");assert.equal(input.questions[0].locator.order,3);return null;
+    }} as unknown as import("../src/server/ai/review-policy").ReviewPolicy;
+    await new HomeworkGrader(f.store,()=>({async run(task,schema,metadata){
+      const input=inspect(metadata,task);
+      if(task==="grade_homework")return schema.parse({scopeComplete:true,note:"",questions});
+      return schema.parse({scopeComplete:true,omittedLabels:[],checks:input.questions.map(({questionId,locator})=>{
+        const i=locator.order-1;
+        if(input.source?.focus)assert.equal(i,1);
+        return {...questions[i],...scopeDoubt(i===2?"天高云谈":words[i]),questionId};
+      })});
+    }}),{images:()=>[]},undefined,policy).tick();
+    assert.deepEqual(calls,["grade_homework","verify_homework_grading","cross","focus","focus"]);
+    const result=f.store.grading.results(date).batches[0].result!;
+    assert.deepEqual(result.questions.map(q=>q.verdict),["correct","uncertain","uncertain"]);
+    assert.match(result.questions[0].explanation,/仅核对本页字形/);
+    assert.match(result.questions[1].explanation,/笔画存疑/);
+    assert.match(result.questions[2].explanation,/读到的作答不同/);
+    assert.equal(f.store.grading.mistakes(null).total,0);
+  } finally { f.close(); }
 });

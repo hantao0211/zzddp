@@ -86,6 +86,13 @@ export function settleReviewedQuestion(q: GradedQuestion, readings: GradingReadi
     confidence: a.confidence === "high" || b.confidence === "high" ? "high" : "medium",
     studentAnswer: x, expectedAnswer: u, explanation: "正确。", cause: "原因待确认", causeExplanation: "", nextStep: "" };
 
+  // Two inconclusive readings cannot turn a disputed rewrite into a pass.
+  if (subject === "语文" && /订正书写|订正字形|重写的字形/.test(q.question) &&
+    [a,b].every(r => r.verdict === "uncertain")) {
+    const doubt = readings.find(r => r.verdict === "uncertain" && /笔画|字形|错字|末字|偏旁/.test(r.explanation));
+    return { ...q, explanation: doubt?.explanation || "请对照照片核对这个订正词的写法，两次复查都没有判清。" };
+  }
+
   const points: string[] = [];
   if (q.studentAnswer === "手写字暂未辨清") points.push("手写字的笔画没有辨清。");
   if (bothCorrect && x !== y && x === u && y === v) points.push("两次都判对，核对的内容分别是" + quote(x) + "和" + quote(y) + "。");

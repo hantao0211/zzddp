@@ -3,6 +3,7 @@ import { worksheetTitle } from "../../domain/numbered-worksheet";
 import { gradedAssignmentQuestions } from "../../domain/memo-assignment";
 import { reviewedCompletionQuestion } from "../../domain/homework-task-detail";
 import { isCorrectionSignTask } from "../../domain/submission-policy";
+import { selectGradingLessons } from "./grading-guidance";
 import {initializeColumnLessons, learnFromColumnCorrection} from "./grading-lessons";
 import { agreedDictationCorrection } from "../../domain/dictation-agreement";
 import type { MistakeSort } from "../../domain/mistake-sort";
@@ -30,7 +31,7 @@ import { isCorrectionAssignment } from "../../domain/grading-verification";
 export function hasCountingDiagram(text: string) {
   return /数一数|图案|分组|圈一圈|圈出|每.{1,4}一份|(?:图形|图中|下图|图上).{0,12}(数量|个数|共有|一共|多少|分数)/u.test(text);
 }
-export type GradingSource = { dictationReferenceIds?: string[]; regradesRunId?: string; assignmentSheets?: (string | null)[]; countDiagram?: boolean; familyRules?: HomeworkRule[]; date: string; title: string; subject: string; assigned: boolean; requirements: string[]; taskIds: string[]; primaryPageId: string; pages: { id: string; file_id: string; number: number }[]; expectedLabels: string[] };
+export type GradingSource = { gradingLessons?: ReturnType<typeof selectGradingLessons>; dictationReferenceIds?: string[]; regradesRunId?: string; assignmentSheets?: (string | null)[]; countDiagram?: boolean; familyRules?: HomeworkRule[]; date: string; title: string; subject: string; assigned: boolean; requirements: string[]; taskIds: string[]; primaryPageId: string; pages: { id: string; file_id: string; number: number }[]; expectedLabels: string[] };
 export type GradingRun = { id: string; recovery_round?: number | null; primary_page_id?: string; source: string; status: string; attempts: number; result: string | null; note: string };
 const digest = (v: unknown) => createHash("sha256").update(JSON.stringify(v)).digest("hex");
 export class GradingStore {
@@ -193,6 +194,7 @@ export class GradingStore {
     const key = this.contentKey(source);
     for (const saved of this.store.db.prepare("SELECT id,source,result FROM grading_runs WHERE active=1 AND status='done' AND result IS NOT NULL ORDER BY rowid DESC").all() as { id:string; source: string; result: string }[]) {
       const previous = JSON.parse(saved.source) as GradingSource; if (this.contentKey(previous) !== key) continue;
+      if (digest(previous.gradingLessons ?? []) !== digest(source.gradingLessons ?? [])) continue;
       const result = GradingResultSchema.parse(JSON.parse(saved.result)); if (result.version !== GRADING_VERSION) continue;
       if (source.pages.length > 1 && !result.pageLocated) continue;
       const agreements = this.savedDictationAgreements(saved.id, previous, result);
@@ -273,14 +275,18 @@ export class GradingStore {
       const prior = sourcesByPage.get(primary.fileId);
       const rules = prior?.subject === primary.subject ? prior.familyRules || [] : memories.forJudgment("homework_grading", [primary.subject], [source.title, ...source.requirements].join(" "));
       if (rules.length) source.familyRules = rules;
-      const id = digest({ version: GRADING_VERSION, source });
       const existing = byContent.get(this.contentKey(source));
       if (existing && existing.primary_page_id === source.primaryPageId) {
         const previousSource = JSON.parse(existing.source) as GradingSource;
+        // Keep the original rubric with its cached readings and any human decisions.
+        if (previousSource.gradingLessons) source.gradingLessons = previousSource.gradingLessons;
         if (previousSource.regradesRunId) source.regradesRunId = previousSource.regradesRunId;
         this.store.db.prepare("UPDATE grading_runs SET active=1,source=? WHERE id=?").run(JSON.stringify(source), existing.id);
         continue;
       }
+      const lessons = selectGradingLessons(source);
+      if (lessons.length) source.gradingLessons = lessons;
+      const id = digest({ version: GRADING_VERSION, source });
       this.store.db.prepare("INSERT INTO grading_runs(id,date,primary_page_id,source,created_at,updated_at) VALUES(?,?,?,?,?,?) ON CONFLICT(id) DO UPDATE SET active=1").run(id, date, primary.fileId, JSON.stringify(source), time, time);
     }
     this.deduplicate(date);
@@ -298,6 +304,7 @@ export class GradingStore {
       const rules = this.changedRules(source);
       if (!rules) throw new HomeworkError(409, "本页已经使用当前家庭约定。");
       source.familyRules = rules;
+      source.gradingLessons = selectGradingLessons(source);
       source.regradesRunId = runId;
       const id = randomUUID(), time = new Date(this.store.now()).toISOString();
       this.store.db.prepare("UPDATE grading_runs SET active=0 WHERE id=?").run(runId);

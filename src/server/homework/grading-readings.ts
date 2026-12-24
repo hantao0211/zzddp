@@ -20,15 +20,20 @@ export function reviewReadings(db: DatabaseSync, runId: string, result: GradingR
       if (pending.has(questionId)) (readings[questionId] ??= []).push({ stage, studentAnswer, expectedAnswer, verdict, confidence, explanation });
     }
   }
-  if (display) {
+  // A spelling doubt in the inspection may be more specific than the blind
+  // readers' missing-source notes. Don't change the inputs to other decisions.
+  const rewrites = new Set(result.questions.filter(q => pending.has(q.id) && /订正书写|订正字形|重写的字形/.test(q.question)).map(q => q.id));
+  if (display || rewrites.size) {
     const first = lookup.get(`grade-first:${result.version}:${runId}`);
     if (first) {
       const parsed = GradingInspectionSchema.safeParse(JSON.parse(String(first.result)));
       for (const q of parsed.data?.questions ?? []) {
         const id = createHash("sha256").update(runId + ":" + q.label).digest("hex");
-        if (pending.has(id)) (readings[id] ??= []).unshift(observation("inspection", q));
+        if ((display ? pending : rewrites).has(id)) (readings[id] ??= []).unshift(observation("inspection", q));
       }
     }
+  }
+  if (display) {
     const cross = lookup.get(`grade-cross:${result.version}:${runId}`);
     const checks: (ReturnType<typeof GradingVerificationSchema.shape.checks.element.parse> & {provider?:"deepseek"|"openai";model?:string})[] = cross ? GradingVerificationSchema.shape.checks.parse(JSON.parse(String(cross.result))) : [];
     if (db.prepare("SELECT 1 FROM sqlite_master WHERE type='table' AND name='model_reviews'").get()) {

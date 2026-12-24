@@ -8,7 +8,7 @@ import type { ReviewPolicy } from "../ai/review-policy";
 import { record } from "../diagnostics/events";
 import { isParentSigningPart } from "../../domain/grading-signature";
 import { assignmentRequirement, gradedAssignmentQuestions, isMemoTrackingPart } from "../../domain/memo-assignment";
-import { agreedRewrite, isCorrectionAssignment, blindGradingQuestions, reconcileFocusedQuestion, verificationPages } from "../../domain/grading-verification";
+import { sameRewriteWord, verifiedRewriteSpelling, agreedRewrite, isCorrectionAssignment, blindGradingQuestions, reconcileFocusedQuestion, verificationPages } from "../../domain/grading-verification";
 import type { GradingStage } from "../../domain/grading-failure";
 import { mapParallel } from "../work/concurrency";
 import { HomeworkExecution } from "./execution";
@@ -112,7 +112,8 @@ export class HomeworkGrader {
         result = { version: GRADING_VERSION, scopeComplete: first.scopeComplete && second.scopeComplete && !omittedQuestions.length, note: [...new Set([first.note, ...omittedQuestions.map(l => `尚未完整识别：${l}`)].filter(Boolean))].join("；"), questions: questions.map(q => {
           const check = second.checks.find(c => c.questionId === q.id)!;
           if (suspectColumns.has(q.id)) return unresolvedColumn(q);
-          const agreed = agreedRewrite(correctionTask, q, check) ?? agreedDictationCorrection(source.subject, source.primaryPageId, q, check)
+          const agreed = agreedRewrite(correctionTask, q, check) ?? verifiedRewriteSpelling(source, q, check)
+            ?? agreedDictationCorrection(source.subject, source.primaryPageId, q, check)
             ?? agreedWordCopies(source.subject, source.primaryPageId, q, check);
           if (agreed) agreedReadings.add(q.id);
           const graded = agreed ?? reconcileQuestion(q.id, q, check, source.subject);
@@ -135,18 +136,20 @@ export class HomeworkGrader {
             const original=questions[i], blind=second.checks.find(c=>c.questionId===original.id)!;
             const opposed=[original.verdict,blind.verdict].includes("correct") && [original.verdict,blind.verdict].some(v=>v==="wrong" || v==="blank");
             const wordingAgrees = graded.verification === "agreed" && (wordProblemAgreement(source.subject,original,blind) || circleDrawingAgreement(original.question,original,blind));
-            const distinct=!wordingAgrees && !printedUnitAgreement(original,blind) && original.studentAnswer.trim()!==blind.studentAnswer.trim() && !equivalentAnswer(original.studentAnswer,blind.studentAnswer);
+            const distinct=!wordingAgrees && !sameRewriteWord(source,original,blind) && !printedUnitAgreement(original,blind) && original.studentAnswer.trim()!==blind.studentAnswer.trim() && !equivalentAnswer(original.studentAnswer,blind.studentAnswer);
             if(!opposed && !distinct) continue;
             routed.add(original.id);
             const evidenceIds=new Set([...original.evidence.map(e=>e.fileId), ...(source.dictationReferenceIds ?? [])]);
             const pages=verificationPages(source.pages, source.primaryPageId, [original], correctionTask).filter(p=>correctionTask || evidenceIds.has(p.id));
             const target=blindGradingQuestions(questions,[original]);
             const photo=[...this.images.images(pages), ...(isFigureCount(original) ? details : [])];
-            const identity=[pages.map((p)=>[this.store.file(p.file_id)?.sha256 ?? p.id,p.number]),source.subject,source.title,source.assigned,verificationSource.requirements,source.familyRules,original.label,i,...(locationVersion==="v3" ? [locationVersion] : [])];
+            const identity=[pages.map((p)=>[this.store.file(p.file_id)?.sha256 ?? p.id,p.number]),source.subject,source.title,source.assigned,verificationSource.requirements,source.familyRules,...(source.gradingLessons ?? []).map(lesson=>lesson.version),original.label,i,...(locationVersion==="v3" ? [locationVersion] : [])];
             const metadata={source:{...verificationSource,pages:pages.map(p=>({ fileId:p.id, page:p.number })),focus:true},questions:target};
             const review=await policy.review(identity,source.title+" · "+original.label,distinct?"识读冲突":"正误冲突",metadata,photo,original.id,run.id,!!recovered);
             if(!review){
-              result.questions[i]={...graded,verdict:"uncertain",confidence:"low",verification:"uncertain",explanation:"两次核对有分歧，本次独立复核未完成，留待确认。"};
+              result.questions[i]={...graded,verdict:"uncertain",confidence:"low",verification:"uncertain",explanation:distinct
+                ? "两轮读到的作答不同，暂无额外复核结论。请对照照片核对作答。"
+                : "两轮对正误的判断不同，暂无额外复核结论。请核对解答。"};
               continue;
             }
             crossChecks.push(review.check);
