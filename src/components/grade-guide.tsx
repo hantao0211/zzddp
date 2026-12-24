@@ -3,6 +3,12 @@ import { capacityGuide, gradedSlots, separateWorking } from "@/domain/grading-gu
 import { isHelpQuestion } from "@/domain/homework-help";
 import { QuestionAnswers, QuestionInline, QuestionNote } from "./question-layout";
 
+function LineMark({correct,note}:{correct:boolean;note:string}) {
+  return <b className={correct?"grade-key":"grade-mismatch"}>
+    <span aria-label={correct?"正确":"错误"}>{correct?"✓":"×"}</span> {note}
+  </b>;
+}
+
 export function GradeGuide({q,signature,takeaway,expanded}:{
   q:GradedQuestion;signature:boolean;takeaway:string;expanded:boolean
 }) {
@@ -10,7 +16,7 @@ export function GradeGuide({q,signature,takeaway,expanded}:{
   const wrong=q.verdict==="wrong", help=isHelpQuestion(q);
   const slots=checked && !signature ? gradedSlots(q) : undefined;
   const guide=checked && !signature ? capacityGuide(q) : undefined;
-  const steps=checked && !signature && !q.familyReview && q.expectedAnswer ? guide?.method || q.solutionSteps?.trim() : "";
+  const steps=checked && !signature && q.expectedAnswer ? guide?.method || (!q.familyReview && q.solutionSteps?.trim()) : "";
   const showKey=!!q.expectedAnswer && !signature && q.verdict!=="uncertain" && q.verdict!=="passedWithNote";
   const comment = q.explanation && !/^(正确|错误|未作答|回答正确)[。！]?$/.test(q.explanation) &&
     q.explanation!=="两次识别或独立解答未取得一致结果，尚未判对错。" &&
@@ -24,10 +30,11 @@ export function GradeGuide({q,signature,takeaway,expanded}:{
         <strong data-correct={slot.correct}>{slot.correct?"✓ 正确":"× 错误"}</strong></li>)}</ul> :
       <QuestionAnswers wrong={wrong && !sums && !help && q.studentAnswer.length<=18} stack={!!sums} student={{
         label:signature?"签名及日期":q.verdict==="uncertain"?"AI 读到的作答":"我的作答",
-        value:sums ? <>{sums.sums.map((line,i)=><span className="grade-sum" key={i}>{line} <b className="grade-key">✓ 算对了</b></span>)}
-          <span className="grade-sentence">{guide?.statements ? guide.statements.map(({line,seats,correct},i)=>
-            <span className="grade-sum" key={i}>{i===0?"答：":""}{line} <b className={correct?"grade-key":"grade-mismatch"}>{correct?"✓":"×"} 共{seats}人</b></span>)
-            : "答："+sums.sentence}</span></> :
+        value:sums ? <>{sums.sums.map(({line,correct,note},i)=>
+          <span className="grade-sum" key={i}>{line} {note && <LineMark correct={correct} note={note}/>}</span>)}
+          {sums.sentence && <span className="grade-sentence" data-observation={!sums.hasAnswerLabel}>{guide?.statements ? guide.statements.map(({line,note,correct},i)=>
+            <span className="grade-sum" key={i}>{i===0?"答：":""}{line} <LineMark correct={correct} note={note}/></span>)
+            : (sums.hasAnswerLabel?"答：":"")+sums.sentence}</span>}</> :
           separateWorking(q.studentAnswer) || (q.verdict==="blank"?"未作答":"未填写或未识别清楚")}}
         reference={showKey?{label:q.verdict==="feedback"?"参考思路":"参考答案",value:guide?.answers || separateWorking(q.expectedAnswer)}:undefined}/>}
     {comment && !help && comment!==steps && <div className="grade-comment" data-wrong={wrong}>

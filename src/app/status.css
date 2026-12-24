@@ -156,7 +156,9 @@
 .grade-comment strong {margin-right:8px;font-size:.875rem}
 .grade-comment[data-wrong=true] strong {color:var(--accent-dark)}
 .grade-sum,.grade-sentence {display:block}
-.grade-sum b {display:inline-block;font-size:.8125rem;white-space:nowrap}
+.grade-sum b {display:inline-block;margin-inline-start:3px;font-size:.8125rem;white-space:nowrap}
+.grade-sum b span {font-size:1.125rem;font-weight:800;line-height:1;vertical-align:-.06em}
+.grade-sentence[data-observation=true] {font-weight:400;color:var(--muted);font-size:.875rem}
 .grade-sentence {margin-top:4px}
 .grade-sum .grade-mismatch {color:var(--accent-dark)}
 .grade-detail-body .question-note {color:var(--ink)}
