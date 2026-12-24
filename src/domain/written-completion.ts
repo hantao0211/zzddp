@@ -1,3 +1,4 @@
+import { helpText, HELP_MESSAGE } from "./homework-help";
 import { isMemoTrackingPart } from "./memo-assignment";
 import { z } from "zod";
 import { taskSubmission } from "./task-submission";
@@ -6,7 +7,7 @@ import { isCorrectionSignTask, isReceiptTask, usesCorrectionInspection } from ".
 
 export const WrittenPartSchema = z.object({
   label: z.string().min(1).max(200),
-  status: z.enum(["answered", "blank", "unclear"]),
+  status: z.enum(["answered", "blank", "unclear", "needs_help"]),
   evidence: EvidenceSchema,
 }).strict();
 export const WrittenRecheckSchema = z.object({ parts: z.array(WrittenPartSchema).min(1).max(160) }).strict();
@@ -78,6 +79,7 @@ export function isWrittenTask(task: { format: string; title?: string; requiremen
 export function needsWrittenCompletionUpdate(task: { format: string; title?: string; requirement?: string; writtenCompletion?: { version?: string } | null }, enabled?: boolean) { return !!enabled && isWrittenTask(task) && (!task.writtenCompletion || task.writtenCompletion.version !== writtenInspectionVersion(task)); }
 export function writtenCompletionLabel(value?: WrittenCompletion | null) {
   if (!value) return null;
+  if (value.parts.some(p => p.status === "needs_help")) return "需要讲解";
   return value.status === "done" ? "已做完（未批改）" : value.status === "incomplete" ? value.parts.every(p => p.status === "blank") ? "未做" : "未做完" : value.status === "missing" ? "未找到对应照片" : "AI未判清";
 }
 export function evaluateWrittenInspection(value: z.infer<typeof WrittenInspectionSchema>, coverage: string, requirement = ""): WrittenCompletion {
@@ -90,7 +92,11 @@ export function evaluateWrittenInspection(value: z.infer<typeof WrittenInspectio
       `作业照片中检查的${parts.length}处均已作答。`;
     value = { ...value, parts, reason: reason.slice(0, 1500) };
   }
-  const status = value.parts.some(p => p.status === "blank") ? "incomplete" : !value.parts.length || !value.scopeComplete || coverage !== "complete" || value.parts.some(p => p.status === "unclear") ? "unclear" : "done";
+  const checked = value.parts.map(part=>part.status==="needs_help" && !helpText(part.evidence.excerpt)
+    ? {...part,status:"unclear" as const} : part);
+  const help = checked.some(p=>p.status==="needs_help");
+  value = {...value,parts:checked,reason:help ? HELP_MESSAGE : value.reason};
+  const status = help || value.parts.some(p => p.status === "blank") ? "incomplete" : !value.parts.length || !value.scopeComplete || coverage !== "complete" || value.parts.some(p => p.status === "unclear") ? "unclear" : "done";
   return { version: WRITTEN_COMPLETION_VERSION, scopeComplete: value.scopeComplete, parts: value.parts, status, reason: status === "unclear" && coverage !== "complete" ? "指定作业范围的照片还不完整，不能判断整项是否写完。" : value.reason };
 }
 export function evaluateTaskInspection(value:z.infer<typeof WrittenInspectionSchema>,task:{title:string;requirement:string;coverage:string}):WrittenCompletion{

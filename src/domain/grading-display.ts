@@ -1,3 +1,4 @@
+import { isHelpQuestion } from "./homework-help";
 import { type GradedQuestion, type GradingReading } from "./grading";
 import { blankCount, numericSlots } from "./grading-decision";
 /** Internal evidence identifiers are links, not readable explanations. Keep genuine problem numbers. */
@@ -27,6 +28,7 @@ function shortSentence(text: string) {
 
 export function gradingTakeaway(q: GradedQuestion, readings: GradingReading[] = []): string {
   if (q.verdict === "correct") return "";
+  if (isHelpQuestion(q)) return "需要讲解，理解后再试一次。";
   if (q.verdict === "blank") return "这题还空着，补上答案吧。";
   if (q.verdict === "wrong") {
     if (q.dictationCorrection && !q.familyReview) return q.explanation;

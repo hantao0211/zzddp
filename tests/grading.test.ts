@@ -1037,3 +1037,50 @@ test("书面作业的面积题核对横式和竖式，真实的部分积冲突�
     } finally { f.close(); }
   }
 });
+
+test("a help request stays attached to its own unanswered part, without suppressing another answer or a later solution",async()=>{
+  const {agreedHelp,linkHelpParts,isHelpQuestion}=await import("../src/domain/homework-help");
+  const {gradingTakeaway}=await import("../src/domain/grading-display");
+  const label="第3题说明理由";
+  const q={...question("page"),id:"q",sourcePartLabels:[label],studentAnswer:"浅色算式及文字未辨清；不会。",verdict:"uncertain" as const,verification:"uncertain" as const};
+  const second={studentAnswer:"上方浅色算式未辨清；不会。",verdict:"uncertain"};
+  const third={studentAnswer:"不会",verdict:"blank"};
+  const help=agreedHelp(q,[q,second,third])!;
+  assert.ok(help && isHelpQuestion(help));
+  assert.equal(help.verdict,"blank");assert.equal(help.expectedAnswer,"5");
+  assert.match(gradingTakeaway(help),/讲解/);
+  assert.equal(agreedHelp(q,[q,second]),undefined);
+  for(const conflict of ["不会是5吗","不会。补答：5","上面写了5；不会","第1空不会，第2空5","看不清"])
+    assert.equal(agreedHelp(q,[q,third,{...second,studentAnswer:conflict}]),undefined);
+  assert.equal(agreedHelp({...q,question:"用不会造句"},[q,third]),undefined);
+  assert.equal(agreedHelp({...q,familyReview:{correction:"5",evidence:"有补答"}},[q,third]),undefined);
+  const part={status:"unclear" as const,label,evidence:{fileId:"page",page:1,excerpt:"浅字"}};
+  const check={status:"unclear" as const,parts:[part,{...part,status:"answered" as const},{...part,label:"第4题"},{...part,evidence:{...part.evidence,fileId:"next"}}],reason:"需核对"};
+  assert.deepEqual(linkHelpParts(check,[help]).parts.map(p=>p.status),["needs_help","answered","unclear","unclear"]);
+  assert.equal(linkHelpParts(check,[help,help]),check);
+});
+
+test("two independent explicit help readings do not require extra rounds or a parent verdict",async()=>{
+  const f=fixture();
+  try {
+    const report=DailyReportSchema.parse({date,memoId:"memo",updatedAt:"",tasks:[{
+      id:"math",subject:"数学",title:"练习",requirement:"完成指定题目",format:"written",coverage:"complete",missing:[],
+      evidence:[{fileId:f.page,page:1,excerpt:"练习"}],memoEvidence:[],
+    }],unclassified:[],uncertainties:[],unassigned:[]});
+    f.store.transaction(()=>f.store.grading.queueDay(date,report));
+    const first={...question(f.page),studentAnswer:"不会",verdict:"uncertain",confidence:"low"};
+    const calls:string[]=[];
+    const ai:StructuredAI={async run(task,schema,meta){
+      calls.push(task);
+      if(task==="grade_homework")return schema.parse({scopeComplete:true,note:"",questions:[first]});
+      const {questions}=meta as {questions:{questionId:string}[]};
+      return schema.parse({scopeComplete:true,omittedLabels:[],checks:[{...first,questionId:questions[0].questionId,studentAnswer:"不会。"}]});
+    }};
+    await new HomeworkGrader(f.store,()=>ai,{images:()=>[]}).tick();
+    const {summary,batches}=f.store.grading.results(date);
+    assert.equal(calls.length,2);
+    assert.equal(summary.tasks.math.needsHelp,1);
+    assert.equal(summary.uncertain,0);assert.equal(summary.correct,0);assert.equal(summary.wrong,0);
+    assert.equal(batches[0].result?.questions[0].studentAnswer,"不会");
+  } finally {f.close();}
+});

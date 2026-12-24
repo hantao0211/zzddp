@@ -1,4 +1,5 @@
 "use client";
+import { isHelpQuestion } from "@/domain/homework-help";
 import {QuestionText, QuestionInline, QuestionNote} from "./question-layout";
 import { useEffect,useRef, useState } from "react";
 import { CircleAlert, ClipboardCheck } from "lucide-react";
@@ -52,8 +53,9 @@ function ReviewItem({batch, question:q, canManage, expanded}: {batch:GradingBatc
   const needsReview = noted || q.verdict === "uncertain";
   const dissent = noted ? basis.find(r => r.verdict === "wrong" && r.explanation)?.explanation : undefined;
   return <details className={styles.item} open={expanded}>
-    <summary><strong>{q.label}</strong>{needsReview && <span>{noted && dissent && basis.some(r=>r.verdict==="correct") ? "对错判断不同" : issue.label}</span>}</summary>
+    <summary><strong>{q.label}</strong>{isHelpQuestion(q) && <span>需要讲解</span>}{needsReview && <span>{noted && dissent && basis.some(r=>r.verdict==="correct") ? "对错判断不同" : issue.label}</span>}</summary>
     <QuestionText text={q.question} answer={q}/>
+    {isHelpQuestion(q) && q.expectedAnswer && <QuestionNote text={q.expectedAnswer} label="参考解法"/>}
     <GradingRuleEvidence rules={batch.ruleUses}/>
     {noted && <><p>孩子的作答 · {q.studentAnswer || "未辨清"}</p><p>存疑原因 · {dissent || q.explanation || issue.label}</p></>}
     {q.verdict === "uncertain" && <p>{issue.help}</p>}
@@ -160,9 +162,10 @@ export function TaskGradingReview({date,taskId,counts,canManage,photos,openFaile
     const i = photos.findIndex(p=>p.pageId === batch.primaryPageId);
     return i < 0 ? batch.title + " · 作业原图" : `照片 ${i+1} · ${photos[i].name} · 原件第${photos[i].number}页`;
   }
+  const blankLabel = !counts.needsHelp ? "未作答" : counts.needsHelp===blank ? "需要讲解" : "需要讲解或未作答";
   const groups = [
     ["uncertain", "待家长确认", uncertain], ["passedWithNote", "通过但存疑", passedWithNote],
-    ["wrong", "错题", wrong], ["blank", "未作答", blank], ["feedback", "点评", feedback],
+    ["wrong", "错题", wrong], ["blank", blankLabel, blank], ["feedback", "点评", feedback],
   ] as const;
   const reviewedLabel = checkCompletion && batches && !error ? reviewedCompletionQuestion(completion.part,batches)?.label : null;
   async function confirmFinished(){
@@ -199,7 +202,7 @@ export function TaskGradingReview({date,taskId,counts,canManage,photos,openFaile
       <h4><ClipboardCheck size={18} aria-hidden="true"/>{label} · {count}题</h4>
       {items?.filter(i=>i.question.verdict===verdict).map(({batch,question}) =>
         <ReviewItem key={batch.id+":"+question.id} batch={batch} question={question} canManage={canManage}
-          expanded={(verdict === "passedWithNote" || verdict === "uncertain") && uncertain + passedWithNote === 1}/>)}
+          expanded={isHelpQuestion(question) || (verdict === "passedWithNote" || verdict === "uncertain") && uncertain + passedWithNote === 1}/>)}
     </section>)}
     {needsItems && !batches && !error && <p role="status">正在读取题目…</p>}
     {(error || items && ((failedPages?.length ?? 0) < failed || (partialPages?.length ?? 0) < incomplete || groups.some(([v,,n]) => n > items.filter(i=>i.question.verdict===v).length))) &&

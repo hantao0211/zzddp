@@ -1,3 +1,4 @@
+import { agreedHelp } from "../../domain/homework-help";
 import { circleDrawingAgreement } from "../../domain/circle-agreement";
 import { COPY_COLUMN_CHECK, copiedWord, isChineseCopying, possibleColumnMixups, readsWholeColumn, unresolvedColumn } from "../../domain/copy-column-check";
 import { agreedWordCopies } from "../../domain/copy-agreement";
@@ -113,7 +114,10 @@ export class HomeworkGrader {
           const agreed = agreedRewrite(correctionTask, q, check) ?? agreedDictationCorrection(source.subject, source.primaryPageId, q, check)
             ?? agreedWordCopies(source.subject, source.primaryPageId, q, check);
           if (agreed) agreedReadings.add(q.id);
-          return agreed ?? reconcileQuestion(q.id, q, check, source.subject);
+          const graded = agreed ?? reconcileQuestion(q.id, q, check, source.subject);
+          const help = source.assigned && !correctionTask && agreedHelp(graded,[q,check]);
+          if (help) { agreedReadings.add(q.id); return help; }
+          return graded;
         }) };
 
         const policy=this.modelPolicy;
@@ -154,7 +158,7 @@ export class HomeworkGrader {
             const explanation = allCorrect
               ? "三轮都判对，但记录的作答或参考答案还没核对一致。请对照原图检查。"
               : "独立复核仍有分歧，留待确认。";
-            result.questions[i]=chosen ?? {...graded,verdict:"uncertain",confidence:"low",verification:"uncertain",explanation};
+            result.questions[i]=(source.assigned && !correctionTask ? agreedHelp(graded,[original,blind,review.check]) : undefined) ?? chosen ?? {...graded,verdict:"uncertain",confidence:"low",verification:"uncertain",explanation};
             const verdict=result.questions[i].verdict;
             policy.outcome(review.key,verdict==="uncertain"?"仍待确认":verdict===original.verdict?"与初判一致":"已修正初判");
           }

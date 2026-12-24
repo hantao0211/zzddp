@@ -21,7 +21,7 @@ export const GradedQuestionSchema = GradingQuestionSchema.extend({ recheckFailur
 export type GradedQuestion = z.infer<typeof GradedQuestionSchema>;
 export const GradingResultSchema = z.object({ pageLocated: z.literal(true).optional(), version: z.enum(["grading-v1", "grading-v2"]), scopeComplete: z.boolean(), note: z.string(), questions: z.array(GradedQuestionSchema).max(80) });
 export type GradingResult = z.infer<typeof GradingResultSchema>;
-export type GradingCounts = { passedWithNote?: number; correct: number; wrong: number; blank: number; uncertain: number; feedback: number };
+export type GradingCounts = { needsHelp?: number; passedWithNote?: number; correct: number; wrong: number; blank: number; uncertain: number; feedback: number };
 export type GradingSummary = GradingCounts & { enabled: boolean; pending: number; failed: number; pages: number; finished: number; incomplete: number; tasks: Record<string, GradingCounts & { running?: number; pending: number; failed: number; incomplete: number }> };
 export type GradingReading = Pick<GradedQuestion, "studentAnswer" | "expectedAnswer" | "confidence" | "verdict" | "explanation"> & { stage: "inspection" | "crossModel" | "verification" | "focusOne" | "focusTwo"; provider?:"deepseek"|"openai"; model?:string };
 export function canAdoptGradingReading(reading:GradingReading){return ["correct","wrong","blank","feedback"].includes(reading.verdict);}
@@ -112,6 +112,7 @@ export function taskGradingStatus(t?: GradingSummary["tasks"][string]) {
   }
   if (t.pending) return { kind: "pending", label: processing } as const;
   if (t.failed) return { kind: "wrong", label: "批改未完成" } as const;
+  if (t.needsHelp) return { kind:"blank", label:[t.wrong && `${t.wrong}道错题`,`${t.needsHelp}题需要讲解`,t.blank>t.needsHelp && `${t.blank-t.needsHelp}题未作答`].filter(Boolean).join(" · ") } as const;
   if (t.wrong) return { kind: "wrong", label: `${t.wrong}道错题` } as const;
   if (t.blank) return { kind: "blank", label: `${t.blank}题未作答` } as const;
   if (t.passedWithNote) return { kind: "uncertain", label: `${t.passedWithNote}题通过但存疑` } as const;

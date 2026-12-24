@@ -19,7 +19,7 @@ test("completion is separate from correctness, incomplete page scope and unclear
   assert.equal(evaluateWrittenInspection({ ...value, scopeComplete: false }, "complete").status, "unclear");
   assert.equal(evaluateWrittenInspection({ ...value, parts: [{ ...value.parts[0], status: "unclear" }] }, "complete").status, "unclear");
 });
-for (const state of ["answered", "blank", "unclear", "resolved"] as const) test(`written ${state}: visible parts determine completion, analysis is cached and original extraction unchanged`, async () => {
+for (const state of ["answered", "blank", "unclear", "resolved", "needs_help"] as const) test(`written ${state}: visible parts determine completion, analysis is cached and original extraction unchanged`, async () => {
   const directory = mkdtempSync(join(tmpdir(), "xiaobu-written-")); const store = new HomeworkStore(directory, Date.now, null, true);
   const record = (kind: "memo" | "homework") => {
     const u = store.begin({ date, kind, files: [{ name: "synthetic.png", size: 1, sha256: (kind === "memo" ? "a" : "b").repeat(64) }] });
@@ -40,17 +40,22 @@ for (const state of ["answered", "blank", "unclear", "resolved"] as const) test(
     if (task === "organize_homework") return schema.parse({ readable: true, subjects: ["数学"], matches: [{ taskId: (metadata as any).candidates[0].id, coverage: "complete", evidence: [{ fileId: pageId, page: 1, excerpt: "指定页面" }], missing: [] }], unassigned: [], uncertainties: [] });
     if (task === "recheck_written_parts") return schema.parse({ parts: (metadata as any).targets.map((p: any) => ({ ...p, status: state === "resolved" ? "answered" : p.status })) });
     assert.equal(task, "assess_written_completion"); calls++;
-    return schema.parse({ scopeComplete: true, reason: state === "blank" ? "第2题尚未填写" : state === "unclear" ? "第2题遮挡" : "两个小题均已填写，未判断对错", parts: [{ label: "第1题", status: "answered", evidence: { fileId: pageId, page: 1, excerpt: "可见手写答案" } }, { label: "第2题", status: state === "resolved" ? "unclear" : state, evidence: { fileId: pageId, page: 1, excerpt: "模拟第2题状态" } }] });
+    return schema.parse({ scopeComplete: true, reason: state === "blank" ? "第2题尚未填写" : state === "unclear" ? "第2题遮挡" : "两个小题均已填写，未判断对错", parts: [{ label: "第1题", status: "answered", evidence: { fileId: pageId, page: 1, excerpt: "可见手写答案" } }, { label: "第2题", status: state === "resolved" ? "unclear" : state, evidence: { fileId: pageId, page: 1, excerpt: state==="needs_help"?"不会做":"模拟第2题状态" } }] });
   } }), { async convert() { return []; }, images() { return [{ fileId: pageId, mimeType: "image/png", base64: "synthetic" }]; } });
   try {
     store.bump(date); await worker.tick();
     const report = store.snapshot(date).report!, task = report.tasks[0];
-    assert.equal(task.writtenCompletion!.status, ["answered", "resolved"].includes(state) ? "done" : state === "blank" ? "incomplete" : "unclear");
-    assert.equal(homeworkSummary(store.snapshot(date))!.rows[0].activity.text, ["answered", "resolved"].includes(state) ? "已做完" : state === "blank" ? "未做完" : "AI未判清");
+    assert.equal(task.writtenCompletion!.status, ["answered", "resolved"].includes(state) ? "done" : state === "blank" || state==="needs_help" ? "incomplete" : "unclear");
+    assert.equal(homeworkSummary(store.snapshot(date))!.rows[0].activity.text, ["answered", "resolved"].includes(state) ? "已做完" : state === "blank" ? "未做完" : state==="needs_help" ? "需要讲解" : "AI未判清");
     if (["answered", "resolved"].includes(state)) {
       const summaryState = store.snapshot(date); summaryState.report!.uncertainties.push("原始提取阶段尚未批改答案对错");
       assert.match(homeworkHomeStatus(summaryState).text, /都已做完/);
       assert.equal(homeworkHomeStatus(summaryState).help, false, "non-completion notes must not ask the child to explain finished work again");
+    }
+    if(state==="needs_help"){
+      assert.match(homeworkHomeStatus(store.snapshot(date)).text,/讲解/);
+      assert.match(task.writtenCompletion!.reason,/补做/);
+      assert.equal(task.writtenCompletion!.parts[0].status,"answered");
     }
     assert.equal(task.coverage, "complete", "a blank answer is separate from photo receipt");
     assert.equal(store.upload(book.id)!.result, raw); assert.ok(store.upload(memo.id));

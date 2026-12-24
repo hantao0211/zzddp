@@ -1,4 +1,5 @@
 "use client";
+import { isHelpQuestion } from "@/domain/homework-help";
 import { SubjectBadge } from "@/components/subject-badge";
 import {QuestionText, QuestionAnswers, QuestionNote, QuestionInline} from "./question-layout";
 import type { Selections } from "./mistake-advanced-filters";
@@ -69,7 +70,7 @@ export function QuestionCard({ showChat = true, question, date, subject, title, 
         {!signature && canConfirm && runId && version && <GradingRoundAdoption runId={runId} questionId={q.id} version={version} reading={r} adoptedStage={q.familyReview?.adoptedStage} questionLabel={q.label} onUseForReview={reading=>{setTab("review");editorRef.current?.fillFromReading(reading);}}/>}
       </div>;
   return <article className={`grade-question grade-verdict-${q.verdict}`}>
-    <div className="grade-question-heading"><h3>{displayLabel || q.label}</h3><StatusIndicator kind={q.verdict === "passedWithNote" ? "correct" : q.verdict} className="grade-verdict-badge">{signature ? "签名记录" : verdicts[q.verdict]}</StatusIndicator></div>
+    <div className="grade-question-heading"><h3>{displayLabel || q.label}</h3><StatusIndicator kind={q.verdict === "passedWithNote" ? "correct" : q.verdict} className="grade-verdict-badge">{signature ? "签名记录" : isHelpQuestion(q) ? "需要讲解" : verdicts[q.verdict]}</StatusIndicator></div>
     {takeaway && <p className="grade-takeaway">{q.verdict === "passedWithNote" && "疑点 · "}<QuestionInline text={takeaway}/></p>}
     {q.familyReview && <p className="grade-source">家长已{q.familyReview.adoptedStage ? `采用${readingStageLabels[q.familyReview.adoptedStage]}的结果` : "核对"}{q.familyReview.correction && ` · 已订正为「${q.familyReview.correction}」`}</p>}
     {detailMode && <div className="grade-detail-tabs" role="group" aria-label="本题内容">
@@ -87,7 +88,10 @@ export function QuestionCard({ showChat = true, question, date, subject, title, 
         value:q.studentAnswer||"未填写或未识别清楚"}}
         reference={q.expectedAnswer&&q.verdict!=="uncertain"&&q.verdict!=="passedWithNote"?
           {label:q.verdict==="feedback"?"参考思路":"参考答案",value:q.expectedAnswer}:undefined}/>
-      {uniform ? <details className="grade-rounds">
+      {isHelpQuestion(q) && readings.length > 0 ? <details className="grade-rounds">
+        <summary>查看原始识读记录</summary>
+        {readings.map(readingDetail)}
+      </details> : uniform ? <details className="grade-rounds">
         <summary>{readings.length} 轮均判为{filterLabels[currentRound.verdict]} · 查看记录</summary>
         <select aria-label="选择批改轮次" value={currentRound.stage} onChange={e=>setRound(e.target.value as GradingReading["stage"])}>
           {readings.map(r=><option key={r.stage} value={r.stage}>{gradingReadingTitle(r)}</option>)}

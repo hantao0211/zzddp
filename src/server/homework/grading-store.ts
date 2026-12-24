@@ -1,3 +1,4 @@
+import { agreedHelp, isHelpQuestion, linkHelpParts } from "../../domain/homework-help";
 import { worksheetTitle } from "../../domain/numbered-worksheet";
 import { gradedAssignmentQuestions } from "../../domain/memo-assignment";
 import { reviewedCompletionQuestion } from "../../domain/homework-task-detail";
@@ -464,19 +465,44 @@ export class GradingStore {
       return count;
     });
   }
+  // Interpret an older unresolved result using the saved independent readings.
+  // Review versions always refer to the unmodified record.
+  private showHelp(run:GradingRun, result:GradingResult, readings?:Record<string,GradingReading[]>) {
+    if (!result.questions.some(q=>q.verdict==="uncertain" && q.studentAnswer.includes("不会"))) return;
+    const source:GradingSource=JSON.parse(run.source);
+    if (!source.assigned || isCorrectionSignTask({title:source.title,requirement:source.requirements.join("；")})) return;
+    const saved = readings ?? reviewReadings(this.store.db,run.id,result,true);
+    for(const q of result.questions){
+      const rows=saved?.[q.id];
+      if(q.verdict!=="uncertain" || !rows?.some(r=>r.stage==="inspection") || !rows.some(r=>r.stage==="verification")) continue;
+      const help=agreedHelp(q,rows);
+      if(help)Object.assign(q,help);
+    }
+  }
   summary(date: string): GradingSummary {
     const summary: GradingSummary = { ...emptyCounts(), enabled: this.store.autoGradingEnabled, pending: 0, failed: 0, pages: 0, finished: 0, incomplete: 0, tasks: {} };
     if (!summary.enabled) return summary;
     for (const run of this.store.db.prepare("SELECT * FROM grading_runs WHERE date=? AND active=1 ORDER BY rowid").all(date) as (GradingRun & { active: number })[]) {
       const source = JSON.parse(run.source) as GradingSource; summary.pages++;
-      const counts = emptyCounts(); let pending = 0, failed = 0, incomplete = 0;
-      if (run.status === "done" && run.result) { summary.finished++; const result = GradingResultSchema.parse(JSON.parse(run.result)); for (const q of gradedAssignmentQuestions(result.questions, source.requirements)) counts[isSignatureRecord(q) ? "feedback" : q.verdict]++; incomplete = result.scopeComplete ? 0 : 1; }
+      const counts = emptyCounts(); let pending = 0, failed = 0, incomplete = 0, needsHelp = 0;
+      if (run.status === "done" && run.result) {
+        summary.finished++;
+        const result = GradingResultSchema.parse(JSON.parse(run.result));
+        this.showHelp(run,result);
+        for (const q of gradedAssignmentQuestions(result.questions, source.requirements)) {
+          counts[isSignatureRecord(q) ? "feedback" : q.verdict]++;
+          if(isHelpQuestion(q))needsHelp++;
+        }
+        incomplete = result.scopeComplete ? 0 : 1;
+      }
       else if (run.status === "failed") failed++; else pending++;
       for (const key of Object.keys(counts) as (keyof typeof counts)[]) summary[key] = (summary[key] ?? 0) + counts[key];
+      if(needsHelp)summary.needsHelp=(summary.needsHelp??0)+needsHelp;
       summary.pending += pending; summary.failed += failed; summary.incomplete += incomplete;
       for (const id of source.taskIds) {
         const t = summary.tasks[id] ||= { ...emptyCounts(), pending: 0, failed: 0, incomplete: 0 };
         for (const key of Object.keys(counts) as (keyof typeof counts)[]) t[key] = (t[key] ?? 0) + counts[key];
+        if(needsHelp)t.needsHelp=(t.needsHelp??0)+needsHelp;
         if (run.status === "running") t.running = (t.running ?? 0) + 1;
         t.pending += pending; t.failed += failed; t.incomplete += incomplete;
       }
@@ -485,6 +511,19 @@ export class GradingStore {
   }
   applyReviewedCompletion(date:string, task:DailyReport["tasks"][number]) {
     const completion=task.writtenCompletion;
+    if (completion?.version==="written-v2" && completion.status!=="done" && !task.selfCompletion && !task.schoolCompletion
+        && completion.parts.some(p=>p.status==="unclear" || p.status==="blank")){
+      const runs=this.store.db.prepare(`SELECT r.* FROM grading_runs r WHERE r.date=? AND r.active=1
+        AND r.status='done' AND r.result LIKE '%不会%' AND json_extract(r.source,'$.subject')=?
+        AND EXISTS(SELECT 1 FROM json_each(r.source,'$.taskIds') WHERE value=?)`).all(date,task.subject,task.id) as GradingRun[];
+      const questions=runs.flatMap(run=>{
+        if(!task.evidence.some(e=>e.fileId===run.primary_page_id))return [];
+        const result=GradingResultSchema.parse(JSON.parse(run.result!));
+        this.showHelp(run,result);
+        return result.questions.filter(q=>q.evidence.some(e=>e.fileId===run.primary_page_id));
+      });
+      task.writtenCompletion=linkHelpParts(completion,questions);
+    }
     if (!isCorrectionSignTask(task) || task.coverage!=="complete" || task.missing.length ||
         completion?.status!=="unclear" || !completion.parts.some(p=>p.status==="answered" && /签字|签名/.test(p.label))) return;
     const outstanding=completion.parts.filter(p=>p.status!=="answered");
@@ -530,6 +569,7 @@ export class GradingStore {
       if (result) result.questions = gradedAssignmentQuestions(result.questions, source.requirements);
       const readings = reviewReadings(this.store.db, run.id, result, true);
       const reviewVersions = Object.fromEntries((result?.questions || []).map(q => [q.id,digest(q)]));
+      if(result)this.showHelp(run,result,readings);
       for (const question of result?.questions || []) {
         if (isSignatureRecord(question)) {
           Object.assign(question, signatureRecord(question));
