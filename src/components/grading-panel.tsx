@@ -52,7 +52,7 @@ function Photo({ id, url, alwaysOpen = false }: { id: string; url?: string; alwa
 function Explanation({detailMode,label,children}: {detailMode:boolean;label:string;children:React.ReactNode}) {
   return detailMode ? <div className="grade-explanation">{children}</div> : <details className="grade-explanation"><summary>{label}</summary>{children}</details>;
 }
-export function QuestionCard({ showChat = true, question, date, subject, title, pageId, imageUrl, displayLabel, preview, runId, version, canConfirm = false, detailMode = false, readings = [] }: { showChat?: boolean; detailMode?: boolean; runId?: string; version?: string; preview?: GradePreview; canConfirm?: boolean; readings?: GradingReading[]; question: GradedQuestion; date: string; subject: string; title?: string; pageId: string; imageUrl?: string; displayLabel?: string }) {
+export function QuestionCard({ mistakeId, showChat = true, question, date, subject, title, pageId, imageUrl, displayLabel, preview, runId, version, canConfirm = false, detailMode = false, readings = [] }: { mistakeId?: string; showChat?: boolean; detailMode?: boolean; runId?: string; version?: string; preview?: GradePreview; canConfirm?: boolean; readings?: GradingReading[]; question: GradedQuestion; date: string; subject: string; title?: string; pageId: string; imageUrl?: string; displayLabel?: string }) {
   const q = gradingDisplayQuestion(question, readings);
   const editorRef=useRef<import("./grade-review-preview").FamilyGradeReviewHandle>(null);
   const [usingReading,setUsingReading]=useState(false);
@@ -84,7 +84,7 @@ export function QuestionCard({ showChat = true, question, date, subject, title, 
       {!detailMode && <p className="grade-source"><SubjectBadge subject={subject} /> {date}{title && ` · ${title}`}</p>}
       <QuestionText className="grade-stem" text={q.question} answer={q}/>
       <GradingRecheckFailures question={q}/>
-      <GradeGuide q={q} signature={signature} takeaway={takeaway} expanded={detailMode}/>
+      <GradeGuide target={mistakeId?{source:"mistake",id:mistakeId}:runId?{source:"homework",id:q.id,runId}:undefined} q={q} signature={signature} takeaway={takeaway} expanded={detailMode}/>
       {isHelpQuestion(q) && readings.length > 0 ? <details className="grade-rounds">
         <summary>查看原始识读记录</summary>
         {readings.map(readingDetail)}
@@ -495,7 +495,7 @@ export function MistakeBook({ canManage = false, initialReview = false }: { canM
         requestAnimationFrame(() => (opener.current?.isConnected ? opener.current : heading.current)?.focus({preventScroll:true}));
       }}>
       <p className="grade-detail-source"><SubjectBadge subject={selected.subject} /> {selected.date || "日期待补充"} · {mistakeSourceLabel(selected)}</p>
-        <QuestionCard detailMode question={selected.question} date={selected.date} subject={selected.subject} pageId={selected.pageId} imageUrl={selected.imageUrl} displayLabel={mistakeQuestionSummary(selected.question).title} />
+        <QuestionCard detailMode mistakeId={selected.id} question={selected.question} date={selected.date} subject={selected.subject} pageId={selected.pageId} imageUrl={selected.imageUrl} displayLabel={mistakeQuestionSummary(selected.question).title} />
         <QuestionTags item={selected} canManage={canManage} saved={()=>setRevision(n=>n+1)}/>
         {selected.retest && <p className="mistake-retest">复测{selected.retest.rounds}轮 · 已判定{selected.retest.attempts}题 · 通过率{selected.retest.passRate === null ? "暂无" : `${selected.retest.passRate}%`}{selected.retest.uncertain ? ` · ${selected.retest.uncertain}题待确认` : ""}{selected.retest.blank ? ` · ${selected.retest.blank}题未作答` : ""}{selected.retest.lastDate ? ` · 最近${selected.retest.lastDate}` : ""}。通过率只统计已确认的对错。</p>}
     </GradeDetail>}

@@ -1,3 +1,4 @@
+import { usableMethod } from "./solution-lesson";
 import { checkMathWork } from "./math-work";
 import { circleDrawingAgreement, isCircleDrawingQuestion } from "./circle-agreement";
 import { sameChoice } from "./grading-decision";
@@ -101,7 +102,9 @@ export function reconcileQuestion(id: string, first: z.infer<typeof GradingQuest
   const consistent = [first, second].every(q => q.verdict !== "correct" || !numeric(q.studentAnswer) || !numeric(q.expectedAnswer) || equivalentAnswer(q.studentAnswer, q.expectedAnswer));
   const agreed = consistent && first.confidence === "high" && second.confidence === "high" && first.verdict === second.verdict && (first.verdict === "correct" ? sameStudent || (sameReference && !ordered.some(Boolean)) : first.verdict === "blank" ? true : sameStudent && sameReference);
   if ((!agreed && !matchingCorrectAnswer(first, second) && !printedUnitAgreement(first, second)) || !["correct", "wrong", "blank"].includes(first.verdict)) return { ...first, id, verdict: "uncertain", confidence: "low", verification: "uncertain", explanation: "两次识别或独立解答未取得一致结果，尚未判对错。" };
-  return { ...first, ...second, id, verification: "agreed", cause: first.cause === second.cause ? second.cause : "原因待确认", causeExplanation: first.cause === second.cause ? second.causeExplanation : "已确认答案有误，但仅凭这次作答还不能确定错因。" };
+  const method=usableMethod(second.solutionSteps,second.expectedAnswer) ||
+    (first.expectedAnswer.trim()===second.expectedAnswer.trim() && usableMethod(first.solutionSteps,second.expectedAnswer));
+  return { ...first, ...second, ...(method?{solutionSteps:method}:first.solutionSteps||second.solutionSteps?{solutionSteps:undefined}:{}), id, verification: "agreed", cause: first.cause === second.cause ? second.cause : "原因待确认", causeExplanation: first.cause === second.cause ? second.causeExplanation : "已确认答案有误，但仅凭这次作答还不能确定错因。" };
 }
 
 export function taskGradingStatus(t?: GradingSummary["tasks"][string]) {

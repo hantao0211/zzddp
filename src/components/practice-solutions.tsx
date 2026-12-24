@@ -1,4 +1,6 @@
 "use client";
+import {usableMethod,type LessonTarget} from "@/domain/solution-lesson";
+import {SolutionLesson} from "./solution-lesson";
 import {practiceExplanation} from "@/domain/practice-explanation";
 import {useEffect,useState} from "react";
 import type {PracticePaper} from "@/domain/practice";
@@ -28,7 +30,7 @@ export function useSolutions(id?:string,room=false,revision=""){
     return ()=>controller.abort();
   },[path,key]);
   const current=result?.key===key?result:undefined;
-  return {enabled:!!path,paper:current?.paper,error:current?.error,retry:()=>retry(n=>n+1)};
+  return {sheet:id,room,enabled:!!path,paper:current?.paper,error:current?.error,retry:()=>retry(n=>n+1)};
 }
 
 export type Solutions=ReturnType<typeof useSolutions>;
@@ -38,11 +40,13 @@ export function SolutionStatus({data}:{data:Solutions}){
     :<p role="status">正在读取参考答案…</p>;
 }
 
-export function SolutionText({solution,omitAnswer=false,omitReason=false}:{
-  solution:Solution;omitAnswer?:boolean;omitReason?:boolean
+export function SolutionText({solution,target,omitAnswer=false,omitReason=false}:{
+  target?:LessonTarget;solution:Solution;omitAnswer?:boolean;omitReason?:boolean
 }){
   return <>
     {!omitAnswer&&solution.answer&&<div className="question-key"><b>参考答案</b><span><QuestionInline text={solution.answer}/></span></div>}
-    {!omitReason&&solution.explanation&&<QuestionNote label="解题思路" text={solution.explanation}/>}
+    {!omitReason&&(target?<SolutionLesson target={target} revision={solution.answer}
+      method={usableMethod(solution.explanation,solution.answer)}/>:
+      solution.explanation&&<QuestionNote label="解题思路" text={solution.explanation}/>)}
   </>;
 }

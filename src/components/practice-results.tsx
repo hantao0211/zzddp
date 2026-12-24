@@ -1,4 +1,5 @@
 import {PracticeSourceLinks} from "./practice-sources";
+import {SolutionLesson} from "./solution-lesson";
 import {practiceExplanation} from "@/domain/practice-explanation";
 import {SolutionText,type Solution} from "./practice-solutions";
 import {QuestionText, QuestionAnswers, QuestionInline, QuestionNote, questionSections} from "./question-layout";
@@ -57,10 +58,12 @@ function groupedFeedback(text:string,parts?:PracticePart[]){
   }));
 }
 
-export function PracticeResult({answer,number,question,onEdit,solution,visible=true}:{
-  answer:PracticeAnswer;number:number;question?:string;visible?:boolean;solution?:Solution;onEdit?:(answer:PracticeAnswer)=>void
+export function PracticeResult({sheet,answer,number,question,onEdit,solution,visible=true}:{
+  sheet?:string;answer:PracticeAnswer;number:number;question?:string;visible?:boolean;solution?:Solution;onEdit?:(answer:PracticeAnswer)=>void
 }) {
   const {verdict,parts}=answer;
+  const target=sheet&&(verdict==="wrong"||parts?.some(p=>p.verdict==="wrong"))?
+    {source:"practice" as const,sheet,id:answer.questionId}:undefined;
   const explanation=practiceExplanation(answer.explanation,solution?.sourceMistakeIds);
   const stem=question?formatPracticeQuestionText(question):"";
   const feedback=visible?groupedFeedback(stem,parts):undefined;
@@ -78,7 +81,9 @@ export function PracticeResult({answer,number,question,onEdit,solution,visible=t
     {stem&&<QuestionText text={stem} className="practice-stem" feedback={feedback} answer={!visible||parts?.length?undefined:answer}/>}
     {(visible||!stem)&&<>
     {!feedback&&(parts?.length?<PartResults parts={parts}/>:<AnswerPair answer={answer}/>)}
-    {solution&&<SolutionText solution={solution}
+    {!solution&&(onEdit||(verdict==="wrong"&&answer.expectedAnswer.trim()&&!parts?.some(p=>p.verdict==="blank"||p.verdict==="uncertain")))&&
+      <SolutionLesson target={target} revision={answer.expectedAnswer}/>}
+    {solution&&<SolutionText solution={solution} target={target}
       omitAnswer={!parts?.length&&verdict!=="uncertain"&&!!answer.expectedAnswer&&solution.answer===answer.expectedAnswer}/>}
     {explanation&&explanation!==solution?.explanation&&<QuestionNote label={verdict==="uncertain"?"核对说明":verdict==="blank"?"作答说明":"解析"} text={explanation}/>}
     <PracticeSourceLinks questionId={answer.questionId}/>

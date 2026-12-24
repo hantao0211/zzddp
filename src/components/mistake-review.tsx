@@ -1,4 +1,7 @@
 "use client";
+import {wrongGuide} from "@/domain/help-guide";
+import {capacityGuide} from "@/domain/grading-guide";
+import {LessonBox,SolutionLesson} from "./solution-lesson";
 import { SubjectBadge } from "@/components/subject-badge";
 import {QuestionText, QuestionAnswers, QuestionNote} from "./question-layout";
 import {useEffect,useRef,useState} from "react";
@@ -18,7 +21,8 @@ function Word({value,other}:{value:string;other:string}){
 
 function Explanation({item}:{item:MistakeView}){
   const q=item.question;
-  const answer=q.expectedAnswer.trim();
+  const lesson=wrongGuide(q,capacityGuide(q)?.method);
+  const answer=lesson?.answer||q.expectedAnswer.trim();
   const original=q.studentAnswer.trim();
   const correction=q.familyReview?.correction||q.dictationCorrection;
   const notes=[...new Set([q.explanation,q.causeExplanation,q.nextStep].map(t=>t?.trim()).filter(t=>t&&t!==answer&&t!=="原因待确认"))];
@@ -29,6 +33,7 @@ function Explanation({item}:{item:MistakeView}){
       answer&&<div><small>参考答案</small><strong>{answer}</strong></div>}
     {correction&&correction!==answer&&<div><small>卷面订正</small><span>{correction}</span></div>}
     {!answer&&<p>这题没有明确的参考答案，请对照原卷核对。</p>}
+    {lesson?<LessonBox {...lesson}/>:<SolutionLesson defer target={{source:"mistake",id:item.id}} revision={q.question+answer}/>}
     {notes.length>0&&<QuestionNote text={notes.join("\n")}/>}
   </div>;
 }

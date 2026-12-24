@@ -169,7 +169,8 @@ export function MarkedPaper({id:sheetId,photos,answers,questionIds,solutions}:{
           <QuestionText text={formatPracticeQuestionText(solution.question)} activeSub={current.sub}/>
           {reading?.studentAnswer&&current.verdict!=="blank"&&<p className="xb-guide-answer">我的作答　{reading.studentAnswer}</p>}
           {current.detail&&reading?.expectedAnswer&&current.verdict!=="uncertain"&&<div className="question-key"><b>本空应填</b>{reading.expectedAnswer}</div>}
-          <SolutionText solution={solution}/>
+          <SolutionText solution={solution} target={solutions.sheet&&current.verdict==="wrong"?
+            {source:solutions.room?"room":"practice",sheet:solutions.sheet,id:solution.id}:undefined}/>
           <PracticeSourceLinks questionId={solution.id}/>
         </>:solutions.paper&&<p>这道题未匹配到参考答案。</p>}
       </div>

@@ -42,14 +42,15 @@ try {
   const practiceWorker=new PracticeWorker(practices,()=>modelPolicy.dailyClient());
   const homeworkRewards = new HomeworkRewards(homeworkStore, reading);
   const readingWorker = new ReadingWorker(reading, () => modelPolicy.dailyClient());
+  const practiceHTTP=new PracticeHTTP(practices,()=>modelPolicy.dailyClient());
   const server = createAssistantServer({
     tutorialUrl: openTutorials(),
-    rooms: new PracticeRooms(practices),
+    rooms: new PracticeRooms(practices,practiceHTTP.lessons),
     reading: new ReadingHTTP(reading),
     accounts: new Accounts(process.env.ASSISTANT_STATE_DIRECTORY || "/var/lib/xiaobu-assistant"),
     modelPolicy,
     serviceInfo: { provider: config.provider, model: config.model },
-    homework: new HomeworkHTTP(homeworkStore, homeworkRewards,new PracticeHTTP(practices,()=>modelPolicy.dailyClient())),
+    homework: new HomeworkHTTP(homeworkStore, homeworkRewards,practiceHTTP),
     learning: new HomeworkConversation(homeworkStore, new ServerImages(homeworkStore)),
     origin,
     accessHash: process.env.ASSISTANT_ACCESS_HASH || "",

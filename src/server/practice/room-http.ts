@@ -53,7 +53,16 @@ export async function handleRoom(rooms:PracticeRooms,req:IncomingMessage,res:Ser
     if(!post&&path==="recommend")return send(rooms.recommend(session));
     if(post&&path==="quota"){rooms.request("quota",session,ip);return send({ok:true});}
     if(post&&path==="generate")return send({id:rooms.generate(session,await read(1024))});
-    const m=path.match(/^items\/([a-f0-9-]{36})\/(document|submit|original|restore)$/);
+    const m=path.match(/^items\/([a-f0-9-]{36})\/(document|submit|original|restore|lesson)$/);
+    if(m&&post&&m[2]==="lesson"){
+      const {id}=z.object({id:z.string().min(1).max(60)}).strict().parse(await read(512));
+      const sheet=rooms.document(session,m[1],true);
+      if(sheet.trial||!rooms.lessons)throw new HomeworkError(404,"没有这道正式练习。");
+      res.setHeader("Cache-Control","private, no-store");
+      const result=await rooms.lessons.get({source:"practice",sheet:sheet.id,id},true);
+      rooms.document(session,m[1],true);
+      return send(result);
+    }
     if(m&&!post&&m[2]==="original"){
       res.setHeader("Cache-Control","private, no-store");
       const version=z.coerce.number().int().positive().parse(url.searchParams.get("v"));

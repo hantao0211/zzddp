@@ -1,3 +1,4 @@
+import type {SolutionLessons} from "./solution-lessons";
 import { createHash, randomBytes, randomInt, randomUUID, scrypt, timingSafeEqual } from "node:crypto";
 import { promisify } from "node:util";
 import { z } from "zod";
@@ -67,7 +68,7 @@ function gradingStatus(row: PracticeRow) {
 
 export class PracticeRooms {
   readonly trials:RoomTrials;
-  constructor(readonly store:PracticeStore){this.trials=new RoomTrials(store);}
+  constructor(readonly store:PracticeStore,readonly lessons?:SolutionLessons){this.trials=new RoomTrials(store);}
   get db(){return this.store.db;}
   get now(){return this.store.reading.now();}
   private grant(id:string){

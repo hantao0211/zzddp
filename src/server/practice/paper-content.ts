@@ -8,7 +8,8 @@ export function paperContent(row:PracticeRow,answers:boolean):PracticePaper {
    const result=JSON.parse(row.result) as PracticeGrade;
    paper.questions=paper.questions.map(question=>{
     const correction=result.answers.find(answer=>answer.questionId===question.id&&answer.explanation.startsWith("家长核对：")&&answer.expectedAnswer.trim());
-    return correction?{...question,answer:correction.expectedAnswer,explanation:correction.explanation}:question;
+    if(!correction||correction.expectedAnswer.trim()===question.answer.trim())return question;
+    return {...question,answer:correction.expectedAnswer,explanation:correction.explanation};
    });
   }
   if(answers) for(const q of paper.questions) {

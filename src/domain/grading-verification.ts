@@ -34,7 +34,7 @@ export function blindGradingQuestions(questions: Question[], selected: Pick<Ques
   } }));
 }
 export function reconcileFocusedQuestion(original: Question, one: Check, two: Check, subject: string): GradedQuestion {
-  const result = reconcileQuestion(original.id, { ...original, ...one }, two, subject);
+  const result = reconcileQuestion(original.id, { ...original, solutionSteps:undefined, ...one }, two, subject);
   // Repeating the same full-page OCR does not supply new evidence of a disputed extra stroke.
   const disputedGlyph = subject === "语文" && original.kind === "objective" && original.confidence !== "high" && (original.cause === "书写或单位" || /默写|听写|词语|生字|字形|形近字/.test([original.label, original.question, ...original.knowledgePoints].join(" ")));
   if (result.verdict === "wrong" && disputedGlyph) return { ...original, verdict: "uncertain", confidence: "low", verification: "uncertain", studentAnswer: "手写字暂未辨清", explanation: "这处手写字的辨认仍有疑点，重复识读得到相同文字不足以确认写错，暂不判错。", cause: "原因待确认", causeExplanation: "", nextStep: "暂不要求订正；需要更清楚的字形依据后再判断。" };

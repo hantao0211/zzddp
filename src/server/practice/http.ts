@@ -1,3 +1,4 @@
+import {SolutionLessons} from "./solution-lessons";
 import {submitFamilyPages} from "./answer-pages";
 import {practiceHistoryState} from "./history";
 import {openTripPreviews,studyPreview} from "../trip-preview-cache";
@@ -38,7 +39,8 @@ export class PracticeHTTP{
  private stamp(){const db=this.store.db;return String(db.prepare("SELECT total_changes() n").get()!.n)+":"+String(db.prepare("PRAGMA data_version").get()!.data_version);}
 
  readonly seasons:SeasonStore;
- constructor(readonly store:PracticeStore,ai?:()=>StructuredAI){this.seasons=new SeasonStore(store,ai);this.tripPreviews=openTripPreviews(store.reading.db,store.db);this.materials=new CurriculumStore(store);}
+ readonly lessons:SolutionLessons;
+ constructor(readonly store:PracticeStore,ai?:()=>StructuredAI){this.lessons=new SolutionLessons(store,ai);this.seasons=new SeasonStore(store,ai);this.tripPreviews=openTripPreviews(store.reading.db,store.db);this.materials=new CurriculumStore(store);}
  private homeworkProvenance(item: PracticeCandidate, pageId: string, date: string): MistakeProvenance {
   if (namedSource(item.assignmentTitle)) return { kind: "assignment", title: item.assignmentTitle.trim() };
   // A named historical assignment is still useful after the daily checklist changes.
@@ -98,10 +100,12 @@ export class PracticeHTTP{
     JOIN practice_tasks t ON t.id=m.practice_id WHERE m.id=?`).get(item.id) as { result: string; paper: string | null };
   const answer = JSON.parse(row.result);
   const pageId = answer.evidenceIds?.[0] || "";
-  const title = row.paper ? (JSON.parse(row.paper) as PracticePaper).title : item.title;
+  const paper = row.paper ? JSON.parse(row.paper) as PracticePaper : undefined;
+  const title = paper?.title ?? item.title;
+  const source = paper?.questions.find(q=>q.id===answer.questionId && q.answer.trim()===item.answer.trim());
   const question: GradedQuestion = {
     id: item.id, kind: "objective", label: "小练习复测题", question: item.question, studentAnswer: answer.studentAnswer,
-    expectedAnswer: item.answer, verdict: "wrong", confidence: "high", explanation: answer.explanation,
+    expectedAnswer: item.answer, solutionSteps:source?.explanation, verdict: "wrong", confidence: "high", explanation: answer.explanation,
     knowledgePoints: item.knowledgePoints, cause: "原因待确认", causeExplanation: "", nextStep: "先订正这道题，之后用变式练习再核对。",
     evidence: pageId ? [{ fileId: pageId, page: null, excerpt: "小练习答卷" }] : [], sourcePartLabels: [], verification: "agreed",
   };
@@ -110,6 +114,10 @@ export class PracticeHTTP{
  }
 
  async handle(req:IncomingMessage,res:ServerResponse,viewer:Viewer){const url=new URL(req.url!,"http://internal"),path=url.pathname.replace("/assistant-api/learning/practice","");try{
+ if(path==="/lesson"&&req.method==="POST"){
+  res.setHeader("Cache-Control","private, no-store");
+  send(res,await this.lessons.get(await body(req),isParent(viewer)));return;
+ }
  if(path==="/journal"&&(req.method==="GET"||req.method==="POST")){
   res.setHeader("Cache-Control","private, no-store");
   send(res,req.method==="GET"?this.seasons.journal.view(DaySchema.parse(url.searchParams.get("day"))):this.seasons.journal.change(await body(req),viewer));

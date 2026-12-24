@@ -1,3 +1,4 @@
+import {methodLines,usableMethod} from "./solution-lesson";
 import type { GradedQuestion } from "./grading";
 import { isHelpQuestion } from "./homework-help";
 
@@ -46,16 +47,17 @@ function ticketGuide(stem:string, key:string): Guide | undefined {
 }
 
 export function helpGuide(q:GradedQuestion, method?:string): Guide | undefined {
-  if (!isHelpQuestion(q) || q.kind!=="objective" || q.verification!=="agreed" || !q.expectedAnswer.trim()) return;
+  if (isHelpQuestion(q)) return wrongGuide(q,method);
+}
+
+export function wrongGuide(q:GradedQuestion, method?:string): Guide | undefined {
+  if (q.verdict!=="wrong" || q.kind!=="objective" || q.verification!=="agreed" || !q.expectedAnswer.trim()) return;
   const original=q.expectedAnswer.trim();
   const parts=/^(.{1,120}?)(?:[。；;]\s*|\n\s*)(?:理由|解题思路|解析|解法|分析)[：:]\s*(.+)$/su.exec(original);
   const answer=parts?.[1].trim() || original;
   const tickets=ticketGuide(q.question,answer);
   if (tickets) return tickets;
-  const source=[method,q.solutionSteps,parts?.[2]].map(t=>t?.trim()).find(t=>t && t!==answer && t!==original);
+  const source=[method,!q.familyReview?q.solutionSteps:undefined,parts?.[2]].map(t=>usableMethod(t,answer)).find(t=>t && t!==original);
   if (!source) return;
-  const lines=source.split(/\n+/u).map(s=>s.trim()).filter(Boolean);
-  const numbered=lines.every((s,i)=>s.startsWith((i+1)+"、") || s.startsWith((i+1)+". "));
-  const steps=lines.map(text=>({text:numbered ? text.replace(/^\d+(?:、|\. )\s*/u,"") : text}));
-  return {answer, steps};
+  return {answer, steps:methodLines(source).map(text=>({text}))};
 }

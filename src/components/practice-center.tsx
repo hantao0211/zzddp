@@ -325,7 +325,7 @@ function PracticeDetail({item:p,parent,close,refresh,rewardRules,offer}:{offer:P
    <SolutionStatus data={solutions}/>
    <p className="reading-muted">复测通过率只统计已确认的对错。</p>
    {issues.answers.map(({answer,number})=><PracticeResult key={answer.questionId}
-     visible={showGrades} number={number} answer={answer} solution={solutions.paper?.questions.find(q=>q.id===answer.questionId)} question={p.paper?.questions.find(q=>q.id===answer.questionId)?.question}
+     sheet={p.status==="graded"?p.id:undefined} visible={showGrades} number={number} answer={answer} solution={solutions.paper?.questions.find(q=>q.id===answer.questionId)} question={p.paper?.questions.find(q=>q.id===answer.questionId)?.question}
      onEdit={parent?setReview:undefined}/>)}
  </section>}
  {parent&&p.status==="failed"&&p.retryAllowed&&<button className="button primary" disabled={busy} onClick={()=>void run(()=>call(`items/${p.id}/retry`,{}),p.paper?"已重新排队批改。":"已重新排队出题。")}><RefreshCw size={18}/>{p.paper?"重试未完成处理":"重新出题"}</button>}
