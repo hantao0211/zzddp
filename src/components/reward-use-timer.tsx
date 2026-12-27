@@ -2,7 +2,7 @@
 import {useCallback,useEffect,useRef,useState} from "react";
 import {Clock3,Pause,Play,X} from "lucide-react";
 import type {Redemption} from "@/domain/reading";
-import {rewardTimerLabel,rewardTimerRemaining,type RewardTimerView} from "@/domain/reward-timer";
+import {rewardTimerLabel,rewardTimerRemaining,type RewardTimerAction,type RewardTimerView} from "@/domain/reward-timer";
 import {redemptionTime} from "./reward-terms";
 import {accountRequest} from "./account-login";
 import {RewardTimerSoundSettings,rewardTimerChanged} from "./reward-timer-alert";
@@ -23,27 +23,30 @@ export type TimerFeed=ReturnType<typeof useRewardTimers>;
 export const availableUse=(r:Redemption)=>!!r.timer&&["ready","running","paused"].includes(r.timer.state);
 export function RewardTimerBadge({record,now}:{record:Redemption;now:number}){return record.timer?<span className={styles.badge}><Clock3 size={15} aria-hidden="true"/><span>{rewardTimerLabel(record.timer,now)}</span></span>:null;}
 export function RewardTimerControls({record:r,feed,refresh}:{record:Redemption;feed:TimerFeed;refresh:(message:string)=>Promise<void>}){
- const [busy,setBusy]=useState(false),[error,setError]=useState(""),[confirmStart,setConfirmStart]=useState(false),lock=useRef(false),request=useRef<{requestId:string;action:"start"|"pause"|"resume";version:number}|null>(null);
+ const [busy,setBusy]=useState(false),[error,setError]=useState(""),[confirmStart,setConfirmStart]=useState(false),lock=useRef(false),request=useRef<RewardTimerAction|null>(null);
  const t=r.timer;if(!t)return null;
  const finished=t.state==="finished"||rewardTimerRemaining(t,feed.now)<=0;
- async function change(action:"start"|"pause"|"resume"){
+ async function change(action:RewardTimerAction["action"]){
   if(lock.current||!t)return;lock.current=true;setBusy(true);setError("");
   if(!request.current||request.current.action!==action||request.current.version!==t.version)request.current={requestId:crypto.randomUUID(),action,version:t.version};
-  try{const result=await accountRequest("reading/redemptions/"+r.id+"/timer",request.current);feed.apply(r.id,result.timer);rewardTimerChanged();request.current=null;setConfirmStart(false);try{await refresh(action==="pause"?"已暂停，剩余时间已保存。":action==="resume"?"已继续计时。":"已开始使用，正在计时。");}catch{setError("计时操作已保存，但页面未能刷新，请稍后刷新查看。");}}
+  try{const result=await accountRequest("reading/redemptions/"+r.id+"/timer",request.current);feed.apply(r.id,result.timer);rewardTimerChanged();request.current=null;setConfirmStart(false);try{await refresh(action==="finish"?"已按约定记满 "+t.durationMinutes+" 分钟。":action==="pause"?"已暂停，剩余时间已保存。":action==="resume"?"已继续计时。":"已开始使用，正在计时。");}catch{setError("计时操作已保存，但页面未能刷新，请稍后刷新查看。");}}
   catch(e){setError(e instanceof Error?e.message:"操作未确认，请重试；不会重复扣除时长。");void feed.reload().catch(()=>{});}
   finally{lock.current=false;setBusy(false);}
  }
  return <section className={styles.panel} aria-label={`${r.rewardTitle}使用计时`}>
   <strong className={styles.countdown} role="timer" aria-live="off">{rewardTimerLabel(t,feed.now)}</strong>
-  <p className="reading-muted">本次时长 {t.durationMinutes} 分钟。{t.state==="waiting"?"批准前不计时。":t.state==="ready"?"开始使用后才计时；可暂停，继续时接着计时。":finished?"本次时间已用完。":t.state==="paused"?"剩余时间已保存；点继续计时后接着使用。":"关页面不会暂停；需要休息时请点暂停。"}</p>
+  {t.finishedByParent?<p className="reading-muted">家长已补记，本次兑换已完成。</p>:<p className="reading-muted">本次时长 {t.durationMinutes} 分钟。{t.state==="waiting"?"批准前不计时。":t.state==="ready"?"开始使用后才计时；可暂停，继续时接着计时。":finished?"本次时间已用完。":t.state==="paused"?"剩余时间已保存；点继续计时后接着使用。":"关页面不会暂停；需要休息时请点暂停。"}</p>}
   {!finished&&t.state!=="waiting"&&<RewardTimerSoundSettings/>}
   {r.useUntil&&t.state==="ready"&&<p className="reading-muted">请在 {r.useUntil}（含当天）前开始使用。</p>}
   {feed.syncError&&<p className="form-error" role="status">{feed.syncError}<button className="text-button" disabled={busy} onClick={()=>void feed.reload().catch(()=>{})}>刷新计时</button></p>}
   {error&&<p className="form-error" role="alert">{error}</p>}
-  {t.canControl&&!finished&&t.state!=="waiting"&&<div className={styles.actions}>
+  {t.canControl&&!finished&&(t.state!=="waiting"||t.canFinish)&&<div className={styles.actions} data-pair={t.canFinish&&!confirmStart&&t.state!=="waiting"}>
    {t.state==="ready"&&(confirmStart?<><p>现在开始这 {t.durationMinutes} 分钟？开始后本次兑换即已使用，不再取消返还；暂停可保留剩余时间。</p><button type="button" className="button primary" disabled={busy||!!feed.syncError} onClick={()=>void change("start")}>确认开始计时</button><button type="button" className="text-button" disabled={busy} onClick={()=>setConfirmStart(false)}>暂不开始</button></>:<button type="button" className="button primary" disabled={busy||!!feed.syncError} onClick={()=>setConfirmStart(true)}><Play size={17}/>开始使用</button>)}
    {t.state==="running"&&<button type="button" className="button primary" disabled={busy||!!feed.syncError} onClick={()=>void change("pause")}><Pause size={17}/>{busy?"正在保存…":"暂停计时"}</button>}
    {t.state==="paused"&&<button type="button" className="button primary" disabled={busy||!!feed.syncError} onClick={()=>void change("resume")}><Play size={17}/>{busy?"正在保存…":"继续计时"}</button>}
+   {t.canFinish&&!confirmStart&&<button type="button" className="button primary plum-action"
+     disabled={busy||!!feed.syncError} onClick={()=>void change("finish")}>立即完成</button>}
+   {t.canFinish&&!confirmStart&&<p className="reading-muted">{t.state==="waiting"?"同时批准，":""}按 {t.durationMinutes} 分钟记满，完成后不可退还。</p>}
   </div>}
   {!t.canControl&&!finished&&<p className="reading-muted">请由申请人或家长操作本次计时。</p>}
  </section>;

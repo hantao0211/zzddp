@@ -10,7 +10,7 @@ export class RewardTimerAlertTracker {
   for(const id of this.running.keys())if(!present.has(id))this.running.delete(id);
   for(const item of items){
    const t=item.timer,previous=this.running.get(item.id);
-   if(!t||!["running","finished"].includes(t.state)){this.running.delete(item.id);continue;}
+   if(!t||t.finishedByParent||!["running","finished"].includes(t.state)){this.running.delete(item.id);continue;}
    const end=t.endsAt?Date.parse(t.endsAt):NaN;
    const ended=t.state==="finished"||rewardTimerRemaining(t,now)<=0;
    if(ended){

@@ -2,9 +2,10 @@ import {z} from "zod";
 
 export const RewardTimerActionSchema=z.object({
  requestId:z.string().uuid(),
- action:z.enum(["start","pause","resume"]),
+ action:z.enum(["start","pause","resume","finish"]),
  version:z.number().int().min(0),
 }).strict();
+export type RewardTimerAction=z.infer<typeof RewardTimerActionSchema>;
 export type RewardTimerView={
  state:"waiting"|"ready"|"running"|"paused"|"finished";
  durationMinutes:number;
@@ -13,6 +14,8 @@ export type RewardTimerView={
  endsAt:string|null;
  version:number;
  canControl:boolean;
+ canFinish?:boolean;
+ finishedByParent?:boolean;
 };
 /** Use a server-clock estimate from the latest response, never decrement a persisted counter in the browser. */
 export function rewardTimerRemaining(timer:RewardTimerView,now:number){
@@ -24,5 +27,6 @@ export function timerClock(ms:number){
 }
 export function rewardTimerLabel(timer:RewardTimerView,now:number){
  const left=rewardTimerRemaining(timer,now);
+ if(timer.finishedByParent)return `已用满 ${timer.durationMinutes} 分钟`;
  return timer.state==="waiting"?"等待家长批准":timer.state==="ready"?`待使用 · ${timer.durationMinutes}分钟`:timer.state==="finished"||left<=0?"本次时间已用完":timer.state==="paused"?`已暂停 · 剩余 ${timerClock(left)}`:`使用中 · 剩余 ${timerClock(left)}`;
 }

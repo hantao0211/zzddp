@@ -146,13 +146,22 @@ export class FamilyShop {
   s.award("refund:"+row.id,s.today(),refund,"返还兑换小脚步："+row.reward_title,"refund",actor);s.audit(actor,"reward:"+status,row.id);
  }
  expire(){const s=this.store;const rows=s.db.prepare("SELECT r.* FROM redemptions r JOIN redemption_contracts c ON c.redemption_id=r.id WHERE r.status='approved' AND c.use_until<?").all(s.today()) as RedemptionRow[];if(!rows.length)return;s.transaction(()=>{for(const row of rows){const current=s.db.prepare("SELECT * FROM redemptions WHERE id=? AND status='approved'").get(row.id) as RedemptionRow|undefined;if(current)this.closeWithin(current,"expired","system");}});}
+ // Shared by ordinary approval and parent-recorded full use inside the caller's transaction.
+ approveWithin(id:string,actor:string){
+  const s=this.store,day=s.today();
+  const updated=s.db.prepare("UPDATE redemptions SET status='approved',updated_at=? WHERE id=? AND status='pending'").run(s.time(),id);
+  if(!updated.changes)throw new HomeworkError(409,"兑换状态已变化，请刷新查看。");
+  const c=s.db.prepare("SELECT data FROM redemption_contracts WHERE redemption_id=?").get(id) as {data:string}|undefined;
+  if(c)s.db.prepare("UPDATE redemption_contracts SET approved_on=?,use_until=? WHERE redemption_id=?").run(day,addDays(day,(JSON.parse(c.data) as RewardContract).useDays-1),id);
+  s.audit(actor,"reward:approved",id);
+ }
  decide(id:string,status:"approved"|"rejected"|"fulfilled",actor:string){this.expire();const s=this.store;return s.transaction(()=>{
   const row=s.db.prepare("SELECT * FROM redemptions WHERE id=?").get(id) as RedemptionRow|undefined;if(!row)throw new HomeworkError(404,"兑换记录不存在。");if(row.status===status)return{saved:true};
   if(!(row.status==="pending"&&(status==="approved"||status==="rejected")||row.status==="approved"&&(status==="fulfilled"||status==="rejected")))throw new HomeworkError(409,"兑换状态已变化，请刷新查看。");
   if(status==="fulfilled"&&this.timers.view(id)?.state==="ready")throw new HomeworkError(409,"这是计时奖励，请点开始使用，系统会记录剩余时长。");
   if(status==="rejected")this.closeWithin(row,status,actor);
+  else if(status==="approved")this.approveWithin(id,actor);
   else {s.db.prepare("UPDATE redemptions SET status=?,updated_at=? WHERE id=?").run(status,s.time(),id);
-   if(status==="approved"){const c=s.db.prepare("SELECT data FROM redemption_contracts WHERE redemption_id=?").get(id) as {data:string}|undefined;if(c)s.db.prepare("UPDATE redemption_contracts SET approved_on=?,use_until=? WHERE redemption_id=?").run(s.today(),addDays(s.today(),(JSON.parse(c.data) as RewardContract).useDays-1),id);}
    s.audit(actor,"reward:"+status,id);
   }return{saved:true};
  });}

@@ -8,3 +8,4 @@
 .sound{margin:12px 0;padding:12px 0;border-top:1px solid var(--theme-border)}
 .sound p{font-size:13px;line-height:1.6;margin:8px 0}
 .sound button{min-height:44px;display:inline-flex;align-items:center;gap:6px;flex-wrap:wrap;text-align:left}
+.actions[data-pair="true"] > button {flex:1 1 0;min-width:0;padding-inline:6px}
