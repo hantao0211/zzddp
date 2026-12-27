@@ -3,6 +3,7 @@ import {useCallback,useEffect,useRef,useState} from "react";
 import {Clock3,Pause,Play,X} from "lucide-react";
 import type {Redemption} from "@/domain/reading";
 import {rewardTimerLabel,rewardTimerRemaining,type RewardTimerView} from "@/domain/reward-timer";
+import {redemptionTime} from "./reward-terms";
 import {accountRequest} from "./account-login";
 import {RewardTimerSoundSettings,rewardTimerChanged} from "./reward-timer-alert";
 import styles from "./reward-use-timer.module.css";
@@ -50,7 +51,7 @@ export function RewardTimerControls({record:r,feed,refresh}:{record:Redemption;f
 export function RewardUseDialog({title,records,feed,refresh,close,exchange}:{title:string;records:Redemption[];feed:TimerFeed;refresh:(message:string)=>Promise<void>;close:()=>void;exchange?:()=>void}){
  const ref=useRef<HTMLDialogElement>(null);useEffect(()=>{ref.current?.showModal();return()=>ref.current?.close();},[]);
  return <dialog ref={ref} className="reading-dialog" aria-label={`${title}使用详情`} onCancel={e=>{e.preventDefault();close();}}><header><h2><Clock3 size={20}/>{title}</h2><button className="icon-button" aria-label="关闭使用详情" onClick={close}><X/></button></header><div className="reading-dialog-body">
-  {records.map(r=><div key={r.id}><p className="reading-muted">兑换于 {r.createdAt.slice(0,10)} · {r.cost===0?"本次免费":`${r.cost}个小脚步`}</p><RewardTimerControls record={r} feed={feed} refresh={refresh}/></div>)}
+  {records.map(r=><div key={r.id}><p className="reading-muted">申请于 {redemptionTime(r.createdAt)} · {r.cost===0?"本次免费":`${r.cost}个小脚步`}</p><RewardTimerControls record={r} feed={feed} refresh={refresh}/></div>)}
   {!records.length&&<p>本次使用状态已更新，请查看兑换记录。</p>}
   {exchange&&<button className="text-button" onClick={exchange}>查看商品约定／再次兑换</button>}
  </div></dialog>;

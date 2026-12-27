@@ -5,7 +5,7 @@ import { NumberInput } from "./number-input";
 import { CollectionViewSwitch, useCollectionView } from "./collection-view";
 import {useEffect,useRef,useState} from "react";
 import {Gift,ShoppingBag,Pencil,Plus,X,Footprints,ChevronRight,History,LockKeyhole,Trash2} from "lucide-react";
-import {offerDate, rewardFrequency, RewardTerms, TermRow} from "./reward-terms";
+import {offerDate, redemptionTime, rewardFrequency, RewardTerms, TermRow} from "./reward-terms";
 import {RewardIcon} from "./reward-icon";
 import {REWARD_ICONS,defaultRewardIcon,type RewardIconId} from "@/domain/reward-icons";
 import {accountRequest} from "./account-login";
@@ -192,7 +192,7 @@ export function RedemptionHistory({data,refresh,manage=false}:Props&{manage?:boo
      <span>隐藏已取消和已过期的记录（{closedCount} 笔）</span>
    </label>}
    {visible.map(r=>{
-     const applied=offerDate(r.createdAt.slice(0,10));
+     const applied=redemptionTime(r.createdAt);
      const activeDeadline=r.status==="approved" && r.useUntil;
      return <article className="redemption-record" key={r.id} data-parent-request={manage&&r.status==="pending"?"shop":undefined} tabIndex={manage&&r.status==="pending"?-1:undefined}>
        <details>
@@ -207,7 +207,7 @@ export function RedemptionHistory({data,refresh,manage=false}:Props&{manage?:boo
          </summary>
          {r.timer&&<RewardTimerControls record={r} feed={timers} refresh={refresh}/>}
          <dl className="reward-facts compact redemption-facts">
-           <TermRow label="申请日期">{applied}</TermRow>
+           <TermRow label="申请时间">{applied}</TermRow>
            {!!r.version&&<TermRow label="兑换约定">第{r.version}版</TermRow>}
            {r.kind==="shopping"&&<TermRow label="实际购物">{money(r.amountCents||0)} 元</TermRow>}
            {!!r.valueCents&&<TermRow label="单次上限">{money(r.valueCents)} 元</TermRow>}

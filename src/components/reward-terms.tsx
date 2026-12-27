@@ -8,6 +8,18 @@ export function offerDate(day:string|null){
   return day ? day.split("-").map(Number).join("/") : "长期有效";
 }
 
+const applicationClock=new Intl.DateTimeFormat("zh-CN",{
+  timeZone:"Asia/Shanghai",year:"numeric",month:"numeric",day:"numeric",
+  hour:"2-digit",minute:"2-digit",second:"2-digit",hourCycle:"h23",
+});
+
+export function redemptionTime(createdAt:string){
+  // A date-only record has no known time of day.
+  if(/^\d{4}-\d{2}-\d{2}$/.test(createdAt))return offerDate(createdAt);
+  const timestamp=Date.parse(createdAt);
+  return Number.isFinite(timestamp)?applicationClock.format(timestamp):"时间未记录";
+}
+
 export function rewardFrequency(r:Terms){
   return [
     r.monthLimit && `每月限${r.monthLimit}次`,
