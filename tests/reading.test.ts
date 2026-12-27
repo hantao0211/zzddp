@@ -332,3 +332,40 @@ test("volumes can share a set ISBN and retries return only the matching volume",
   assert.equal(f.store.book(first.id).totalPages,180);
  }finally{f.cleanup();}
 });
+
+test("history inserts a spent repair on day 20 before paging and keeps the diary and stats unchanged",()=>{
+ const f=fixture();
+ try{
+  const s=f.store;
+  for(let day=1;day<=21;day++){
+   f.setTime(`2026-11-${String(day).padStart(2,"0")}T10:00:00+08:00`);
+   if(day!==20)s.save(f.input(),child);
+  }
+  const page=(offset=0,limit=10,date:string|null=null,bookId:string|null=null,includeRepairs=true)=>
+   s.historyPage(child,{offset,limit,date,bookId,includeRepairs});
+  s.wallet.setRules({enabled:true,monthlyCount:1,countRewards:false},parent);
+  const card=s.wallet.state().repairCards[0];
+  assert.equal(page().repairCount,0);
+  const date="2026-11-20",usedAt=s.time();
+  s.wallet.useRepair(card.id,{date},child);s.wallet.useRepair(card.id,{date},child);
+  const before=s.snapshot(child),balance=s.balance();
+  const all=page();
+  assert.equal(all.total,21);assert.equal(all.repairCount,1);
+  assert.deepEqual(all.items.slice(0,3).map(r=>r.readingStreak),[21,20,19]);
+  const repair={date,repairedAt:usedAt,readingStreak:20};
+  assert.deepEqual(all.items[1],repair);
+  assert.deepEqual(page(1,1).items,[repair]);
+  assert.deepEqual(page(0,10,date),{items:[repair],total:1,repairCount:1});
+  assert.equal(page(0,10,date,f.book.id).total,0);
+  assert.equal(page(0,10,null,f.book.id).total,20);
+  assert.equal(page(0,10,null,null,false).total,20);
+  assert.equal(page(20).items.length,1);
+  assert.equal(s.hasReadingLog(date),false);
+  assert.equal(s.balance(),balance);assert.deepEqual(s.snapshot(child).logs,before.logs);
+  assert.equal(before.logs.length,20);
+  s.save(f.input(date),child);
+  assert.equal(page(0,10,date).total,2);
+  assert.equal(page(0,10,date,f.book.id).total,1);
+  assert.equal(page().items[0].readingStreak,21);
+ }finally{f.cleanup();}
+});

@@ -166,6 +166,15 @@
   .study-shell .reading-history-filters label { min-width: 0; }
   .reading-history-specific-date { grid-column: 1 / -1; }
   .reading-history-entry { border-top: 1px solid var(--border); }
+  .reading-repair-entry { display:flex; align-items:center; justify-content:space-between; gap:8px; padding:14px 0; }
+  @media (min-width:375px) {
+    .reading-repair-entry { padding-inline-end:24px; } /* Align with the badges beside log chevrons. */
+  }
+  .reading-repair-entry .reading-history-label { display:grid; gap:4px; min-width:0; }
+  .reading-repair-entry strong { display:flex; flex-wrap:wrap; align-items:center; gap:2px 6px; font-size:15px; font-weight:600; }
+  .reading-repair-entry strong svg { color:var(--journal-green); }
+  .reading-repair-entry small { font-size:12px; color:var(--muted); }
+  .reading-repair-entry time { white-space:nowrap; font-variant-numeric:tabular-nums; }
   .reading-history-entry > summary { display: flex; align-items: center; justify-content: space-between; gap: 12px; list-style: none; padding: 14px 0; }
   .reading-history-entry > summary::-webkit-details-marker { display: none; }
   .reading-history-entry > summary > .reading-history-label { display: grid; gap: 4px; min-width: 0; }

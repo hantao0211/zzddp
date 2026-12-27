@@ -16,7 +16,7 @@ import {DatabaseSync} from "node:sqlite";
 import {randomUUID,createHash} from "node:crypto";
 import {mkdirSync,readFileSync,writeFileSync,unlinkSync} from "node:fs";
 import {join} from "node:path";
-import {BookCreateSchema,type ShelfStatus,BookEditSchema,ReadingLogSchema,ReadingReplyInput,type ReadingReply,ReadingDeleteSchema,ReadingRulesSchema,RewardInputSchema,WishInputSchema,WishDecisionSchema,DEFAULT_READING_RULES,streaks,bookReadingStreaks,uniquePages,previousDay,rewardExpired,type ReadingRules,type ReadingBook,type ReadingLog,type ReadingReview,type CatalogBook,type Reward,type Wish,type Redemption,type ReadingState} from "../../domain/reading";
+import {BookCreateSchema,type ShelfStatus,BookEditSchema,ReadingLogSchema,ReadingReplyInput,type ReadingReply,ReadingDeleteSchema,ReadingRulesSchema,RewardInputSchema,WishInputSchema,WishDecisionSchema,DEFAULT_READING_RULES,streaks,bookReadingStreaks,uniquePages,previousDay,rewardExpired,type ReadingRules,type ReadingBook,type ReadingLog,type ReadingHistoryPage,type ReadingReview,type CatalogBook,type Reward,type Wish,type Redemption,type ReadingState} from "../../domain/reading";
 import {shanghaiDay} from "../../domain/homework";
 import {isParent,type Viewer} from "../../domain/accounts";
 import {HomeworkError} from "../homework/store";
@@ -150,9 +150,29 @@ export class ReadingStore{
   for(const date of this.streakDates()){run=previous===previousDay(date)?run+1:1;runs.set(date,run);previous=date;}
   return runs;
  }
- logs(ids:string[],viewer:Viewer){
+ historyPage(viewer:Viewer,query:{bookId:string|null;date:string|null;offset:number;limit:number;includeRepairs:boolean}):ReadingHistoryPage{
+  const {bookId,date,offset,limit,includeRepairs}=query;
+  // A repair belongs to the calendar day, never to an inferred book. Merge before paging.
+  const source=`SELECT id,date,rowid AS position,NULL AS repairedAt FROM active_reading_logs
+    WHERE (? IS NULL OR book_id=?) AND (? IS NULL OR date=?)
+    UNION ALL
+    SELECT NULL,date,0,created_at FROM reading_repair_days
+    WHERE ?=1 AND (? IS NULL OR date=?)`;
+  const args=[bookId,bookId,date,date,Number(includeRepairs&&!bookId),date,date];
+  const counts=this.db.prepare(`SELECT COUNT(*) AS total,COUNT(repairedAt) AS repairCount FROM (${source})`).get(...args) as {total:number;repairCount:number};
+  const rows=this.db.prepare(`SELECT * FROM (${source}) ORDER BY date DESC,position DESC LIMIT ? OFFSET ?`)
+   .all(...args,limit,offset) as {id:string|null;date:string;repairedAt:string|null}[];
+  const readingRuns=this.readingRuns();
+  const logs=this.logs(rows.flatMap(row=>row.id?[row.id]:[]),viewer,readingRuns);
+  let next=0;
+  const items=rows.map(row=>row.repairedAt===null?logs[next++]:{
+   date:row.date,repairedAt:row.repairedAt,readingStreak:readingRuns.get(row.date)??1
+  });
+  return {...counts,items};
+ }
+ logs(ids:string[],viewer:Viewer,readingRuns=this.readingRuns()){
   const runs=this.bookRuns(ids.map(id=>{const row=this.row(id);if(!row)throw new HomeworkError(404,"这条阅读记录不存在。");return row.book_id;}));
-  const readingRuns=this.readingRuns();return ids.map(id=>this.log(id,viewer,runs,readingRuns));
+  return ids.map(id=>this.log(id,viewer,runs,readingRuns));
  }
  log(id:string,viewer:Viewer,runs?:ReturnType<typeof bookReadingStreaks>,readingRuns?:Map<string,number>):ReadingLog{const r=this.row(id);if(!r)throw new HomeworkError(404,"这条阅读记录不存在。");const actual=this.db.prepare("SELECT started_at,completed_at,verified_by FROM reading_actual_times WHERE log_id=?").get(id);return{...(actual?{actualTime:{startedAt:new Date(Number(actual.started_at)).toISOString(),completedAt:actual.completed_at===null?null:new Date(Number(actual.completed_at)).toISOString(),source:actual.verified_by==="timer"?"timer" as const:"parent" as const}}:{}),pace:this.achievements.pace(r),replies:this.replies(id),id:r.id,version:r.version,bookId:r.book_id,date:r.date,readingStreak:(readingRuns??this.readingRuns()).get(r.date)??0,bookStreak:(runs??this.bookRuns([r.book_id])).get(r.book_id)?.get(r.date)??1,startPage:r.start_page,endPage:r.end_page,minutes:r.minutes,summary:r.summary,chapter:r.chapter,reflection:r.reflection,excerpt:r.excerpt,imageId:r.image_id,actorId:r.actor_id,backfilled:!!r.backfilled,createdAt:r.created_at,updatedAt:r.updated_at,reviewStatus:r.review_status,review:r.review?JSON.parse(r.review):null,canEdit:isParent(viewer)||r.actor_id===viewer.id};}
  image(id:string){const row=this.db.prepare("SELECT mime FROM images WHERE id=?").get(id) as {mime:string}|undefined;if(!row)throw new HomeworkError(404,"阅读依据照片不存在。");return{mime:row.mime,bytes:readFileSync(join(this.directory,"images",id))};}
