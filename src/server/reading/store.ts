@@ -16,7 +16,7 @@ import {DatabaseSync} from "node:sqlite";
 import {randomUUID,createHash} from "node:crypto";
 import {mkdirSync,readFileSync,writeFileSync,unlinkSync} from "node:fs";
 import {join} from "node:path";
-import {BookCreateSchema,type ShelfStatus,BookEditSchema,ReadingLogSchema,ReadingReplyInput,type ReadingReply,ReadingDeleteSchema,ReadingRulesSchema,RewardInputSchema,WishInputSchema,WishDecisionSchema,DEFAULT_READING_RULES,streaks,bookReadingStreaks,uniquePages,previousDay,rewardExpired,type ReadingRules,type ReadingBook,type ReadingLog,type ReadingHistoryPage,type ReadingReview,type CatalogBook,type Reward,type Wish,type Redemption,type ReadingState} from "../../domain/reading";
+import {BookCreateSchema,type ShelfStatus,BookEditSchema,ReadingLogSchema,ReadingReplyInput,type ReadingReply,ReadingDeleteSchema,ReadingRulesSchema,RewardInputSchema,WishInputSchema,WishDecisionSchema,DEFAULT_READING_RULES,continuesReading,streaks,bookReadingStreaks,uniquePages,previousDay,rewardExpired,type ReadingRules,type ReadingBook,type ReadingLog,type ReadingHistoryPage,type ReadingReview,type CatalogBook,type Reward,type Wish,type Redemption,type ReadingState} from "../../domain/reading";
 import {shanghaiDay} from "../../domain/homework";
 import {isParent,type Viewer} from "../../domain/accounts";
 import {HomeworkError} from "../homework/store";
@@ -145,14 +145,20 @@ export class ReadingStore{
   const days=this.db.prepare(`SELECT DISTINCT book_id AS bookId,date FROM active_reading_logs WHERE book_id IN (${ids.map(()=>"?").join(",")})`).all(...ids) as {bookId:string;date:string}[];
   return bookReadingStreaks(days);
  }
- private readingRuns(){
+ readingLinks(rewardsOnly=false){
+  const rows=this.db.prepare(`SELECT r.date FROM reading_repair_links r JOIN active_reading_logs l ON l.id=r.log_id
+   WHERE (?=0 OR r.count_rewards=1)`).all(Number(rewardsOnly));
+  return new Set(rows.map(r=>String(r.date)));
+ }
+ readingRuns(){
+  const links=this.readingLinks();
   const runs=new Map<string,number>();let previous="",run=0;
-  for(const date of this.streakDates()){run=previous===previousDay(date)?run+1:1;runs.set(date,run);previous=date;}
+  for(const date of this.streakDates()){run=continuesReading(previous,date,links)?run+1:1;runs.set(date,run);previous=date;}
   return runs;
  }
  historyPage(viewer:Viewer,query:{bookId:string|null;date:string|null;offset:number;limit:number;includeRepairs:boolean}):ReadingHistoryPage{
   const {bookId,date,offset,limit,includeRepairs}=query;
-  // A repair belongs to the calendar day, never to an inferred book. Merge before paging.
+  // Only legacy calendar repairs have their own row. Merge them before paging.
   const source=`SELECT id,date,rowid AS position,NULL AS repairedAt FROM active_reading_logs
     WHERE (? IS NULL OR book_id=?) AND (? IS NULL OR date=?)
     UNION ALL
@@ -168,13 +174,17 @@ export class ReadingStore{
   const items=rows.map(row=>row.repairedAt===null?logs[next++]:{
    date:row.date,repairedAt:row.repairedAt,readingStreak:readingRuns.get(row.date)??1
   });
-  return {...counts,items};
+  // Linked repairs are already part of a real row; count them without adding a page slot.
+  const linked=includeRepairs?Number(this.db.prepare(`SELECT count(*) AS n FROM reading_repair_links r
+    JOIN active_reading_logs l ON l.id=r.log_id WHERE (? IS NULL OR l.book_id=?) AND (? IS NULL OR l.date=?)`)
+    .get(bookId,bookId,date,date)?.n):0;
+  return {...counts,...(linked?{linkedRepairCount:linked}:{}),items};
  }
  logs(ids:string[],viewer:Viewer,readingRuns=this.readingRuns()){
   const runs=this.bookRuns(ids.map(id=>{const row=this.row(id);if(!row)throw new HomeworkError(404,"这条阅读记录不存在。");return row.book_id;}));
   return ids.map(id=>this.log(id,viewer,runs,readingRuns));
  }
- log(id:string,viewer:Viewer,runs?:ReturnType<typeof bookReadingStreaks>,readingRuns?:Map<string,number>):ReadingLog{const r=this.row(id);if(!r)throw new HomeworkError(404,"这条阅读记录不存在。");const actual=this.db.prepare("SELECT started_at,completed_at,verified_by FROM reading_actual_times WHERE log_id=?").get(id);return{...(actual?{actualTime:{startedAt:new Date(Number(actual.started_at)).toISOString(),completedAt:actual.completed_at===null?null:new Date(Number(actual.completed_at)).toISOString(),source:actual.verified_by==="timer"?"timer" as const:"parent" as const}}:{}),pace:this.achievements.pace(r),replies:this.replies(id),id:r.id,version:r.version,bookId:r.book_id,date:r.date,readingStreak:(readingRuns??this.readingRuns()).get(r.date)??0,bookStreak:(runs??this.bookRuns([r.book_id])).get(r.book_id)?.get(r.date)??1,startPage:r.start_page,endPage:r.end_page,minutes:r.minutes,summary:r.summary,chapter:r.chapter,reflection:r.reflection,excerpt:r.excerpt,imageId:r.image_id,actorId:r.actor_id,backfilled:!!r.backfilled,createdAt:r.created_at,updatedAt:r.updated_at,reviewStatus:r.review_status,review:r.review?JSON.parse(r.review):null,canEdit:isParent(viewer)||r.actor_id===viewer.id};}
+ log(id:string,viewer:Viewer,runs?:ReturnType<typeof bookReadingStreaks>,readingRuns?:Map<string,number>):ReadingLog{const r=this.row(id);if(!r)throw new HomeworkError(404,"这条阅读记录不存在。");const actual=this.db.prepare("SELECT started_at,completed_at,verified_by FROM reading_actual_times WHERE log_id=?").get(id);const link=this.db.prepare("SELECT missed_date FROM reading_repair_links WHERE log_id=?").get(id);return{...(link?{missedDate:String(link.missed_date)}:{}),...(actual?{actualTime:{startedAt:new Date(Number(actual.started_at)).toISOString(),completedAt:actual.completed_at===null?null:new Date(Number(actual.completed_at)).toISOString(),source:actual.verified_by==="timer"?"timer" as const:"parent" as const}}:{}),pace:this.achievements.pace(r),replies:this.replies(id),id:r.id,version:r.version,bookId:r.book_id,date:r.date,readingStreak:(readingRuns??this.readingRuns()).get(r.date)??0,bookStreak:(runs??this.bookRuns([r.book_id])).get(r.book_id)?.get(r.date)??1,startPage:r.start_page,endPage:r.end_page,minutes:r.minutes,summary:r.summary,chapter:r.chapter,reflection:r.reflection,excerpt:r.excerpt,imageId:r.image_id,actorId:r.actor_id,backfilled:!!r.backfilled,createdAt:r.created_at,updatedAt:r.updated_at,reviewStatus:r.review_status,review:r.review?JSON.parse(r.review):null,canEdit:isParent(viewer)||r.actor_id===viewer.id};}
  image(id:string){const row=this.db.prepare("SELECT mime FROM images WHERE id=?").get(id) as {mime:string}|undefined;if(!row)throw new HomeworkError(404,"阅读依据照片不存在。");return{mime:row.mime,bytes:readFileSync(join(this.directory,"images",id))};}
  startTimer(logId:string,bookId:string,viewer:Viewer){
   this.book(bookId);
@@ -190,9 +200,11 @@ export class ReadingStore{
  save(value:unknown,viewer:Viewer){let input=ReadingLogSchema.parse(value);const timedStart=this.db.prepare("SELECT started_at FROM reading_timer_starts WHERE log_id=? AND actor_id=? AND book_id=?").get(input.id,viewer.id,input.bookId);if(!this.row(input.id)&&timedStart)input={...input,date:shanghaiDay(Number(timedStart.started_at))};if(this.db.prepare("SELECT 1 FROM deleted_reading_logs WHERE id=?").get(input.id))throw new HomeworkError(409,"这条阅读记录已删除，不能再次保存；请开始新的阅读记录。");const book=this.book(input.bookId),old=this.row(input.id),today=this.today();if(input.date>today||!old&&Date.parse(today)-Date.parse(input.date)>366*86400000)throw new HomeworkError(400,"请选择今天或过去一年内的阅读日期。");if(book.totalPages&&input.endPage>book.totalPages)throw new HomeworkError(400,"阅读页码超过这本书的总页数。");if(old&&(!isParent(viewer)&&old.actor_id!==viewer.id))throw new HomeworkError(403,"这条记录由家长或另一账号录入，请家长修改。");if(old&&(old.date!==input.date||old.book_id!==input.bookId))throw new HomeworkError(409,"修改时书籍和日期保持原样；其他阅读请新增记录。");
  // A lost acknowledgement or a second form must not create another review job.
  // Explicit "再记一次" is a genuine separate session, even when rereading the same pages.
+ if(input.repair&&input.version!==0)throw new HomeworkError(409,"已有记录请从卡包确认补卡。");
  if(!old&&input.version===0&&!input.separateSession){
   const candidates=this.db.prepare("SELECT * FROM active_reading_logs WHERE actor_id=? AND book_id=? AND date=? AND created_at>=? ORDER BY rowid DESC").all(viewer.id,input.bookId,input.date,new Date(this.now()-10*60000).toISOString()) as Row[];
   const duplicate=candidates.find(row=>row.start_page===input.startPage&&row.end_page===input.endPage&&row.minutes===input.minutes&&row.summary===input.summary&&row.chapter===input.chapter&&row.reflection===input.reflection&&row.excerpt===input.excerpt&&(input.image?!!row.image_id&&readFileSync(join(this.directory,"images",row.image_id)).equals(Buffer.from(input.image,"base64")):!row.image_id));
+  if(duplicate&&input.repair)throw new HomeworkError(409,"今天已有相同记录，请回卡包查看。");
   if(duplicate)return{log:this.log(duplicate.id,viewer),book:this.book(input.bookId),pointsAdded:0,reused:true};
  }
  let imageId=input.keepImage?old?.image_id||null:null,newImage:string|null=null;
@@ -207,8 +219,9 @@ export class ReadingStore{
  const timing:AwardTiming={completedAt:completed,backfilled:current!==undefined||(!overnight&&input.date!==today)||(overnight&&(!finish&&elapsed>12*3600000||completed<started||completed-started>12*3600000))};
  if(!current&&overnight)this.db.prepare("INSERT OR IGNORE INTO reading_actual_times VALUES(?,?,?,?,?)").run(input.id,started,finish?completed:null,"timer",this.time());
  const version=input.version+1,time=this.time();this.db.prepare(`INSERT INTO logs VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?) ON CONFLICT(id) DO UPDATE SET version=excluded.version,start_page=excluded.start_page,end_page=excluded.end_page,minutes=excluded.minutes,summary=excluded.summary,chapter=excluded.chapter,reflection=excluded.reflection,excerpt=excluded.excerpt,image_id=excluded.image_id,updated_at=excluded.updated_at,review_status='queued',review=NULL,input_hash=excluded.input_hash`).run(input.id,input.bookId,version,input.date,input.startPage,input.endPage,input.minutes,input.summary,input.chapter,input.reflection,input.excerpt,imageId,current?.actor_id||viewer.id,current?.backfilled??Number(input.date!==today&&!overnight),current?.created_at||time,time,"queued",null,fingerprint);
+ if(input.repair)this.wallet.linkWithinTransaction(input.repair.repairCardId,input.repair.missedDate,input.id,viewer);
  if(!current)this.db.prepare("DELETE FROM book_shelf_marks WHERE book_id=? AND status IN ('unread','wanted')").run(input.bookId);
- this.db.prepare("UPDATE review_jobs SET status='superseded' WHERE log_id=? AND status='queued'").run(input.id);this.db.prepare("INSERT INTO review_jobs(log_id,version,status) VALUES(?,?,'queued')").run(input.id,version);this.db.prepare("DELETE FROM reading_timer_starts WHERE log_id=? AND actor_id=?").run(input.id,viewer.id);const pointsAdded=this.credit(input.date,viewer.id,overnight,timing);this.audit(viewer.id,current?"update-log":"add-log",input.id);return{log:this.log(input.id,viewer),book:this.book(input.bookId),pointsAdded};});}catch(e){if(newImage)unlinkSync(join(this.directory,"images",newImage));throw e;}}
+ this.db.prepare("UPDATE review_jobs SET status='superseded' WHERE log_id=? AND status='queued'").run(input.id);this.db.prepare("INSERT INTO review_jobs(log_id,version,status) VALUES(?,?,'queued')").run(input.id,version);this.db.prepare("DELETE FROM reading_timer_starts WHERE log_id=? AND actor_id=?").run(input.id,viewer.id);const pointsAdded=this.credit(input.date,viewer.id,overnight,timing,!!input.repair);this.audit(viewer.id,current?"update-log":"add-log",input.id);return{log:this.log(input.id,viewer),book:this.book(input.bookId),pointsAdded};});}catch(e){if(newImage)unlinkSync(join(this.directory,"images",newImage));throw e;}}
  removeLog(id:string,value:unknown,viewer:Viewer):{deleted:true;id:string;date:string;book:ReadingBook;alreadyDeleted?:boolean}{const input=ReadingDeleteSchema.parse(value);return this.transaction(()=>{
   const original=this.db.prepare("SELECT * FROM logs WHERE id=?").get(id) as Row|undefined;
   if(!original)throw new HomeworkError(404,"这条阅读记录不存在。");
@@ -238,7 +251,7 @@ export class ReadingStore{
 
  streakDates(rewardsOnly=false,verifiedOnly=false):string[]{return(this.db.prepare(`SELECT date FROM eligible_days ${verifiedOnly?"WHERE EXISTS(SELECT 1 FROM active_reading_logs l WHERE l.date=eligible_days.date AND l.backfilled=0)":""} UNION SELECT date FROM reading_repair_days ${rewardsOnly?"WHERE count_rewards=1":""} ORDER BY date`).all() as {date:string}[]).map(r=>r.date);}
  creditReadingStreaks(date:string,actor:string,timing?:AwardTiming){
-  const days=this.streakDates(true),runs:string[][]=[];let current:string[]=[];for(const d of days){if(current.length&&current.at(-1)!==previousDay(d)){runs.push(current);current=[];}current.push(d);}if(current.length)runs.push(current);
+  const links=this.readingLinks(true),days=this.streakDates(true),runs:string[][]=[];let current:string[]=[];for(const d of days){if(current.length&&!continuesReading(current.at(-1)!,d,links)){runs.push(current);current=[];}current.push(d);}if(current.length)runs.push(current);
   const receipts=this.db.prepare("SELECT event_key,date FROM ledger WHERE event_key LIKE 'streak:%'").all() as {event_key:string;date:string}[];let points=0;
   for(const run of runs.filter(run=>run.includes(date)))for(const m of this.rules().milestones){const end=run[m.days-1];if(!end||end<date)continue;
    // Joining old runs must not pay the same milestone again under a different end date.
@@ -246,7 +259,9 @@ export class ReadingStore{
    const key=`streak:${end}:${m.days}`;points+=this.award(key,end,m.points,`连续阅读${m.days}天`,"streak",actor,{...timing!,backfilled:timing?.backfilled||end!==date});receipts.push({event_key:key,date:end});
   }return points;
  }
- private credit(date:string,actor:string,overnight=false,timing?:AwardTiming){const rules=this.rules();if(Date.parse(this.today())-Date.parse(date)>366*86400000||date!==this.today()&&!rules.backfillCounts&&!overnight)return 0;const inserted=this.db.prepare("INSERT OR IGNORE INTO eligible_days VALUES(?,?)").run(date,this.time());if(!inserted.changes)return 0;const points=this.award("day:"+date,date,rules.dailyPoints,"阅读打卡","daily",actor,timing)+this.creditReadingStreaks(date,actor,timing);this.boosts.readingChanged();return points;}
+ private credit(date:string,actor:string,overnight=false,timing?:AwardTiming,linked=false){const rules=this.rules();if(Date.parse(this.today())-Date.parse(date)>366*86400000||date!==this.today()&&!rules.backfillCounts&&!overnight)return 0;const inserted=this.db.prepare("INSERT OR IGNORE INTO eligible_days VALUES(?,?)").run(date,this.time());if(!inserted.changes&&!linked)return 0;
+ const daily=inserted.changes?this.award("day:"+date,date,rules.dailyPoints,"阅读打卡","daily",actor,timing):0;
+ const points=daily+this.creditReadingStreaks(date,actor,linked?{completedAt:this.now(),backfilled:true}:timing);this.boosts.readingChanged();return points;}
 
  rewards():Reward[]{return this.shop.list();}
  saveReward(value:unknown,actor:string,id?:string){return this.shop.save(value,actor,id);}
@@ -288,5 +303,5 @@ export class ReadingStore{
   });
  }
  retry(id:string,viewer:Viewer){const log=this.log(id,viewer);if(!log.canEdit)throw new HomeworkError(403,"请家长处理这条记录。");const changed=this.db.prepare("UPDATE review_jobs SET status='queued',next_at=0 WHERE log_id=? AND version=? AND status='failed' AND attempts<3").run(id,log.version);if(!changed.changes)throw new HomeworkError(409,"没有可重试的评价，或已达到重试次数。");this.db.prepare("UPDATE logs SET review_status='queued' WHERE id=?").run(id);return{queued:true};}
- snapshot(viewer:Viewer,logLimit=100):ReadingState{this.shop.expire();const today=this.today(),all=this.db.prepare("SELECT id,date,minutes,start_page,end_page,backfilled FROM active_reading_logs ORDER BY date DESC,rowid DESC").all() as {id:string;date:string;minutes:number;start_page:number;end_page:number;backfilled:number}[];const dates=this.streakDates();const books=(this.db.prepare("SELECT id FROM books ORDER BY finished, rowid DESC").all() as {id:string}[]).map(b=>this.book(b.id)).sort((a,b)=>Number(a.finished)-Number(b.finished));const calendar=new Map<string,{date:string;minutes:number;backfilled:boolean;repaired?:boolean}>();for(const r of all){const old=calendar.get(r.date);calendar.set(r.date,{date:r.date,minutes:(old?.minutes||0)+r.minutes,backfilled:old?old.backfilled&&!!r.backfilled:!!r.backfilled});}const wallet=this.wallet.state();for(const date of wallet.repairDays){const old=calendar.get(date);calendar.set(date,{date,minutes:old?.minutes??0,backfilled:old?.backfilled??false,repaired:true});}return{wallet,boosts:this.boosts.state(),activities:this.activities.state(),studentProfile:studentProfile(this),homeworkRewardRules:this.homeworkRewardRules(),today,viewer:{id:viewer.id,name:viewer.name,role:viewer.role,avatar:viewer.avatar,legacy:viewer.legacy},books,logs:this.logs(all.slice(0,logLimit).map(r=>r.id),viewer),rules:this.rules(),stats:{days:new Set(all.map(r=>r.date)).size,minutes:all.reduce((s,r)=>s+r.minutes,0),pages:all.reduce((s,r)=>s+r.end_page-r.start_page+1,0),booksFinished:books.filter(b=>b.finished).length,...streaks(dates,today)},growth:{balance:this.balance(),earned:this.earnedSteps(),ledger:(this.db.prepare("SELECT id,date,points,label,kind FROM ledger ORDER BY rowid DESC LIMIT 100").all() as ReadingState["growth"]["ledger"]).map(l=>({...l,label:l.label.replaceAll("积分","小脚步")}))},rewards:this.rewards().filter(r=>isParent(viewer)||r.active),wishes:this.wishes(viewer),redemptions:this.redemptions(viewer),calendar:[...calendar.values()].sort((a,b)=>b.date.localeCompare(a.date)).slice(0,366),reviewBudget:{used:(this.db.prepare("SELECT calls FROM review_budget WHERE day=?").get(today) as {calls:number}|undefined)?.calls||0,limit:20},hasMore:all.length>logLimit};}
+ snapshot(viewer:Viewer,logLimit=100):ReadingState{this.shop.expire();const today=this.today(),all=this.db.prepare("SELECT id,date,minutes,start_page,end_page,backfilled FROM active_reading_logs ORDER BY date DESC,rowid DESC").all() as {id:string;date:string;minutes:number;start_page:number;end_page:number;backfilled:number}[];const dates=this.streakDates();const books=(this.db.prepare("SELECT id FROM books ORDER BY finished, rowid DESC").all() as {id:string}[]).map(b=>this.book(b.id)).sort((a,b)=>Number(a.finished)-Number(b.finished));const calendar=new Map<string,{date:string;minutes:number;backfilled:boolean;repaired?:boolean}>();for(const r of all){const old=calendar.get(r.date);calendar.set(r.date,{date:r.date,minutes:(old?.minutes||0)+r.minutes,backfilled:old?old.backfilled&&!!r.backfilled:!!r.backfilled});}const wallet=this.wallet.state();const links=this.readingLinks();for(const date of [...wallet.repairDays,...links]){const old=calendar.get(date);calendar.set(date,{date,minutes:old?.minutes??0,backfilled:old?.backfilled??false,repaired:true});}return{wallet,boosts:this.boosts.state(),activities:this.activities.state(),studentProfile:studentProfile(this),homeworkRewardRules:this.homeworkRewardRules(),today,viewer:{id:viewer.id,name:viewer.name,role:viewer.role,avatar:viewer.avatar,legacy:viewer.legacy},books,logs:this.logs(all.slice(0,logLimit).map(r=>r.id),viewer),rules:this.rules(),stats:{days:new Set(all.map(r=>r.date)).size,minutes:all.reduce((s,r)=>s+r.minutes,0),pages:all.reduce((s,r)=>s+r.end_page-r.start_page+1,0),booksFinished:books.filter(b=>b.finished).length,...streaks(dates,today,links)},growth:{balance:this.balance(),earned:this.earnedSteps(),ledger:(this.db.prepare("SELECT id,date,points,label,kind FROM ledger ORDER BY rowid DESC LIMIT 100").all() as ReadingState["growth"]["ledger"]).map(l=>({...l,label:l.label.replaceAll("积分","小脚步")}))},rewards:this.rewards().filter(r=>isParent(viewer)||r.active),wishes:this.wishes(viewer),redemptions:this.redemptions(viewer),calendar:[...calendar.values()].sort((a,b)=>b.date.localeCompare(a.date)).slice(0,366),reviewBudget:{used:(this.db.prepare("SELECT calls FROM review_budget WHERE day=?").get(today) as {calls:number}|undefined)?.calls||0,limit:20},hasMore:all.length>logLimit};}
 }

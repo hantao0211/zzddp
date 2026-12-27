@@ -2,7 +2,7 @@ import {practiceRewardRules} from "./reward-settings";
 import {randomUUID} from "node:crypto";
 import {BoostRulesSchema,type BoostRules,type BoostCard,type BoostState,type AwardTiming} from "../../domain/boost-cards";
 import {shanghaiDay} from "../../domain/homework";
-import {previousDay} from "../../domain/reading";
+import {continuesReading,previousDay} from "../../domain/reading";
 import {isParent,type Viewer} from "../../domain/accounts";
 import {HomeworkError} from "../homework/store";
 import type {ReadingStore} from "./store";
@@ -31,7 +31,7 @@ export class BoostCards {
   }
   s.db.prepare("INSERT INTO settings VALUES('boost_rules',?) ON CONFLICT(key) DO UPDATE SET value=excluded.value").run(JSON.stringify(rules));s.audit(viewer.id,"boost-rules","growth");return rules;
  });}
- private blocks(days:string[],size:number){const blocks:string[][]=[];let pending:string[]=[];for(const day of days){if(pending.length&&pending.at(-1)!==previousDay(day))pending=[];pending.push(day);if(pending.length===size){blocks.push(pending);pending=[];}}return blocks;}
+ private blocks(days:string[],size:number){const links=this.store.readingLinks(true);const blocks:string[][]=[];let pending:string[]=[];for(const day of days){if(pending.length&&!continuesReading(pending.at(-1)!,day,links))pending=[];pending.push(day);if(pending.length===size){blocks.push(pending);pending=[];}}return blocks;}
  /** Called inside the reading transaction. Consumed dates survive deletion/re-entry. */
  readingChanged(){const rules=this.rules(),s=this.store;if(!rules?.enabled)return;const start=s.db.prepare("SELECT value FROM settings WHERE key='boost_started'").get() as {value:string}|undefined;if(!start)return;
   const spent=new Set((s.db.prepare("SELECT date FROM boost_reading_days").all() as {date:string}[]).map(r=>r.date));const days=s.streakDates(true,true).filter(d=>!spent.has(d));

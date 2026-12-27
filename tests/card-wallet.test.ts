@@ -16,49 +16,128 @@ test("monthly entitlement is free and idempotent; empty boost variants and their
  const types=f.s.wallet.state().types.filter(t=>t.kind==="boost");assert.deepEqual(types.map(t=>[t.hours,t.available]),[[2,1],[4,0],[5,0]]);assert.ok(types[0].cardId);assert.equal(f.s.boosts.state().cards[0].hours,2);
 }finally{f.close();}});
 
-test("viewing, selecting a date or adding an ordinary backfill cannot repair a streak; consuming one card can",()=>{const f=fixture();try{
- f.s.save(f.input(),child);f.time("2028-01-03");f.s.save(f.input(),child);const balance=f.s.balance();f.s.save(f.input("2028-01-02"),child);for(let i=0;i<3;i++)f.s.snapshot(child);assert.equal(f.s.snapshot(child).stats.currentStreak,1);assert.equal(f.s.boosts.state().available,0);assert.equal(f.s.wallet.state().types.find(t=>t.kind==="reading_repair")?.available,1);
- const card=f.card(),result=f.s.wallet.useRepair(card.id,{date:"2028-01-02"},child);assert.equal(result.card.usedOn,"2028-01-02");assert.equal(result.pointsAdded,2);assert.equal(f.s.balance(),balance+2);assert.equal(f.s.snapshot(child).stats.currentStreak,3);assert.equal(f.s.boosts.state().available,1);assert.equal(f.s.wallet.state().types.find(t=>t.kind==="reading_repair")?.available,0);
- assert.equal(f.s.db.prepare("SELECT count(*) AS n FROM eligible_days WHERE date='2028-01-02'").get()!.n,0);assert.equal(f.s.db.prepare("SELECT count(*) AS n FROM logs").get()!.n,3);assert.equal(f.s.db.prepare("SELECT count(*) AS n FROM ledger WHERE event_key='day:2028-01-02'").get()!.n,0);
- assert.equal(f.s.wallet.useRepair(card.id,{date:"2028-01-02"},child).pointsAdded,0);assert.equal(f.s.balance(),balance+2);assert.equal(f.s.boosts.state().available,1);assert.throws(()=>f.s.wallet.useRepair(card.id,{date:"2028-01-01"},child),/已经使用/);
-}finally{f.close();}});
+type Fixture=ReturnType<typeof fixture>;
+const day=(i:number)=>"2028-01-"+String(i).padStart(2,"0");
+function gap(f:Fixture,n=2){
+ for(let i=1;i<=n;i++){f.time(day(i));f.s.save(f.input(),child);}
+ f.time(day(n+2));
+ return {repairCardId:f.card().id,missedDate:day(n+1)};
+}
+function timed(f:Fixture){
+ const input=f.input();
+ f.s.startTimer(input.id,input.bookId,child);
+ f.time(new Date(f.now()+1200000).toISOString());
+ f.s.stopTimer(input.id,input.bookId,child);
+ return input;
+}
 
-test("a virtual repaired day neither fabricates reading metrics nor steals the later real day's base award",()=>{const f=fixture();try{
- const card=f.card();f.s.wallet.useRepair(card.id,{date:f.s.today()},child);let state=f.s.snapshot(child);assert.equal(state.stats.days,0);assert.equal(state.stats.minutes,0);assert.equal(state.stats.currentStreak,1);assert.equal(state.calendar[0].repaired,true);assert.equal(state.logs.length,0);assert.equal(state.books[0].logCount,0);assert.equal(f.s.balance(),0);
- assert.equal(f.s.save(f.input(),child).pointsAdded,1);assert.equal(f.s.save(f.input(),child).pointsAdded,0);state=f.s.snapshot(child);assert.equal(state.stats.days,1);assert.equal(state.stats.minutes,40);assert.equal(state.stats.currentStreak,1);assert.equal(state.calendar[0].repaired,true);
-}finally{f.close();}});
+for(const first of [true,false])test(first?"read first, bind once without rereading":"start from wallet, save reading and link together",()=>{
+ const f=fixture(),s=f.s;
+ try{
+  s.setRules({dailyPoints:1,backfillCounts:false,milestones:[{days:20,points:2}]},parent.id);
+  s.boosts.setRules({enabled:true,readingDays:5,hours:2},parent);
+  const repair=gap(f,19);
+  assert.deepEqual(s.wallet.state().repairPreview,{previousDays:19,missedDate:day(20)});
+  assert.equal(s.snapshot(child).stats.currentStreak,0);
+  const input=timed(f),request={missedDate:repair.missedDate,logId:input.id};
+  assert.equal(f.card().id,repair.repairCardId);
+  if(first){
+   assert.equal(s.save(input,child).log.readingStreak,1);
+   assert.equal(s.wallet.state().repairPreview?.reading?.logId,input.id);
+   assert.equal(s.wallet.useRepair(repair.repairCardId,request,child).pointsAdded,2);
+  }else{
+   assert.equal(s.save({...input,repair},child).pointsAdded,3);
+   assert.equal(s.save({...input,repair},child).pointsAdded,0);
+  }
+  const other=new ReadingStore(f.directory,f.now);
+  try{
+   assert.equal(other.wallet.useRepair(repair.repairCardId,request,parent).pointsAdded,0);
+   assert.throws(()=>other.wallet.useRepair(repair.repairCardId,{...request,logId:randomUUID()},child),/使用过/);
+  }finally{other.close();}
+  const state=s.snapshot(child);
+  assert.equal(state.stats.days,20);assert.equal(state.stats.minutes,400);
+  assert.equal(state.stats.currentStreak,20);assert.equal(state.stats.bestStreak,20);
+  assert.equal(state.logs[0].missedDate,day(20));assert.equal(state.logs[0].readingStreak,20);
+  assert.equal(s.balance(),22);assert.equal(s.boosts.state().available,4);
+  assert.equal(s.wallet.state().repairPreview,undefined);
+  assert.equal(s.hasReadingLog(day(20)),false);
+  const history=s.historyPage(child,{bookId:input.bookId,date:null,offset:0,limit:10,includeRepairs:true});
+  assert.equal(history.total,20);assert.equal(history.linkedRepairCount,1);
+  assert.equal(history.repairCount,0);assert.equal(history.items[0].readingStreak,20);
+  assert.equal(s.save(f.input(),child).log.readingStreak,20);assert.equal(s.balance(),22);
+  f.time(day(22));assert.equal(s.save(f.input(),child).log.readingStreak,21);
+  assert.equal(s.snapshot(child).stats.currentStreak,21);assert.equal(s.boosts.state().available,4);
+ }finally{f.close();}
+});
 
-test("expired cards cannot be used after the Shanghai month boundary; each month gets a fresh non-accumulating entitlement",()=>{const f=fixture();try{
- f.time("2028-01-31T23:59:59.999+08:00");const january=f.card();assert.equal(january.expiresAt,"2028-01-31T16:00:00.000Z");f.time("2028-02-01T00:00:00+08:00");assert.throws(()=>f.s.wallet.useRepair(january.id,{date:"2028-01-30"},child),/过期/);const february=f.card();assert.notEqual(february.id,january.id);assert.equal(f.s.wallet.state().types.find(t=>t.kind==="reading_repair")?.available,1);assert.equal(february.expiresAt,"2028-02-29T16:00:00.000Z");
- f.s.wallet.useRepair(february.id,{date:"2005-06-11"},child);assert.deepEqual(f.s.wallet.state().repairDays,["2005-06-11"]);assert.equal(f.s.balance(),0);assert.equal(f.s.snapshot(child).stats.days,0);assert.equal(repairMonthExpiry("2028-12"),"2028-12-31T16:00:00.000Z");
-}finally{f.close();}});
+test("calendar-only, stale, untimed, unfinished, other day and missing note cannot use a card",()=>{
+ const f=fixture(),s=f.s;
+ try{
+  const repair=gap(f),id=repair.repairCardId;
+  assert.throws(()=>s.wallet.setRules({enabled:true,monthlyCount:12,countRewards:true},child),/家长/);
+  assert.throws(()=>s.wallet.useRepair(id,{date:day(3)},child));
+  const manual=s.save(f.input(),child).log;
+  assert.throws(()=>s.wallet.useRepair(id,{logId:manual.id,missedDate:day(3)},child),/计时/);
+  const input=f.input();
+  s.startTimer(input.id,input.bookId,child);
+  f.time(day(4)+"T10:15:00+08:00");
+  assert.throws(()=>s.save({...input,repair},child),/计时/);
+  s.stopTimer(input.id,input.bookId,child);
+  assert.throws(()=>s.save({...input,repair,summary:" "},child));
+  assert.throws(()=>s.save({...input,repair:{...repair,missedDate:day(5)}},child));
+  assert.equal(s.snapshot(child).stats.currentStreak,1);
+  assert.equal(f.card().id,id);assert.equal(s.wallet.state().repairPreview?.reading,undefined);
+  assert.equal(s.save({...input,repair},child).pointsAdded,2);
+  assert.equal(s.snapshot(child).stats.currentStreak,3);
+  s.removeLog(input.id,{version:1},child);
+  assert.equal(s.snapshot(child).stats.currentStreak,1);
+ }finally{f.close();}
+});
 
-test("future, invalid or already counted days cannot consume a card; child requests cannot override rules",()=>{const f=fixture();try{
- const id=f.card().id;assert.throws(()=>f.s.wallet.setRules({enabled:true,monthlyCount:12,countRewards:true},child),/家长/);for(const date of ["2028-01-02","2028-02-30"])assert.throws(()=>f.s.wallet.useRepair(id,{date},child));assert.throws(()=>f.s.wallet.useRepair(id,{date:f.s.today(),countRewards:true},child));f.s.save(f.input(),child);assert.throws(()=>f.s.wallet.useRepair(id,{date:f.s.today()},child),/已计入/);assert.equal(f.card().id,id);assert.equal(f.s.wallet.state().repairDays.length,0);
-}finally{f.close();}});
+test("month rollover invalidates the old card and allows yesterday's gap across months",()=>{
+ const f=fixture(),s=f.s;
+ try{
+  f.time(day(30));s.save(f.input(),child);const january=f.card();
+  assert.equal(january.expiresAt,"2028-01-31T16:00:00.000Z");
+  f.time("2028-02-01T00:00:00+08:00");
+  const february=f.card();assert.equal(february.expiresAt,repairMonthExpiry("2028-02"));
+  const logId=s.save(timed(f),child).log.id,request={logId,missedDate:day(31)};
+  assert.throws(()=>s.wallet.useRepair(january.id,request,child),/过期/);
+  assert.equal(s.wallet.useRepair(february.id,request,child).readingStreak,2);
+ }finally{f.close();}
+});
 
-test("cross-connection reuse is idempotent and cannot apply the same card to another day",()=>{const f=fixture();let other:ReadingStore|undefined;try{
- const id=f.card().id;other=new ReadingStore(f.directory,f.now);const date="2027-12-30";f.s.wallet.useRepair(id,{date},child);assert.equal(other.wallet.useRepair(id,{date},parent).pointsAdded,0);assert.throws(()=>other!.wallet.useRepair(id,{date:"2027-12-29"},parent),/已经使用/);assert.deepEqual(other.wallet.state().repairDays,[date]);assert.equal(other.db.prepare("select count(*) AS n from reading_repair_cards").get()!.n,1);
-}finally{other?.close();f.close();}});
+test("gift failure rolls back the new diary, link, receipt and card, leaving the timer retryable",()=>{
+ const f=fixture(),s=f.s;
+ try{
+  const repair=gap(f),input=timed(f);
+  s.db.exec("CREATE TRIGGER reject_card BEFORE INSERT ON boost_cards BEGIN SELECT RAISE(ABORT,'gift failed'); END");
+  assert.throws(()=>s.save({...input,repair},child),/gift failed/);
+  assert.equal(f.card().id,repair.repairCardId);assert.equal(s.balance(),2);
+  assert.equal(s.hasReadingLog(day(4)),false);
+  s.db.exec("DROP TRIGGER reject_card");s.save({...input,repair},child);
+  assert.equal(s.balance(),5);assert.equal(s.boosts.state().available,1);
+ }finally{f.close();}
+});
 
-test("failure after consumption rolls back the card, virtual day, streak award and gift together",()=>{const f=fixture();try{
- f.s.save(f.input(),child);f.time("2028-01-03");f.s.save(f.input(),child);const id=f.card().id,balance=f.s.balance();f.s.db.exec("CREATE TRIGGER reject_card BEFORE INSERT ON boost_cards BEGIN SELECT RAISE(ABORT,'gift failure'); END;");assert.throws(()=>f.s.wallet.useRepair(id,{date:"2028-01-02"},child),/gift failure/);assert.equal(f.card().id,id);assert.equal(f.s.wallet.state().repairDays.length,0);assert.equal(f.s.balance(),balance);assert.equal(f.s.snapshot(child).stats.currentStreak,1);
- f.s.db.exec("DROP TRIGGER reject_card");f.s.wallet.useRepair(id,{date:"2028-01-02"},child);assert.equal(f.s.balance(),balance+2);assert.equal(f.s.boosts.state().available,1);
-}finally{f.close();}});
+test("a streak-only card retains its terms after settings change",()=>{
+ const f=fixture(),s=f.s;
+ try{
+  s.wallet.setRules({enabled:true,monthlyCount:1,countRewards:false},parent);
+  const repair=gap(f);
+  s.wallet.setRules({enabled:true,monthlyCount:1,countRewards:true},parent);
+  assert.equal(s.save({...timed(f),repair},child).log.readingStreak,3);
+  assert.equal(s.balance(),3);assert.equal(s.boosts.state().available,0);
+ }finally{f.close();}
+});
 
-test("joining already rewarded runs does not pay the same continuous milestone again",()=>{const f=fixture();try{
- for(const day of ["2028-01-01","2028-01-02","2028-01-04","2028-01-05","2028-01-06"]){f.time(day);f.s.save(f.input(),child);}assert.equal(f.s.balance(),7);const before=f.s.balance();f.s.wallet.useRepair(f.card().id,{date:"2028-01-03"},child);assert.equal(f.s.balance(),before);assert.equal(f.s.snapshot(child).stats.currentStreak,6);assert.equal(f.s.db.prepare("SELECT count(*) AS n FROM ledger WHERE event_key LIKE 'streak:%:3'").get()!.n,1);
-}finally{f.close();}});
-
-test("repair never earns acceleration, even if a resulting milestone is granted during an active window",()=>{const f=fixture();try{
- for(const day of ["2028-01-01","2028-01-02","2028-01-03","2028-01-05","2028-01-06"]){f.time(day);f.s.save(f.input(),child);}f.s.boosts.activate(f.s.boosts.state().cards[0].id,child);f.s.setRules({dailyPoints:1,backfillCounts:false,milestones:[{days:5,points:3}]},parent.id);const before=f.s.balance();const result=f.s.wallet.useRepair(f.card().id,{date:"2028-01-04"},child);assert.equal(result.pointsAdded,3);assert.equal(f.s.balance(),before+3);assert.equal(f.s.db.prepare("SELECT count(*) AS n FROM boost_awards").get()!.n,0);assert.equal(f.s.boosts.state().available,1);
-}finally{f.close();}});
-
-test("per-card reward promises survive a settings change; optional streak-only cards do not generate points or boost gifts",()=>{const f=fixture();try{
- f.s.wallet.setRules({enabled:true,monthlyCount:1,countRewards:false},parent);const card=f.card();assert.equal(card.countRewards,false);f.s.wallet.setRules({enabled:true,monthlyCount:1,countRewards:true},parent);assert.equal(f.card().countRewards,false);
- f.s.save(f.input(),child);f.time("2028-01-03");f.s.save(f.input(),child);const before=f.s.balance();f.s.wallet.useRepair(card.id,{date:"2028-01-02"},child);assert.equal(f.s.balance(),before);assert.equal(f.s.snapshot(child).stats.currentStreak,3);assert.equal(f.s.boosts.state().available,0);
-}finally{f.close();}});
-
-test("repairing a distant date cannot retroactively reward unrelated reading runs under changed rules",()=>{const f=fixture();try{
- for(const day of ["2028-01-01","2028-01-02","2028-01-03"]){f.time(day);f.s.save(f.input(),child);}f.s.setRules({dailyPoints:1,backfillCounts:false,milestones:[{days:2,points:50}]},parent.id);const balance=f.s.balance();const result=f.s.wallet.useRepair(f.card().id,{date:"2005-06-11"},child);assert.equal(result.pointsAdded,0);assert.equal(f.s.balance(),balance);
-}finally{f.close();}});
+test("direct repair grants a milestone once without retroactive acceleration",()=>{
+ const f=fixture(),s=f.s;
+ try{
+  const repair=gap(f,3),input=timed(f);
+  s.save(input,child);s.boosts.activate(s.boosts.state().cards[0].id,child);
+  s.setRules({dailyPoints:1,backfillCounts:false,milestones:[{days:4,points:3}]},parent.id);
+  const before=s.balance();s.wallet.useRepair(repair.repairCardId,{logId:input.id,missedDate:day(4)},child);
+  assert.equal(s.balance(),before+3);assert.equal(s.db.prepare("SELECT count(*) AS n FROM boost_awards").get()!.n,0);
+ }finally{f.close();}
+});

@@ -310,8 +310,8 @@ test("history streaks span books and pages, deduplicate a day and follow verifie
  for(const day of [18,19,20]){f.setTime(`2026-11-${day}T10:00:00+08:00`);const input={...f.input(),bookId:day===20?other.id:f.book.id};ids.push(f.store.save(input,child).log.id);}
  assert.equal(f.store.log(ids[2],child).bookStreak,1);assert.equal(f.store.log(ids[2],child).readingStreak,3);assert.equal(f.store.snapshot(child,1).logs[0].readingStreak,3);
  const duplicate=f.store.save({...f.input(),bookId:other.id,separateSession:true},child).log;assert.equal(duplicate.readingStreak,3);
- f.setTime("2026-11-22T10:00:00+08:00");const last=f.store.save(f.input(),child).log;assert.equal(last.readingStreak,1);
- f.store.wallet.setRules({enabled:true,monthlyCount:1,countRewards:true},parent);const card=f.store.wallet.state().repairCards[0];f.store.wallet.useRepair(card.id,{date:"2026-11-21"},parent);assert.equal(f.store.log(last.id,child).readingStreak,5);assert.equal(f.store.log(ids[0],child).readingStreak,1);
+ f.setTime("2026-11-22T10:00:00+08:00");const draft=f.input();f.store.startTimer(draft.id,draft.bookId,child);f.setTime("2026-11-22T10:20:00+08:00");f.store.stopTimer(draft.id,draft.bookId,child);const last=f.store.save(draft,child).log;assert.equal(last.readingStreak,1);
+ f.store.wallet.setRules({enabled:true,monthlyCount:1,countRewards:true},parent);const card=f.store.wallet.state().repairCards[0];f.store.wallet.useRepair(card.id,{missedDate:"2026-11-21",logId:last.id},parent);assert.equal(f.store.log(last.id,child).readingStreak,4);assert.equal(f.store.log(ids[0],child).readingStreak,1);
  }finally{f.cleanup();}});
 
 test("volumes can share a set ISBN and retries return only the matching volume",()=>{
@@ -333,7 +333,7 @@ test("volumes can share a set ISBN and retries return only the matching volume",
  }finally{f.cleanup();}
 });
 
-test("history inserts a spent repair on day 20 before paging and keeps the diary and stats unchanged",()=>{
+test("legacy history inserts a spent repair on day 20 before paging and keeps the diary and stats unchanged",()=>{
  const f=fixture();
  try{
   const s=f.store;
@@ -347,7 +347,8 @@ test("history inserts a spent repair on day 20 before paging and keeps the diary
   const card=s.wallet.state().repairCards[0];
   assert.equal(page().repairCount,0);
   const date="2026-11-20",usedAt=s.time();
-  s.wallet.useRepair(card.id,{date},child);s.wallet.useRepair(card.id,{date},child);
+  s.db.prepare("INSERT INTO reading_repair_days VALUES(?,?,0,?)").run(date,card.id,usedAt);
+  s.db.prepare("UPDATE reading_repair_cards SET used_on=?,used_at=? WHERE id=?").run(date,usedAt,card.id);
   const before=s.snapshot(child),balance=s.balance();
   const all=page();
   assert.equal(all.total,21);assert.equal(all.repairCount,1);
