@@ -1,1 +1,6 @@
 .header,.pages{display:flex;align-items:center;justify-content:space-between;gap:8px;margin:14px 0}.header button{display:inline-flex;gap:5px;align-items:center}.pages{flex-wrap:wrap;justify-content:center;padding-top:10px;border-top:1px solid var(--border)}.pages button{display:inline-flex;gap:3px;align-items:center;min-height:42px;padding:8px 10px}.pages span{font-size:13px;white-space:nowrap;min-width:70px;text-align:center}
+div.receipt{display:grid;grid-template-columns:minmax(0,1fr) auto;align-items:center;gap:3px 8px;padding:12px 0;font-variant-numeric:tabular-nums}
+.receipt b{overflow-wrap:anywhere;font-size:15px}
+.receipt strong{white-space:nowrap}
+.receipt strong[data-refund="true"] :global(.reading-token){color:var(--theme-green-text,#315f4a)}
+.receipt time,.receipt small{grid-column:1/-1;font-size:13px;color:var(--theme-muted,#705e63);line-height:1.6}

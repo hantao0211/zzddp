@@ -1,5 +1,7 @@
 "use client";
 import {useRewardTimers,availableUse,RewardTimerBadge,RewardTimerControls,RewardUseDialog} from "./reward-use-timer";
+import {completedAt,repeatPurchase} from "@/domain/reward-timer";
+import timerStyles from "./reward-use-timer.module.css";
 import {RewardOrderSettings} from "./reward-order-settings";
 import { NumberInput } from "./number-input";
 import { CollectionViewSwitch, useCollectionView } from "./collection-view";
@@ -34,7 +36,10 @@ function TierQuote({reward,amount}:{reward:Reward;amount:number}){
   <small>不足一档按比例算，每月累计向上取整。分次买不多扣，取消后按剩余金额重算。</small>
  </div>;
 }
-function Exchange({reward:r,data,refresh,close}:Props&{reward:Reward;close:()=>void}){
+function Exchange({reward:r,data,refresh,close,timers}:Props&{reward:Reward;close:()=>void;timers:ReturnType<typeof useRewardTimers>}){
+ const prior=r.durationMinutes?repeatPurchase(timers.items,r.id,timers.now):null;
+ const [confirmed,setConfirmed]=useState("");
+ const needsConfirmation=prior&&confirmed!==prior.confirmation;
  const ref=useRef<HTMLDialogElement>(null),[amount,setAmount]=useState(""),[busy,setBusy]=useState(false),[error,setError]=useState("");
  const request=useRef<{id:string;amountCents?:number}|null>(null),[history,setHistory]=useState<RewardContract[]|null>(null);
  const [loadingHistory,setLoadingHistory]=useState(false);
@@ -60,13 +65,13 @@ function Exchange({reward:r,data,refresh,close}:Props&{reward:Reward;close:()=>v
  useEffect(()=>{ref.current?.showModal();return()=>ref.current?.close();},[]);
  async function submit(event:React.FormEvent<HTMLFormElement>){
   event.preventDefault();
-  if(busy||unavailable)return;
+  if(busy||unavailable||needsConfirmation)return;
   setBusy(true);
   setError("");
   try{
    const cents=shopping?amountCents:undefined;
    if(!request.current||request.current.amountCents!==cents)request.current={id:crypto.randomUUID(),...(cents===undefined?{}:{amountCents:cents})};
-   await call("redemptions",{...request.current,rewardId:r.id,...(r.tiers?{expectedCost:cost}:{}),...(r.revision?{revision:r.revision}:{}),...(r.redemptionQuote?{quote:r.redemptionQuote}:{})});
+   await call("redemptions",{...request.current,rewardId:r.id,...(prior?{repeatOf:prior.confirmation}:{}),...(r.tiers?{expectedCost:cost}:{}),...(r.revision?{revision:r.revision}:{}),...(r.redemptionQuote?{quote:r.redemptionQuote}:{})});
    await refresh("兑换申请已提交，等待家长确认。");
    close();
   }catch(e){setError(message(e));}finally{setBusy(false);}
@@ -109,9 +114,16 @@ function Exchange({reward:r,data,refresh,close}:Props&{reward:Reward;close:()=>v
      {!!r.version&&<small className="reading-muted">已兑换的奖励按申请时的约定兑现。</small>}
     </div>
    </div>
+    {prior&&<div className={timerStyles.repeat}>
+     <strong>{prior.end?`今天 ${redemptionTime(prior.end).split(" ").pop()} 已用完`:`已有一笔${({waiting:"待批准",ready:"待使用",running:"使用中",paused:"已暂停",finished:"已用完"})[prior.state]}`}</strong>
+     <p>{prior.record.cost?`已扣 ${prior.record.cost} 个小脚步。`:"上一笔免费。"}{prior.end?"无需补扣。":"可以返回查看原记录。"}</p>
+     {!unavailable&&<label><input type="checkbox" checked={!needsConfirmation} disabled={busy} onChange={e=>setConfirmed(e.target.checked?prior.confirmation:"")}/>
+       <span>再兑 {r.durationMinutes} 分钟，{cost?`另扣 ${cost} 步`:"使用 1 次赠送名额"}</span>
+     </label>}
+    </div>}
     <div className="exchange-actions">
-     <button type="submit" className="button primary" disabled={busy||!!unavailable} aria-describedby={!busy&&unavailable?"exchange-blocked-reason":undefined}>
-      {busy?"正在申请…":!shopping&&cost===0&&!restriction?"免费兑换本次":!shopping?`${cost} 个小脚步兑换`:r.tiers&&quoted?`确认兑换 · ${cost} 步`:"确认申请兑换"}
+     <button type="submit" className="button primary" disabled={busy||!!unavailable||!!needsConfirmation} aria-describedby={!busy&&unavailable?"exchange-blocked-reason":undefined}>
+      {busy?"正在申请…":prior?"确认再兑换":!shopping&&cost===0&&!restriction?"免费兑换本次":!shopping?`${cost} 个小脚步兑换`:r.tiers&&quoted?`确认兑换 · ${cost} 步`:"确认申请兑换"}
      </button>
      {!!r.version&&<button type="button" className="button primary plum-action" onClick={openHistory} disabled={loadingHistory||busy} aria-busy={loadingHistory}>
       <History size={17} aria-hidden="true"/>{loadingHistory?"正在读取记录…":"查看约定与更正记录"}
@@ -124,7 +136,7 @@ function Exchange({reward:r,data,refresh,close}:Props&{reward:Reward;close:()=>v
 export function FamilyRewardShop({data,refresh}:Props) {
  const [selected,setSelected]=useState<Reward|null>(null),[useRewardId,setUseRewardId]=useState<string|null>(null);
  const timers=useRewardTimers(data.redemptions,data.viewer.id);
- const uses=timers.items.filter(availableUse);
+ const uses=timers.items.filter(r=>availableUse(r)&&!completedAt(r,timers.now));
  const layout=useCollectionView("shop",data.viewer.id,"grid");
  const rewards=data.rewards.filter(r=>r.active&&!rewardExpired(r,data.today));
  return <section className="card" id="family-reward-shop">
@@ -136,11 +148,12 @@ export function FamilyRewardShop({data,refresh}:Props) {
   <div className={layout.view==="grid"?"reading-rewards mall-grid":"journal-item-list shop-list"}>{rewards.map(r=>{
    const status=blocked(r,data);
    const currentUses=uses.filter(item=>item.rewardId===r.id),currentUse=currentUses.find(item=>item.timer?.state==="running")||currentUses.find(item=>item.timer?.state==="paused")||currentUses[0];
+   const recent=r.durationMinutes?repeatPurchase(timers.items,r.id,timers.now):null;
    const amount=r.kind==="shopping" ? `本月剩余${money(r.usage?.remainingCents??r.monthlyBudgetCents??0)}元` : r.valueCents ? `最高${money(r.valueCents)}元` : null;
    const tier=r.tiers?Math.min(Math.floor(r.usage.groupCents/r.tiers.widthCents),r.tiers.steps.length-1):0;
    const priceLabel=r.tiers?`第${tier+1}档`:r.kind==="shopping" ? `每${money(r.rateCents||200)}元` : "每次";
    const priceSteps=r.tiers?r.tiers.steps[tier]:r.kind==="shopping" ? 1 : r.cost;
-   return <article key={r.id}><button className="mall-item journal-tile" aria-label={`查看${r.title}详情`} aria-describedby={`mall-price-${r.id} mall-terms-${r.id} mall-date-${r.id}`} onClick={()=>currentUse?setUseRewardId(r.id):setSelected(r)}>
+   return <article key={r.id}><button className="mall-item journal-tile" aria-label={`查看${r.title}详情`} aria-describedby={`mall-price-${r.id} mall-terms-${r.id} mall-date-${r.id}`} onClick={()=>currentUse||recent?setUseRewardId(r.id):setSelected(r)}>
     <span className="mall-item-heading journal-tile-heading"><span className="mall-item-icon journal-tile-icon"><RewardIcon icon={r.icon} title={r.title}/></span><h3 className="journal-tile-title">{r.title}</h3></span>
     <strong className="journal-tile-value mall-price" aria-hidden="true">
      <span className="mall-price-label">{priceLabel}</span><span className="reading-token"><Footprints size={18}/><span>×{priceSteps}</span></span>
@@ -156,14 +169,14 @@ export function FamilyRewardShop({data,refresh}:Props) {
      {r.description && <span className="reward-description-preview">{r.description}</span>}
      {status && <small className="mall-availability">{status}</small>}
     </span>
-    <span className="mall-item-footer"><span id={`mall-date-${r.id}`}>{currentUse?<><RewardTimerBadge record={currentUse} now={timers.now}/>{currentUses.length>1&&<small> · 共{currentUses.length}笔</small>}</>:r.expiresOn
+    <span className="mall-item-footer"><span id={`mall-date-${r.id}`}>{currentUse?<><RewardTimerBadge record={currentUse} now={timers.now}/>{currentUses.length>1&&<small> · 共{currentUses.length}笔</small>}</>:recent?<small>{recent.end?"今天已用完 · 查看记录":"已有申请 · 查看记录"}</small>:r.expiresOn
      ? <>申请截止 <time dateTime={r.expiresOn}>{offerDate(r.expiresOn)}</time></>
      : "长期有效"}</span><ChevronRight size={15} aria-hidden="true"/></span>
    </button></article>;
   })}</div>
   {!rewards.length&&<p className="reading-muted">暂时没有可申请的奖励，可以先许个愿，和家长商量。</p>}
-  {useRewardId&&<RewardUseDialog title={data.rewards.find(r=>r.id===useRewardId)?.title||timers.items.find(r=>r.rewardId===useRewardId)?.rewardTitle||"兑换使用"} records={timers.items.filter(r=>r.rewardId===useRewardId&&r.timer&&r.timer.state!=="waiting")} feed={timers} refresh={refresh} close={()=>setUseRewardId(null)} exchange={rewards.some(r=>r.id===useRewardId)?()=>{setSelected(rewards.find(r=>r.id===useRewardId)!);setUseRewardId(null);}:undefined}/>}
-  {selected&&<Exchange reward={selected} data={data} refresh={refresh} close={()=>setSelected(null)}/>}
+  {useRewardId&&<RewardUseDialog title={data.rewards.find(r=>r.id===useRewardId)?.title||timers.items.find(r=>r.rewardId===useRewardId)?.rewardTitle||"兑换使用"} records={timers.items.filter(r=>r.rewardId===useRewardId&&r.timer)} feed={timers} refresh={refresh} close={()=>setUseRewardId(null)} exchange={rewards.some(r=>r.id===useRewardId)?()=>{setSelected(rewards.find(r=>r.id===useRewardId)!);setUseRewardId(null);}:undefined}/>}
+  {selected&&<Exchange reward={selected} timers={timers} data={data} refresh={refresh} close={()=>setSelected(null)}/>}
  </section>;
 }
 
@@ -200,7 +213,7 @@ export function RedemptionHistory({data,refresh,manage=false}:Props&{manage?:boo
            <strong>{r.rewardTitle}</strong>
            <span className="redemption-status">{r.timer?<RewardTimerBadge record={r} now={timers.now}/>:statusText[r.status]}</span>
            <span className="redemption-meta">
-             {r.giftMonth?<span>{r.giftMonth} 赠送</span>:<StepAmount value={r.cost}/>}
+             {r.refundedPoints!=null?<span>已返还 {r.refundedPoints} 个小脚步</span>:r.giftMonth?<span>{r.giftMonth} 赠送</span>:<StepAmount value={r.cost}/>}
              <span>{activeDeadline ? "使用截止 "+offerDate(activeDeadline) : "申请于 "+applied}</span>
            </span>
            <ChevronRight className="redemption-chevron" size={16} aria-hidden="true"/>

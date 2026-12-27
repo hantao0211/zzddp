@@ -9,3 +9,7 @@
 .sound p{font-size:13px;line-height:1.6;margin:8px 0}
 .sound button{min-height:44px;display:inline-flex;align-items:center;gap:6px;flex-wrap:wrap;text-align:left}
 .actions[data-pair="true"] > button {flex:1 1 0;min-width:0;padding-inline:6px}
+.repeat{margin:12px 0;padding:12px;border-radius:12px;background:var(--theme-surface-alt,#f6eddf);font-size:14px;line-height:1.55}
+.repeat p{margin:4px 0}
+div.repeat label{display:flex;flex-direction:row;margin:0;align-items:center;min-height:44px;gap:9px;font-weight:650;color:var(--theme-rose-text)}
+div.repeat label input[type="checkbox"]{width:18px;height:18px;flex:none;margin:0}

@@ -1,3 +1,4 @@
+import {repeatPurchase} from "../../domain/reward-timer";
 import {RewardTimers} from "./reward-timers";
 import {defaultRewardIcon,RewardIconInputSchema} from "../../domain/reward-icons";
 import { createHash,randomUUID } from "node:crypto";
@@ -122,6 +123,10 @@ export class FamilyShop {
   if(!r.legacy&&input.revision!==r.revision)throw new HomeworkError(409,"商品已有新一期，请先查看本期价格再申请。小脚步没有扣除。");
   if(r.tiers&&input.quote!==r.redemptionQuote)throw new HomeworkError(409,"本月购物额度或计价已变化，请刷新商城后重新确认。小脚步没有扣除。");
   if(r.monthlyFreeCount>0&&input.quote!==r.redemptionQuote)throw new HomeworkError(409,"本月赠送名额或价格有更新，请关闭后刷新商城，重新确认。小脚步没有扣除。");
+  if(r.durationMinutes){
+   const prior=repeatPurchase(this.readRedemptions(viewer,r.id),r.id,s.now());
+   if(input.repeatOf!==prior?.confirmation)throw new HomeworkError(409,"这项奖励的使用记录已变化。请刷新商城，核对上一笔后再兑换。本次没有扣小脚步。");
+  }
   if(r.monthLimit!==null&&r.usage.monthCount>=r.monthLimit)throw new HomeworkError(409,"本月这项奖励的名额已用完，下个月还可以再期待。");
   if(r.yearLimit!==null&&r.usage.yearCount>=r.yearLimit)throw new HomeworkError(409,"今年这项奖励的名额已用完，小脚步可以留给其他心愿。");
   const amount=r.kind==="shopping"?input.amountCents:0;
@@ -165,5 +170,18 @@ export class FamilyShop {
    s.audit(actor,"reward:"+status,id);
   }return{saved:true};
  });}
- redemptions(viewer?:Viewer):Redemption[]{this.expire();const s=this.store;return(s.db.prepare("SELECT r.* FROM redemptions r LEFT JOIN reward_use_timers t ON t.redemption_id=r.id WHERE r.id IN (SELECT id FROM redemptions ORDER BY rowid DESC LIMIT 100) OR r.status IN ('pending','approved') OR (t.remaining_ms>0 AND (t.running_since IS NULL OR julianday(t.running_since)+t.remaining_ms/86400000.0>julianday(?))) ORDER BY r.rowid DESC").all(s.time()) as RedemptionRow[]).map(r=>{const c=s.db.prepare("SELECT * FROM redemption_contracts WHERE redemption_id=?").get(r.id) as ContractRow|undefined;const snapshot=c?JSON.parse(c.data) as RewardContract:null;return{id:r.id,rewardId:r.reward_id,timer:this.timers.view(r.id,viewer),rewardTitle:r.reward_title,cost:r.cost,status:r.status,createdAt:r.created_at,updatedAt:r.updated_at,...(c&&snapshot?{description:snapshot.description,durationMinutes:snapshot.durationMinutes??null,version:c.version,kind:snapshot.kind,amountCents:c.amount_cents,valueCents:snapshot.valueCents,useDays:snapshot.useDays,useUntil:c.use_until,...(snapshot.giftMonth?{giftMonth:snapshot.giftMonth}:{}),refundedPoints:c.refunded_points??undefined}:{})};});}
+ redemptions(viewer?:Viewer){this.expire();return this.readRedemptions(viewer);}
+ private readRedemptions(viewer?:Viewer,rewardId?:string):Redemption[]{
+  const s=this.store;
+  // Include today's completions even when their original purchases have aged out.
+  // During checkout this read runs inside the debit transaction, without expiring twice.
+  const rows=s.db.prepare(`SELECT r.* FROM redemptions r LEFT JOIN reward_use_timers t ON t.redemption_id=r.id
+   WHERE (? IS NULL OR r.reward_id=?) AND (
+    r.id IN (SELECT id FROM redemptions ORDER BY rowid DESC LIMIT 100)
+    OR r.status IN ('pending','approved')
+    OR (t.running_since IS NULL AND (t.remaining_ms>0 OR (t.remaining_ms=0 AND r.updated_at>=?)))
+    OR julianday(t.running_since)+t.remaining_ms/86400000.0>=julianday(?)
+   ) ORDER BY r.rowid DESC`);
+  const midnight=new Date(s.today()+"T00:00:00+08:00").toISOString();
+  return (rows.all(rewardId??null,rewardId??null,midnight,midnight) as RedemptionRow[]).map(r=>{const c=s.db.prepare("SELECT * FROM redemption_contracts WHERE redemption_id=?").get(r.id) as ContractRow|undefined;const snapshot=c?JSON.parse(c.data) as RewardContract:null;return{id:r.id,rewardId:r.reward_id,timer:this.timers.view(r.id,viewer),rewardTitle:r.reward_title,cost:r.cost,status:r.status,createdAt:r.created_at,updatedAt:r.updated_at,...(c&&snapshot?{description:snapshot.description,durationMinutes:snapshot.durationMinutes??null,version:c.version,kind:snapshot.kind,amountCents:c.amount_cents,valueCents:snapshot.valueCents,useDays:snapshot.useDays,useUntil:c.use_until,...(snapshot.giftMonth?{giftMonth:snapshot.giftMonth}:{}),refundedPoints:c.refunded_points??undefined}:{})};});}
 }

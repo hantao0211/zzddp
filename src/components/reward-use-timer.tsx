@@ -2,7 +2,7 @@
 import {useCallback,useEffect,useRef,useState} from "react";
 import {Clock3,Pause,Play,X} from "lucide-react";
 import type {Redemption} from "@/domain/reading";
-import {rewardTimerLabel,rewardTimerRemaining,type RewardTimerAction,type RewardTimerView} from "@/domain/reward-timer";
+import {completedAt,repeatPurchase,rewardTimerLabel,rewardTimerRemaining,type RewardTimerAction,type RewardTimerView} from "@/domain/reward-timer";
 import {redemptionTime} from "./reward-terms";
 import {accountRequest} from "./account-login";
 import {RewardTimerSoundSettings,rewardTimerChanged} from "./reward-timer-alert";
@@ -16,7 +16,7 @@ export function useRewardTimers(initial:Redemption[],viewerId:string){
  useEffect(()=>{sequence.current++;accept(initial.filter(r=>r.durationMinutes||r.timer));},[initial,viewerId,accept]);
  const reload=useCallback(async()=>{const serial=++sequence.current;try{const result=await accountRequest("reading/reward-timers",undefined,"GET");if(alive.current&&serial===sequence.current)accept(result.items);}catch(e){if(alive.current&&serial===sequence.current)setSyncError("暂时无法同步计时，请联网刷新后再操作。");throw e;}},[accept]);
  useEffect(()=>{alive.current=true;const tick=setInterval(()=>setNow(clock.current.server+Math.max(0,Date.now()-clock.current.client)),1000);const update=()=>{if(document.visibilityState!=="hidden")void reload().catch(()=>{});};const poll=setInterval(update,15000);update();document.addEventListener("visibilitychange",update);window.addEventListener("online",update);return()=>{alive.current=false;sequence.current++;clearInterval(tick);clearInterval(poll);document.removeEventListener("visibilitychange",update);window.removeEventListener("online",update);};},[reload,viewerId]);
- const apply=useCallback((id:string,timer:RewardTimerView|null)=>{sequence.current++;setItems(rows=>rows.map(r=>r.id===id?{...r,timer,status:timer&&["running","paused","finished"].includes(timer.state)?"fulfilled":r.status}:r));if(timer){clock.current={server:Date.parse(timer.observedAt),client:Date.now()};setNow(clock.current.server);}setSyncError("");},[]);
+ const apply=useCallback((id:string,timer:RewardTimerView|null)=>{sequence.current++;setItems(rows=>rows.map(r=>r.id===id?{...r,timer,...(timer?.finishedByParent?{updatedAt:timer.observedAt}:{}),status:timer&&["running","paused","finished"].includes(timer.state)?"fulfilled":r.status}:r));if(timer){clock.current={server:Date.parse(timer.observedAt),client:Date.now()};setNow(clock.current.server);}setSyncError("");},[]);
  return{items,now,reload,apply,syncError};
 }
 export type TimerFeed=ReturnType<typeof useRewardTimers>;
@@ -26,6 +26,7 @@ export function RewardTimerControls({record:r,feed,refresh}:{record:Redemption;f
  const [busy,setBusy]=useState(false),[error,setError]=useState(""),[confirmStart,setConfirmStart]=useState(false),lock=useRef(false),request=useRef<RewardTimerAction|null>(null);
  const t=r.timer;if(!t)return null;
  const finished=t.state==="finished"||rewardTimerRemaining(t,feed.now)<=0;
+ const end=completedAt(r,feed.now);
  async function change(action:RewardTimerAction["action"]){
   if(lock.current||!t)return;lock.current=true;setBusy(true);setError("");
   if(!request.current||request.current.action!==action||request.current.version!==t.version)request.current={requestId:crypto.randomUUID(),action,version:t.version};
@@ -35,7 +36,7 @@ export function RewardTimerControls({record:r,feed,refresh}:{record:Redemption;f
  }
  return <section className={styles.panel} aria-label={`${r.rewardTitle}使用计时`}>
   <strong className={styles.countdown} role="timer" aria-live="off">{rewardTimerLabel(t,feed.now)}</strong>
-  {t.finishedByParent?<p className="reading-muted">家长已补记，本次兑换已完成。</p>:<p className="reading-muted">本次时长 {t.durationMinutes} 分钟。{t.state==="waiting"?"批准前不计时。":t.state==="ready"?"开始使用后才计时；可暂停，继续时接着计时。":finished?"本次时间已用完。":t.state==="paused"?"剩余时间已保存；点继续计时后接着使用。":"关页面不会暂停；需要休息时请点暂停。"}</p>}
+  {finished?<p className="reading-muted">{end&&redemptionTime(end)} {t.finishedByParent?"家长补记":"计时结束"} · 已用满 {t.durationMinutes} 分钟。{r.cost===0?"本次免费。":`申请时已扣 ${r.cost} 个小脚步，无需再扣。`}</p>:<p className="reading-muted">本次时长 {t.durationMinutes} 分钟。{t.state==="waiting"?"批准前不计时。":t.state==="ready"?"开始使用后才计时；可暂停，继续时接着计时。":t.state==="paused"?"剩余时间已保存；点继续计时后接着使用。":"关页面不会暂停；需要休息时请点暂停。"}</p>}
   {!finished&&t.state!=="waiting"&&<RewardTimerSoundSettings/>}
   {r.useUntil&&t.state==="ready"&&<p className="reading-muted">请在 {r.useUntil}（含当天）前开始使用。</p>}
   {feed.syncError&&<p className="form-error" role="status">{feed.syncError}<button className="text-button" disabled={busy} onClick={()=>void feed.reload().catch(()=>{})}>刷新计时</button></p>}
@@ -53,9 +54,16 @@ export function RewardTimerControls({record:r,feed,refresh}:{record:Redemption;f
 }
 export function RewardUseDialog({title,records,feed,refresh,close,exchange}:{title:string;records:Redemption[];feed:TimerFeed;refresh:(message:string)=>Promise<void>;close:()=>void;exchange?:()=>void}){
  const ref=useRef<HTMLDialogElement>(null);useEffect(()=>{ref.current?.showModal();return()=>ref.current?.close();},[]);
+ const current:Redemption[]=[],older:Redemption[]=[];
+ for(const r of records){
+  if(r.rewardId&&!repeatPurchase([r],r.rewardId,feed.now))older.push(r);
+  else current.push(r);
+ }
+ const renderRecord=(r:Redemption)=><div key={r.id}><p className="reading-muted">申请于 {redemptionTime(r.createdAt)} · {r.cost===0?"本次免费":`${r.cost}个小脚步`}</p><RewardTimerControls record={r} feed={feed} refresh={refresh}/></div>;
  return <dialog ref={ref} className="reading-dialog" aria-label={`${title}使用详情`} onCancel={e=>{e.preventDefault();close();}}><header><h2><Clock3 size={20}/>{title}</h2><button className="icon-button" aria-label="关闭使用详情" onClick={close}><X/></button></header><div className="reading-dialog-body">
-  {records.map(r=><div key={r.id}><p className="reading-muted">申请于 {redemptionTime(r.createdAt)} · {r.cost===0?"本次免费":`${r.cost}个小脚步`}</p><RewardTimerControls record={r} feed={feed} refresh={refresh}/></div>)}
+  {current.map(renderRecord)}
+  {!!older.length&&<details><summary>以前的使用记录 · {older.length} 笔</summary>{older.map(renderRecord)}</details>}
   {!records.length&&<p>本次使用状态已更新，请查看兑换记录。</p>}
-  {exchange&&<button className="text-button" onClick={exchange}>查看商品约定／再次兑换</button>}
+  {exchange&&<button className="text-button" onClick={exchange}>查看约定或再兑换一次</button>}
  </div></dialog>;
 }
