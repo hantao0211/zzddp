@@ -38,7 +38,7 @@ export type InterruptedGrading = {
 };
 export type GradingBatchView = { interrupted?: InterruptedGrading; ruleUses?: {id:string;trigger:string;quote:string;sourceDate:string}[]; taskIds?: string[]; rulesChanged?: boolean; reviewVersions?: Record<string,string>; previews?: Record<string, import("./grade-review").GradePreview>; readings?: Record<string, GradingReading[]>; failure?: GradingFailure | null; attempts?: number; retryAllowed?: boolean; id: string; title: string; subject: string; status: string; note: string; primaryPageId: string; result: GradingResult | null };
 export type MistakeProvenance =
-  | { kind: "assignment" | "practice" | "exam"; title: string }
+  | { kind: "assignment" | "practice" | "exam" | "family"; title: string }
   | { kind: "unmatched"; title?: string };
 export type MistakeView = { reviewed?:boolean; reviewAgain?:boolean; reviewStamp?:string; scope?:import("./practice").LearningScope;scopeSource?:import("./homework-scope").HomeworkScopeSource;provenance?:MistakeProvenance;retest?:import("./practice").RetestStats;origin?:"homework"|"practice"|"exam";tags?:import("./assessment").Tags;tagRevision?:number;manualTags?:Partial<import("./assessment").Tags>;imageUrl?:string; id: string; date: string; lastDate: string; subject: string; title: string; pageId: string; occurrences: number; question: GradedQuestion };
 export function readAutoGrading(env: Record<string, string | undefined> = process.env) {

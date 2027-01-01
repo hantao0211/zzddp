@@ -41,6 +41,10 @@ export function practicePriority(weight:number,source:Pick<PracticeCandidate,"st
 }
 
 // history is newest first. Count an original once per sheet, even for several variants.
+export function needsReinforcement(candidate:PracticeCandidate){
+ return candidate.familySupplement===true && candidate.stats.consecutivePasses<2;
+}
+
 export function rotatePracticeSources(pool:PracticeCandidate[],history:ReadonlySet<string>[]){
  if(pool.length<=1)return pool;
  const recent=history.slice(0,4);
@@ -64,7 +68,9 @@ export function rotatePracticeSources(pool:PracticeCandidate[],history:ReadonlyS
  while(chosen.length<limit&&eligible.length){
    const rotate=limit>1&&chosen.length===limit-1;
    const priority=(x:typeof ranked[number])=>x.c.weight+Math.min(6,x.age)*.45;
-   eligible.sort((a,b)=>Number(seen.has(a.c.knowledgePoints[0]))-Number(seen.has(b.c.knowledgePoints[0]))||
+   // Reserve the first eligible slot only. Keep the same spacing and rotation limits.
+   eligible.sort((a,b)=>(chosen.length===0?Number(needsReinforcement(b.c))-Number(needsReinforcement(a.c)):0)||
+      Number(seen.has(a.c.knowledgePoints[0]))-Number(seen.has(b.c.knowledgePoints[0]))||
       (rotate?b.age-a.age:0)||priority(b)-priority(a)||b.age-a.age||a.c.id.localeCompare(b.c.id));
    const pick=eligible.shift()!.c;
    chosen.push(pick);
@@ -93,7 +99,7 @@ export type PracticeAnswer=Omit<z.infer<typeof PracticeAnswerSchema>,"parts"> & 
 export type PracticeGrade=Omit<z.infer<typeof PracticeGradeSchema>,"answers"> & {answers:PracticeAnswer[]};
 export type PracticeStatus="queued"|"generating"|"ready"|"grading"|"graded"|"failed";
 export type PracticeView={expiresOn?:string;id:string;date:string;subject:PracticeSubject;scope:"curricular";status:PracticeStatus|"expired";stage:string;note:string;attempts:number;paper:Omit<PracticePaper,"questions">&{questions:Omit<PracticePaper["questions"][number],"answer"|"explanation">[]}|null;result:PracticeGrade|null;photos:{id:string;name:string}[];rewarded:number;rewardPoints?:number;rewardSettled?:boolean;rewardEligible:boolean;retryAllowed:boolean;profileLabel:string;sources:{id:string;title:string;question:string;knowledgePoints:string[];photoUrl:string|null}[]};
-export type PracticeCandidate={id:string;slipHint?:boolean;subject:PracticeSubject|"科目待补充";title:string;question:string;answer:string;knowledgePoints:string[];occurrences:number;lastDate:string;scope:LearningScope;stats:RetestStats;weight:number;origin:"homework"|"practice"|"exam";pageId?:string;scopeSource?:HomeworkScopeSource;assignmentTitle?:string};
+export type PracticeCandidate={id:string;familySupplement?:boolean;slipHint?:boolean;subject:PracticeSubject|"科目待补充";title:string;question:string;answer:string;knowledgePoints:string[];occurrences:number;lastDate:string;scope:LearningScope;stats:RetestStats;weight:number;origin:"homework"|"practice"|"exam";pageId?:string;scopeSource?:HomeworkScopeSource;assignmentTitle?:string};
 export type CurriculumMaterial={id:string;subject:PracticeSubject;scope:LearningScope;kind:"textbook"|"school-exercise"|"other";grade:number;semester:1|2;title:string;version:string;unit:string;content:string;files:{id:string;name:string;mime:string;bytes:number}[];createdAt:string;revision:string};
 export const CurriculumInputSchema=z.object({id:z.string().uuid(),subject:PracticeSubjectSchema,scope:LearningScopeSchema,kind:z.enum(["textbook","school-exercise","other"]),grade:z.number().int().min(1).max(6),semester:z.union([z.literal(1),z.literal(2)]),title:z.string().trim().min(1).max(150),version:z.string().trim().max(100).default(""),unit:z.string().trim().max(150).default(""),content:z.string().trim().max(16000).default(""),revision:z.string().regex(/^[a-f0-9]{64}$/).optional()}).strict();
 

@@ -42,6 +42,7 @@ export class PracticeHTTP{
  readonly lessons:SolutionLessons;
  constructor(readonly store:PracticeStore,ai?:()=>StructuredAI){this.lessons=new SolutionLessons(store,ai);this.seasons=new SeasonStore(store,ai);this.tripPreviews=openTripPreviews(store.reading.db,store.db);this.materials=new CurriculumStore(store);}
  private homeworkProvenance(item: PracticeCandidate, pageId: string, date: string): MistakeProvenance {
+  if (item.familySupplement) return { kind: "family", title: item.title };
   if (namedSource(item.assignmentTitle)) return { kind: "assignment", title: item.assignmentTitle.trim() };
   // A named historical assignment is still useful after the daily checklist changes.
   const runs = this.store.db.prepare(`SELECT r.source FROM grading_occurrences o

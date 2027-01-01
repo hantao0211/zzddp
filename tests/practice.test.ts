@@ -1237,3 +1237,54 @@ test("two corroborating medium reads grade a submission once, but disputed ink s
   }finally{f.close();}
  }
 });
+
+import {recordFamilyMistake} from "../src/server/practice/family-mistake";
+import {needsReinforcement,rotatePracticeSources} from "../src/domain/practice";
+
+test("family skill reports are standalone, auditable and spaced until two passed retests",async()=>{
+ const f=setup();
+ try{
+  const input={subject:"数学",scope:"curricular",label:"除法竖式",question:"列竖式计算 4321÷21。",
+    expectedAnswer:"205余16",studentAnswer:"未算出",knowledgePoints:["除法竖式"],explanation:"商的十位需要写 0。",
+    solutionSteps:"43 除以 21 得 2 余 1，落下 2 后不够除，商 0。再落下 1，121 除以 21 得 5 余 16。",nextStep:"用乘法验算。"} as const;
+  const report={...input,knowledgePoints:[...input.knowledgePoints]};
+  const id=recordFamilyMistake(f.store,report,"test-delegate");
+  assert.equal(recordFamilyMistake(f.store,report,"test-delegate"),id);
+  assert.throws(()=>recordFamilyMistake(f.store,{...report,expectedAnswer:"0"},"test-delegate"));
+  assert.equal(f.store.db.prepare("SELECT count(*) n FROM practice_audit WHERE target=?").get(id)?.n,1);
+  const page=new PracticeHTTP(f.store).mistakes("数学","curricular",0);
+  assert.equal(page.total,1);
+  assert.equal(page.items[0].provenance?.kind,"family");
+  assert.equal(page.items[0].question.solutionSteps,input.solutionSteps);
+  assert.equal(page.items[0].pageId,"");
+  assert.equal(page.items[0].occurrences,1);
+  for(let i=0;i<6;i++)f.seed();
+  const [focus,other]=f.store.selectSources("数学");
+  assert.equal(focus.id,id);
+  const rival={...other,weight:100};
+  assert.equal(rotatePracticeSources([rival,focus],[])[0].id,id);
+  assert.equal(rotatePracticeSources([rival,focus],[new Set([id])])[0].id,rival.id);
+  const passed={...focus,stats:{...focus.stats,consecutivePasses:2}};
+  assert.equal(needsReinforcement(passed),false);
+  assert.equal(rotatePracticeSources([rival,passed],[])[0].id,rival.id);
+  const paper=f.store.create("数学",child);
+  const provider=fakeAI();
+  const ai:StructuredAI={async run(task,schema,metadata:any,images){
+   if(task==="generate_practice"){
+    assert.equal(metadata.mistakes[0].reinforce,true);
+    if(!metadata.repair)return provider.ai.run(task,schema,{...metadata,mistakes:metadata.mistakes.slice(1)},images);
+    assert.deepEqual(metadata.repair[0].question.sourceMistakeIds,[id]);
+    return schema.parse({questions:[{...metadata.repair[0].question,question:"列竖式计算 4201÷21。",
+      answer:"200余1",explanation:"42÷21=2，两次落下的数都不够除，各商0，余1。"}]});
+   }
+   return provider.ai.run(task,schema,metadata,images);
+  }};
+  await new PracticeWorker(f.store,()=>ai).tick();
+  const view=f.store.view(paper.id);
+  assert.equal(view.status,"ready");
+  assert.equal(view.sources.find(s=>s.id===id)?.photoUrl,null);
+  assert.deepEqual(view.paper!.questions[0].sourceMistakeIds,[id]);
+  assert.equal(provider.calls.filter(c=>c==="verify_practice").length,2);
+  assert.equal(f.reading.balance(),0);
+ }finally{f.close();}
+});

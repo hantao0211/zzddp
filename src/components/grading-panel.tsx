@@ -64,7 +64,7 @@ export function QuestionCard({ mistakeId, showChat = true, question, date, subje
   const uniform = readings.length > 1 && ["correct","wrong","blank"].includes(readings[0].verdict)
     && readings.every(r => r.verdict === readings[0].verdict && r.expectedAnswer === readings[0].expectedAnswer);
   const currentRound = readings.find(r => r.stage === round) ?? readings[0];
-  const chat = showChat && <button className="text-button" onClick={() => window.dispatchEvent(new CustomEvent("xiaobu:ask-homework", { detail: { date, gradingTopic: { pageId, questionId: question.id, label: `${subject} · ${displayLabel || q.label}`.slice(0,400), stem: q.question.slice(0,600) } } }))}><MessageCircle size={17} aria-hidden="true" />和小步聊这题</button>;
+  const chat = showChat && !!pageId && <button className="text-button" onClick={() => window.dispatchEvent(new CustomEvent("xiaobu:ask-homework", { detail: { date, gradingTopic: { pageId, questionId: question.id, label: `${subject} · ${displayLabel || q.label}`.slice(0,400), stem: q.question.slice(0,600) } } }))}><MessageCircle size={17} aria-hidden="true" />和小步聊这题</button>;
   const readingDetail = (r: GradingReading) => <div key={r.stage} className="grade-reading">{!uniform && <strong>{gradingReadingTitle(r)}</strong>}
         <p>AI 读到：{r.studentAnswer || "未辨清"} · {filterLabels[r.verdict]} · 把握{{ high: "高", medium: "中", low: "低" }[r.confidence]}</p>
         {r.explanation && r.explanation !== filterLabels[r.verdict] && <p><QuestionInline text={r.explanation}/></p>}
@@ -74,7 +74,7 @@ export function QuestionCard({ mistakeId, showChat = true, question, date, subje
     <div className="grade-question-heading"><h3>{displayLabel || q.label}</h3><StatusIndicator kind={q.verdict === "passedWithNote" ? "correct" : q.verdict} className="grade-verdict-badge">{signature ? "签名记录" : isHelpQuestion(q) ? "错题 · 需要讲解" : verdicts[q.verdict]}</StatusIndicator></div>
     {takeaway && (!detailMode || q.verdict==="passedWithNote" || q.verdict==="uncertain") && <p className="grade-takeaway">{q.verdict === "passedWithNote" && "疑点 · "}<QuestionInline text={takeaway}/></p>}
     {q.familyReview && <p className="grade-source">家长已{q.familyReview.adoptedStage ? `采用${readingStageLabels[q.familyReview.adoptedStage]}的结果` : "核对"}{q.familyReview.correction && ` · 已订正为「${q.familyReview.correction}」`}</p>}
-    {detailMode && <div className="grade-detail-tabs" role="group" aria-label="本题内容">
+    {detailMode && (pageId || imageUrl || preview || (canConfirm && version)) && <div className="grade-detail-tabs" role="group" aria-label="本题内容">
       <button type="button" aria-pressed={tab === "result"} onClick={() => setTab("result")}>批改依据</button>
       <button type="button" aria-pressed={tab === "photo"} onClick={() => setTab("photo")}>原题照片</button>
       {(preview || (canConfirm && version)) && <button type="button" aria-pressed={tab === "review"} onClick={() => setTab("review")}>{preview ? "更正建议" : "家长核对"}</button>}
@@ -281,6 +281,7 @@ const MISTAKE_PAGE_SIZE = 10;
 type MistakePage = { total: number; items: MistakeView[];analysis?:Analysis;options?:Record<Dimension,string[]>;indexing?:boolean };
 function mistakeSourceLabel(item: MistakeView, compact = false) {
   const source = item.provenance;
+  if (source?.kind === "family") return source.title;
   if (source?.kind === "exam") return `试卷 · ${source.title}`;
   if (source?.kind === "assignment") return `${compact ? "作业" : "来自作业"} · ${source.title}`;
   if (source?.kind === "practice" || item.origin === "practice") {

@@ -123,8 +123,9 @@ export class MistakeAnalysis {
       const row=db.prepare("SELECT payload,page_id FROM grading_mistakes WHERE id=?").get(c.id);
       if(!row)continue;
       const q=JSON.parse(String(row.payload)) as GradedQuestion;
-      const tags=classifyQuestion(q.label,c.question,c.knowledgePoints,q.cause,"待确认","作业",unitOf(c.title));
-      const event:Event={id:c.id,date:c.lastDate,subject:c.subject,scope:c.scope,origin:"作业",tags,verdict:"wrong",full:false,document:String(row.page_id)};
+      const origin=c.familySupplement?"家长补充":"作业";
+      const tags=classifyQuestion(q.label,c.question,c.knowledgePoints,q.cause,"待确认",origin,unitOf(c.title));
+      const event:Event={id:c.id,date:c.lastDate,subject:c.subject,scope:c.scope,origin,tags,verdict:"wrong",full:false,document:c.familySupplement?c.id:String(row.page_id)};
       byId.set(c.id,add(event));
     }
     const tagHistory=db.prepare("SELECT id,revision,automatic,evidence FROM analysis_tag_history h WHERE revision=(SELECT MAX(revision) FROM analysis_tag_history WHERE id=h.id)").all();
