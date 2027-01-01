@@ -1,3 +1,4 @@
+import {repeatedAnswers} from "../src/server/practice/answer-diversity";
 import { inkDetailSheet } from "../src/server/practice/exam-ink-detail";
 import { practiceHistoryState } from "../src/server/practice/history";
 
@@ -1288,3 +1289,55 @@ test("family skill reports are standalone, auditable and spaced until two passed
   assert.equal(f.reading.balance(),0);
  }finally{f.close();}
 });
+
+test("same written target across slots counts, matching keys and incidental results do not",()=>{
+ const check=(subject:string,...answers:string[])=>[...repeatedAnswers({subject,questions:answers.map((answer,i)=>({id:String(i+1),answer}))})];
+ assert.deepEqual(check("语文","（1）清晨；（2）春暖花开","答案：“春 暖 花 开”。","清晨"),[["2",1],["3",1]]);
+ assert.deepEqual(check("英语","Spring","spring.","The sun is bright.","the sun is bright!"),[["2",1],["4",3]]);
+ assert.deepEqual(check("语文","B","Ｂ","正确","正确","山；水","山；林"),[]);
+ assert.deepEqual(check("英语","A","A","Yes","yes","is","is"),[]);
+ assert.deepEqual(check("数学","16","16","直角","直角"),[]);
+});
+
+for(const mode of ["changed","stillRepeated","newCollision"] as const){
+ test("practice checks the whole paper even after independent approval and one repair: "+mode,async()=>{
+  const f=setup();
+  try{
+   f.seed("语文");
+   const p=f.store.create("语文",child);
+   let checks=0,repairs=0;
+   const ai:StructuredAI={async run(task,schema,metadata:any){
+    if(task==="verify_practice"){
+     checks++;
+     assert.match(metadata.instructions,/整卷交叉检查/);
+     return schema.parse({approved:true,checks:metadata.candidate.questions.map((q:any)=>({questionId:q.id,correct:true,reason:"逐题检查成立"}))});
+    }
+    assert.equal(task,"generate_practice");
+    assert.match(metadata.instructions,/整卷交叉检查/);
+    if(!metadata.repair){
+     const entries=[["看拼音写词语 chūn nuǎn huā kāi。","春暖花开"],["根据拼音写词语 rì chū。","日出"],["改正错字，写出完整词语：春暖花凯。","春暖花开。"]];
+     return schema.parse({title:"模拟词语练习",subject:"语文",questions:entries.map(([question,answer],i)=>({
+       question,answer,knowledgePoint:"词语书写",sourceMistakeIds:[metadata.mistakes[0].id],
+       id:"q"+i,explanation:"根据字义判断用字。",estimatedMinutes:4}))});
+    }
+    repairs++;
+    assert.deepEqual(metadata.repair.map((r:any)=>r.question.id),["q2"]);
+    assert.match(metadata.repair[0].reason,/第1题/);
+    assert.deepEqual(metadata.retainedAnswers,["春暖花开","日出"]);
+    const answer=mode==="changed"?"百花齐放":mode==="newCollision"?"日出":"春暖花开";
+    return schema.parse({questions:[{...metadata.repair[0].question,question:"按拼音写词语："+(mode==="changed"?"bǎi huā qí fàng":mode==="newCollision"?"rì chū":"chūn nuǎn huā kāi"),answer}]});
+   }};
+   await new PracticeWorker(f.store,()=>ai).tick();
+   const row=f.store.row(p.id);
+   assert.equal(repairs,1);assert.equal(checks,2);
+   if(mode==="changed"){
+    assert.equal(row.status,"ready");
+    assert.deepEqual(JSON.parse(row.paper!).questions.map((q:any)=>q.answer),["春暖花开","日出","百花齐放"]);
+   }else{
+    assert.equal(row.status,"failed");assert.equal(row.paper,null);
+    assert.match(row.note,/第 3 题.*重复/);
+   }
+   assert.equal(f.reading.balance(),0);
+  }finally{f.close();}
+ });
+}

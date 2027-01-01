@@ -149,3 +149,12 @@ test("background grading gets a longer deadline, timeout and connection loss rem
    await assert.rejects(()=>ai.run(task,MemoRecognitionSchema,{}),e=>e instanceof AIServiceError&&e.code==="REQUEST_TIMEOUT"&&e.retryable);
  assert.deepEqual(deadlines,[180000,180000,90000]);
 });
+
+test("printable practice rejects repeated written answers across different question types", async()=>{
+  const questions=["读拼音写词语：xìn xīn。","改正错字后写出整个词：信新。"].map((question,i)=>({
+    ...draft.questions[0],id:"word"+i,question,answer:"信心",knowledgePoint:"词语书写",explanation:"检查字形。",
+  }));
+  const input={...practiceInput,subject:"语文" as const,count:2,
+    mistakes:[{id:"wrong-1",question:"补全词语：信__。",answer:"心",knowledgePoint:"词语书写"}]};
+  await assert.rejects(preparePractice(stub([{...draft,subject:input.subject,questions}]),input),/作答内容重复/);
+});

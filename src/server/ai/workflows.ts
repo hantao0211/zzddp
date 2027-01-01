@@ -1,3 +1,4 @@
+import {diversityRule, repeatedAnswers, verifyDiversity} from "../practice/answer-diversity";
 import { GeneratedPracticeSchema, MemoRecognitionSchema, OrganizationSchema, PracticeVerificationSchema, TutorAnswerSchema } from "@/domain/ai-contracts";
 import type { LearningState, Subject } from "@/domain/contracts";
 import { applyHomeworkOrganization, applyMemoRecognition } from "@/domain/ai-results";
@@ -21,11 +22,12 @@ export async function organizeHomework(ai: StructuredAI, state: LearningState, m
 
 export async function preparePractice(ai: StructuredAI, input: { subject: Subject; grade: number; count: number; mistakes: { id: string; question: string; answer: string; knowledgePoint: string }[] }) {
   if (input.count < 1 || input.count > 12 || !input.mistakes.length) throw new Error("练习需要真实错题来源及合理题量。");
-  const draft = await ai.run("generate_practice", GeneratedPracticeSchema, input);
+  const draft = await ai.run("generate_practice", GeneratedPracticeSchema, {...input,instructions:diversityRule});
   const sourceIds = new Set(input.mistakes.map((item) => item.id));
   const ids = new Set(draft.questions.map((question) => question.id));
   if (draft.subject !== input.subject || draft.questions.length !== input.count || ids.size !== draft.questions.length || draft.questions.some((question) => question.sourceMistakeIds.some((id) => !sourceIds.has(id)))) throw new Error("生成练习的科目、数量、题号或错题来源不符合要求，未发布。");
-  const verification = await ai.run("verify_practice", PracticeVerificationSchema, { input, draft });
+  if(repeatedAnswers(draft).size)throw new Error("卷内作答内容重复，未进入可打印题库。");
+  const verification = await ai.run("verify_practice", PracticeVerificationSchema, { input, draft, instructions:verifyDiversity });
   if (!verification.approved || verification.checks.length !== draft.questions.length || new Set(verification.checks.map((check) => check.questionId)).size !== ids.size || verification.checks.some((check) => !check.correct || !ids.has(check.questionId))) throw new Error("练习校验未通过，未进入可打印题库。");
   return { ...draft, verification, status: "verified" as const };
 }
