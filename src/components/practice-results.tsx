@@ -1,3 +1,4 @@
+import {PracticeComparison} from "./practice-comparison";
 import {PracticeSourceLinks} from "./practice-sources";
 import {SolutionLesson} from "./solution-lesson";
 import {practiceExplanation} from "@/domain/practice-explanation";
@@ -23,19 +24,20 @@ function PartResults({parts,grouped=false}:{parts:PracticePart[];grouped?:boolea
     return <li key={partLabel(part)} data-verdict={part.verdict} data-single={grouped&&parts.length===1||undefined}>
       <strong>{grouped&&parts.length>1?"第"+part.blank+"空":answerPartLabel(parts,part)}</strong>
       <strong>{partLabels[part.verdict]}</strong>
-      <div className="practice-part-values">
+      {part.verdict==="uncertain"?<PracticeComparison reading={part}/>:<div className="practice-part-values">
         {part.verdict!=="blank"&&<span>作答 <b>{part.studentAnswer||"未辨清"}</b></span>}
         {(part.verdict==="wrong"||part.verdict==="blank")&&part.expectedAnswer&&
           <span className="practice-expected">应填 <b>{part.expectedAnswer}</b></span>}
-      </div>
-      {note&&<small><b>解析</b>　<QuestionInline text={note}/></small>}
+      </div>}
+      {part.verdict!=="uncertain"&&note&&<small><b>解析</b>　<QuestionInline text={note}/></small>}
     </li>;
   })}</ul>;
 }
 
 function AnswerPair({answer}:{answer:PracticeAnswer}) {
   const {studentAnswer,expectedAnswer,verdict}=answer;
-  const showKey=verdict!=="uncertain"&&!!expectedAnswer;
+  if(verdict==="uncertain")return <PracticeComparison reading={answer}/>;
+  const showKey=!!expectedAnswer;
   return <QuestionAnswers wrong={verdict==="wrong"}
     student={{label:"我的作答",value:verdict==="blank"?"未答":studentAnswer||"未识别清楚"}}
     reference={showKey?{label:"参考答案",value:expectedAnswer}:undefined}/>;
@@ -81,11 +83,12 @@ export function PracticeResult({sheet,answer,number,question,onEdit,solution,vis
     {stem&&<QuestionText text={stem} className="practice-stem" feedback={feedback} answer={!visible||parts?.length?undefined:answer}/>}
     {(visible||!stem)&&<>
     {!feedback&&(parts?.length?<PartResults parts={parts}/>:<AnswerPair answer={answer}/>)}
-    {!solution&&(onEdit||(verdict==="wrong"&&answer.expectedAnswer.trim()&&!parts?.some(p=>p.verdict==="blank"||p.verdict==="uncertain")))&&
+    {!solution&&(onEdit||(verdict==="wrong"&&answer.expectedAnswer?.trim()&&!parts?.some(p=>p.verdict==="blank"||p.verdict==="uncertain")))&&
       <SolutionLesson target={target} revision={answer.expectedAnswer}/>}
     {solution&&<SolutionText solution={solution} target={target}
       omitAnswer={!parts?.length&&verdict!=="uncertain"&&!!answer.expectedAnswer&&solution.answer===answer.expectedAnswer}/>}
-    {explanation&&explanation!==solution?.explanation&&<QuestionNote label={verdict==="uncertain"?"核对说明":verdict==="blank"?"作答说明":"解析"} text={explanation}/>}
+    {parts?.length&&answer.rounds?<PracticeComparison reading={answer}/>:
+      (verdict!=="uncertain"||!!parts?.length)&&explanation&&explanation!==solution?.explanation&&<QuestionNote label={verdict==="uncertain"?"核对说明":verdict==="blank"?"作答说明":"解析"} text={explanation}/>}
     <PracticeSourceLinks questionId={answer.questionId}/>
     </>}
   </article>;

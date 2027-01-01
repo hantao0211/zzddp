@@ -7,7 +7,7 @@ import {CurriculumWorker} from "./curriculum-worker";
 import {CurriculumStore} from "./materials";
 import {type PracticePaper} from "../../domain/practice";
 import {practiceLayout} from "../../domain/practice-parts";
-import {checkedPass,practicePassSchema,reconcilePractice} from "./grading";
+import {checkedPass,practicePassSchema,practicePassKey,reconcilePractice} from "./grading";
 export {agreeOnMark,reconcilePractice} from "./grading";
 import {type StructuredAI} from "../ai/provider";
 import {HomeworkExecution} from "../homework/execution";
@@ -44,12 +44,12 @@ export class PracticeWorker{
     })),
     pages:images.map(i => i.fileId),
   };
-  const inspect = async(pass:string) => {
+  const inspect = async(pass:"one"|"two") => {
     const run = async() => {
       const candidate = await ai.run("grade_practice",practicePassSchema,metadata,images,{round:pass});
       return checkedPass(candidate,paper,metadata.pages);
     };
-    return row ? this.execution.cached(`practice-grade-v5:${row.id}:${row.version}:${pass}`,run) : run();
+    return row ? this.execution.cached(practicePassKey(row,pass),run) : run();
   };
   const one=await inspect("one"),two=await inspect("two");
   return reconcilePractice(paper,one,two);

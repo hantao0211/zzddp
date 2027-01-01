@@ -61,25 +61,67 @@ export function agreeOnMark(a: Reading, b: Reading) {
   return { photo: x.photo, x: (x.x + y.x) / 2, y: (x.y + y.y) / 2 };
 }
 
+// The worker runs two independent reads without the paper key. A medium
+// reading can corroborate another, but never upgrade it to high confidence.
+function jointConfidence(a:Reading,b:Reading) {
+  if (a.confidence==="high" && b.confidence==="high") return "high";
+  if (![a,b].every(r=>r.confidence==="high" || r.confidence==="medium")) return null;
+  if (a.mark && b.mark && !agreeOnMark(a,b)) return null;
+  return "medium";
+}
+
+function hasWrittenAnswer(text:string) {
+  const value=text.normalize("NFKC").trim();
+  return !!value && !/^(?:[?…_—]+|空白|未作答|未填写|未答题?|未辨清|看不清|无法(?:辨认|识别)|不清晰|字迹不清)$/u.test(value);
+}
+
+function reviewReason(a:Reading,b:Reading,reference:string,equal:typeof same) {
+  if (!a.evidenceIds.some(id=>b.evidenceIds.includes(id))) return "两次对应的原卷照片不同，请先核对题目位置。";
+  if (a.mark && b.mark && !agreeOnMark(a,b)) return "两次标出的作答位置不同，请核对是否读到了同一处。";
+  if (!equal(a.studentAnswer,b.studentAnswer)) return "两次读到的作答不同，请对照原卷看写的是哪一个。";
+  if (a.verdict==="blank" && b.verdict==="blank" && !a.studentAnswer.trim())
+    return "两次都读为空白，请检查这处是否有浅色笔迹。";
+  if (a.verdict!==b.verdict) return "两次读到的作答相同，但判定不同。请核对题意和答案。";
+  if (!equal(a.expectedAnswer,b.expectedAnswer)) return "两次读到的作答相同，但算出的参考答案不同。";
+  if (!reference.trim()) return "参考答案未能对应到这一处，请核对。";
+  if (a.verdict==="uncertain") return "两次都没能判断对错，请对照原卷核对。";
+  if (a.verdict!=="blank" && (!equal(a.expectedAnswer,reference)||!equal(b.expectedAnswer,reference)))
+    return "两次识别一致，但解答和本卷参考答案不符。";
+  if (!hasWrittenAnswer(a.studentAnswer) || !hasWrittenAnswer(b.studentAnswer)) return "缺少清楚的作答内容，请对照原卷。";
+  if (a.confidence==="low"||b.confidence==="low") return "有一轮把握较低，请核对原卷笔迹。";
+  if (jointConfidence(a,b)==="medium" && !equivalentPart(a.studentAnswer,b.studentAnswer))
+    return "两次记录的写法有差别，请对照原卷核对。";
+  return "两次结果一致，但判定与作答或参考答案不符。";
+}
+
 function reconcileReading(a: Reading, b: Reading, reference: string, equal = same): Reading {
   // Only normalize explicit blank labels. Illegible handwriting stays uncertain.
   const emptyLabel = (v: Reading) => v.verdict === "blank" && /^(?:空白|未作答|未填写|未答题|未答)$/u.test(v.studentAnswer.trim());
   if (emptyLabel(a)) a = { ...a, studentAnswer: "" };
   if (emptyLabel(b)) b = { ...b, studentAnswer: "" };
-  // An explicitly empty space needs matching page evidence, not a matching solution.
+  const confidence=a.evidenceIds.some(id=>b.evidenceIds.includes(id)) ? jointConfidence(a,b) : null;
+  const mark=agreeOnMark(a,b);
+  // Without written content, two medium reads need matching positions as well.
   if (a.verdict==="blank" && b.verdict==="blank" && !a.studentAnswer.trim() && !b.studentAnswer.trim()
-      && a.confidence==="high" && b.confidence==="high" && a.evidenceIds.some(id=>b.evidenceIds.includes(id))) {
-    return {...a,studentAnswer:"",expectedAnswer:reference,explanation:"",mark:agreeOnMark(a,b)};
+      && confidence && (confidence==="high" || mark)) {
+    return {...a,confidence,studentAnswer:"",expectedAnswer:reference,explanation:"",mark};
   }
   const consistent = a.verdict === "correct" ? equal(a.studentAnswer, reference)
     : a.verdict === "wrong" ? !!a.studentAnswer.trim() && !equal(a.studentAnswer, reference)
     : false;
-  const agreed = !!reference.trim() && consistent && a.confidence === "high" && b.confidence === "high" &&
+  // For medium reads require actual ink and preserve case, punctuation and
+  // decimal points even where the legacy whole-question comparator is looser.
+  const corroborated = confidence==="high" || (
+    hasWrittenAnswer(a.studentAnswer) && hasWrittenAnswer(b.studentAnswer) &&
+    equivalentPart(a.studentAnswer,b.studentAnswer) &&
+    equivalentPart(a.expectedAnswer,reference) && equivalentPart(b.expectedAnswer,reference) &&
+    (a.verdict!=="correct" || equivalentPart(a.studentAnswer,reference))
+  );
+  const agreed = !!reference.trim() && consistent && corroborated &&
     a.verdict === b.verdict && equal(a.studentAnswer, b.studentAnswer) &&
     equal(a.expectedAnswer, reference) && equal(b.expectedAnswer, reference);
-  const mark = agreeOnMark(a, b);
-  return agreed ? { ...b, mark, evidenceIds: [...new Set([...a.evidenceIds, ...b.evidenceIds])] }
-    : { ...a, mark, verdict: "uncertain", confidence: "low", explanation: "两次识别或解答尚未一致，先保留为待确认，可补拍或请家长核对。" };
+  return agreed && confidence ? { ...b, confidence, mark, evidenceIds: [...new Set([...a.evidenceIds, ...b.evidenceIds])] }
+    : { ...a, mark, verdict: "uncertain", confidence: "low", explanation: reviewReason(a,b,reference,equal) };
 }
 
 // New answer keys use semicolons. Older ones may have numbered groups with
@@ -121,9 +163,10 @@ function reconcileQuestion(subject: PracticePaper["subject"], q: PracticePaper["
   let targets = layout.targets;
   if (layout.singleResponse || (!targets.length && Math.max(first.length, second.length) < 2)) {
     const sharedPage = a.evidenceIds.some(id => b.evidenceIds.includes(id));
-    const work = sharedPage && subject === "数学" && !first.length && !second.length
-      ? checkMathWork(q.question,a,b,q.answer) : "unknown";
-    if (work === "verified") return {...b, questionId:q.id, parts:undefined, expectedAnswer:q.answer,
+    const confidence=jointConfidence(a,b);
+    const work = sharedPage && confidence && subject === "数学" && !first.length && !second.length
+      ? checkMathWork(q.question,a,b,q.answer,"medium") : "unknown";
+    if (work === "verified" && confidence) return {...b, confidence, questionId:q.id, parts:undefined, expectedAnswer:q.answer,
       mark:agreeOnMark(a,b), evidenceIds:[...new Set([...a.evidenceIds,...b.evidenceIds])]};
     const result = sharedPage ? reconcileReading(a, b, q.answer) : unresolved();
     if (work === "conflict") return {...result, questionId:q.id, parts:undefined, verdict:"uncertain", confidence:"low",
@@ -151,7 +194,8 @@ function reconcileQuestion(subject: PracticePaper["subject"], q: PracticePaper["
     : parts.some(p => p.verdict === "blank") ? "blank"
     : parts.some(p => p.verdict === "wrong") ? "wrong" : "correct";
   return {
-    questionId: q.id, parts, verdict, mark: null, confidence: verdict === "uncertain" ? "low" : "high",
+    questionId: q.id, parts, verdict, mark: null,
+    confidence: verdict === "uncertain" ? "low" : parts.some(p=>p.confidence==="medium") ? "medium" : "high",
     studentAnswer: parts.map(p => p.studentAnswer || "—").join("；"), expectedAnswer: q.answer,
     evidenceIds: [...new Set(parts.flatMap(p => p.evidenceIds))],
     explanation: extra ? "小题或空格数量不一致，请核对原卷。" : "",
@@ -181,4 +225,53 @@ export function reconcilePractice(paper: PracticePaper, one: PracticeGrade, two:
       : [...new Set([one.note, two.note].filter(Boolean))].join("；").slice(0,1500),
     answers,
   };
+}
+
+export const practicePassKey = (row:{id:string;version:number}, pass:"one"|"two") =>
+  `practice-grade-v5:${row.id}:${row.version}:${pass}`;
+
+// Hydrate the display copy only. The two independent reads already exist for
+// older submissions too. Never rerun grading or infer a missing pass from the merge.
+export function attachPracticeRounds(result:PracticeGrade,paper:PracticePaper,pages:string[],
+  read:(pass:"one"|"two")=>string|undefined,showSolutions:boolean) {
+  function load(pass:"one"|"two") {
+    const raw=read(pass);
+    if (!raw) return [];
+    try { return checkedPass(JSON.parse(raw),paper,pages).answers; }
+    catch { return []; } // A stale cache entry must not hide the saved result.
+  }
+  const first=load("one"), second=load("two");
+  function snapshot(r?:Reading) {
+    if (!r?.evidenceIds.length) return null;
+    const {studentAnswer,verdict,confidence,expectedAnswer}=r;
+    return {studentAnswer,verdict,confidence,...(showSolutions?{expectedAnswer}:{})};
+  }
+  function attach(target:Reading, a:Reading|undefined, b:Reading|undefined, ref:string, equal:typeof same) {
+    if (target.verdict!=="uncertain" || target.explanation?.startsWith("家长核对")) return;
+    target.rounds=[snapshot(a),snapshot(b)];
+    if (!a || !b || !target.rounds[0] || !target.rounds[1]) {
+      const missing=target.rounds.some(Boolean)?"只有一次能对应到这处作答。":"没有可对照的两次识别记录。";
+      const specific=target.explanation && !/^(两次|只有一次|没有可对照|缺少两次)/.test(target.explanation);
+      target.explanation=missing+(specific?target.explanation:"请查看原卷。");
+    } else if (!target.explanation || target.explanation.startsWith("两次识别或解答尚未一致") || !a.evidenceIds.some(id=>b.evidenceIds.includes(id))) {
+      const replay=reconcileReading(a,b,ref,equal);
+      target.explanation=replay.verdict==="uncertain" ? replay.explanation
+        : "两次结果一致。这份旧卷按当时的规则保留了待核对状态。";
+    }
+  }
+  for (const answer of result.answers) {
+    if (answer.verdict!=="uncertain") continue;
+    const q=paper.questions.find(q=>q.id===answer.questionId);
+    if (!q) continue;
+    const a=first.find(r=>r.questionId===q.id), b=second.find(r=>r.questionId===q.id);
+    if (!answer.parts?.length) {
+      attach(answer,a,b,q.answer,same);
+    } else {
+      const refs=referenceParts(q.answer,answer.parts);
+      for (const [i,part] of answer.parts.entries()) {
+        attach(part,uniqueReading(a?.parts??[],part),uniqueReading(b?.parts??[],part),refs[i]??"",equivalentPart);
+      }
+      if (answer.parts.every(part=>part.verdict!=="uncertain")) attach(answer,a,b,q.answer,same);
+    }
+  }
 }

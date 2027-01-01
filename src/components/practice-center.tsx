@@ -1,8 +1,8 @@
 "use client";
-import {practiceExplanation} from "@/domain/practice-explanation";
+import {PracticeComparison} from "./practice-comparison";
 import {PracticeSourceContext,SourceContent} from "./practice-sources";
 import { SubjectBadge } from "@/components/subject-badge";
-import {QuestionText, QuestionNote} from "./question-layout";
+import {QuestionText} from "./question-layout";
 import {StudyImage} from "./photo-preview";
 import {RewardAmount} from "./reward-amount";
 import {GrowthRecapCard} from "./growth-recap";
@@ -22,7 +22,7 @@ import {ScanUpload} from "./practice-scan-upload";
 import {practiceRateLabel,type PracticeRates,type PracticeOffer,sheetCode} from "@/domain/practice-room";
 import {PracticeAnswerUpload} from "./practice-answer-upload";
 import { formatPracticeQuestionText } from "@/domain/practice-question-text";
-import {practiceIssues} from "@/domain/practice-issues";
+import {answerPartLabel, practiceIssues} from "@/domain/practice-issues";
 import {firstPracticePage,practiceHistory,type PracticeQuery} from "@/domain/practice-history";
 import type {PracticeView,PracticeSubject,PracticeAnswer} from "@/domain/practice";
 import type { HomeworkScopeSource } from "@/domain/homework-scope";
@@ -235,11 +235,11 @@ function PracticeIssues({item,issues,parent,onReview}:{
      const linked=item.photos.filter(photo=>ids.includes(photo.id));
      const photos=linked.length?linked:item.photos;
      return <div key={number} className="practice-check">
-       {checks.map(({part,location})=><div key={location}>
-         <strong>{location}待核对</strong>
-         <QuestionNote label="核对说明" text={practiceExplanation(part?.explanation||answer.explanation)||"还不能确定这处作答是否正确。"}/>
+       {checks.map(({part,location})=><div key={location} className="practice-check-slot">
+         <strong>{location}<span>待核对</span></strong>
+         <PracticeComparison reading={part??answer}/>
        </div>)}
-       <p>{parent?"对照原卷检查这处作答，再确认整题对错。":"请家长对照原卷核对这处作答。"}</p>
+       {!parent&&<p>请家长对照原卷核对。</p>}
        <div>{photos.map(photo=>{
          const src="/assistant-api/learning/practice/photos/"+photo.id;
          const title="查看原卷第"+(item.photos.indexOf(photo)+1)+"张";
@@ -248,7 +248,7 @@ function PracticeIssues({item,issues,parent,onReview}:{
          </PhotoPreviewButton>;
        })}</div>
        <div><button type="button" className="text-button" onClick={()=>jump(number)}>查看第{number}题</button>
-         {parent&&<button type="button" className="button secondary" onClick={()=>onReview(answer)}>核对第{number}题</button>}</div>
+         {parent&&<button type="button" className="button primary" onClick={()=>onReview(answer)}>核对第{number}题</button>}</div>
      </div>;
    })}
    {issues.answers.map(({answer,number})=>{
@@ -336,4 +336,12 @@ function PracticeDetail({item:p,parent,close,refresh,rewardRules,offer}:{offer:P
    (preview === "answers" ? answerButton : printButton).current?.focus({ preventScroll: true });
  }}/>}{review&&<PracticeAnswerEditor itemId={p.id} answer={review} close={()=>setReview(null)} saved={async()=>{setReview(null);await refresh("家长更正已保存，复测统计已更新；不会重复发奖励。");}}/>}</dialog></PracticeSourceContext.Provider>;
 }
-function PracticeAnswerEditor({itemId,answer,close,saved}:{itemId:string;answer:PracticeAnswer;close:()=>void;saved:()=>Promise<void>}){const ref=useRef<HTMLDialogElement>(null),[form,setForm]=useState({verdict:answer.verdict,studentAnswer:answer.studentAnswer,expectedAnswer:answer.expectedAnswer,reason:""}),[busy,setBusy]=useState(false),[error,setError]=useState("");useEffect(()=>{ref.current?.showModal();return()=>ref.current?.close();},[]);return <dialog ref={ref} className="reading-dialog" aria-labelledby="practice-review-title" onCancel={e=>{e.preventDefault();e.stopPropagation();if(!busy)close();}}><header><h2 id="practice-review-title">家长核对这道题</h2><button className="icon-button" disabled={busy} onClick={close} aria-label="关闭更正"><X/></button></header><form className="reading-dialog-body" onSubmit={async e=>{e.preventDefault();setBusy(true);setError("");try{await call(`items/${itemId}/answers/${encodeURIComponent(answer.questionId)}`,form,"PATCH");await saved();}catch(e){setError(message(e));}finally{setBusy(false);}}}>{!!answer.parts?.length&&<p className="reading-muted">保存后将以整题结论替代原有的逐空判定。</p>}<label>核对结论<select value={form.verdict} onChange={e=>setForm({...form,verdict:e.target.value as PracticeAnswer["verdict"]})}>{Object.entries({correct:"正确",wrong:"错误",blank:"未答题",uncertain:"待确认"}).map(([key,label])=><option key={key} value={key}>{label}</option>)}</select></label><label>实际作答<textarea value={form.studentAnswer} maxLength={2500} onChange={e=>setForm({...form,studentAnswer:e.target.value})}/></label><label>参考答案<textarea value={form.expectedAnswer} maxLength={1500} onChange={e=>setForm({...form,expectedAnswer:e.target.value})}/></label><label>更正依据<textarea value={form.reason} maxLength={500} required onChange={e=>setForm({...form,reason:e.target.value})}/></label>{error&&<p className="form-error" role="alert">{error}</p>}<button className="button primary" disabled={busy}>保存家长核对</button></form></dialog>;}
+function PracticeAnswerEditor({itemId,answer,close,saved}:{itemId:string;answer:PracticeAnswer;close:()=>void;saved:()=>Promise<void>}){const ref=useRef<HTMLDialogElement>(null),[form,setForm]=useState({verdict:answer.verdict,studentAnswer:answer.studentAnswer,expectedAnswer:answer.expectedAnswer,reason:""}),[busy,setBusy]=useState(false),[error,setError]=useState("");useEffect(()=>{ref.current?.showModal();return()=>ref.current?.close();},[]);return <dialog ref={ref} className="reading-dialog" aria-labelledby="practice-review-title" onCancel={e=>{e.preventDefault();e.stopPropagation();if(!busy)close();}}><header><h2 id="practice-review-title">家长核对这道题</h2><button className="icon-button" disabled={busy} onClick={close} aria-label="关闭更正"><X/></button></header><form className="reading-dialog-body" onSubmit={async e=>{e.preventDefault();setBusy(true);setError("");try{await call(`items/${itemId}/answers/${encodeURIComponent(answer.questionId)}`,form,"PATCH");await saved();}catch(e){setError(message(e));}finally{setBusy(false);}}}>
+  {answer.verdict==="uncertain"&&<div className="practice-review-readings">
+    {answer.parts?.filter(p=>p.verdict==="uncertain").map(part=><div key={part.sub+":"+part.blank}>
+      <strong>{answerPartLabel(answer.parts!,part)}</strong>
+      <PracticeComparison reading={part}/>
+    </div>)}
+    {(!answer.parts?.length||answer.rounds)&&<PracticeComparison reading={answer}/>}
+  </div>}
+  {!!answer.parts?.length&&<p className="reading-muted">保存后将以整题结论替代原有的逐空判定。</p>}<label>核对结论<select value={form.verdict} onChange={e=>setForm({...form,verdict:e.target.value as PracticeAnswer["verdict"]})}>{Object.entries({correct:"正确",wrong:"错误",blank:"未答题",uncertain:"待确认"}).map(([key,label])=><option key={key} value={key}>{label}</option>)}</select></label><label>实际作答<textarea value={form.studentAnswer} maxLength={2500} onChange={e=>setForm({...form,studentAnswer:e.target.value})}/></label><label>参考答案<textarea value={form.expectedAnswer} maxLength={1500} onChange={e=>setForm({...form,expectedAnswer:e.target.value})}/></label><label>更正依据<textarea value={form.reason} maxLength={500} required onChange={e=>setForm({...form,reason:e.target.value})}/></label>{error&&<p className="form-error" role="alert">{error}</p>}<button className="button primary" disabled={busy}>保存家长核对</button></form></dialog>;}

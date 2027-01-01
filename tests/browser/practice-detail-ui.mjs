@@ -8,7 +8,8 @@ const browser = await puppeteer.launch({executablePath:process.env.SMOKE_CHROME,
 const server = createPreviewServer(resolve("out"));
 try {
   await new Promise(done=>server.listen(0,"127.0.0.1",done));
-  const origin = "http://127.0.0.1:" + server.address().port;
+  const origin = "https://practice.test";
+  const preview = "http://127.0.0.1:" + server.address().port;
   const page = await browser.newPage();
   const {practiceHistory}=await import("../../src/domain/practice-history.ts");
   page.setDefaultTimeout(6000);
@@ -34,7 +35,11 @@ try {
     const u=new URL(r.url()),p=u.pathname;
     if(u.protocol==="data:")return r.continue();
     if(u.origin!==origin)return r.abort();
-    if(!p.startsWith("/assistant-api/"))return r.continue();
+    // Exercise the HTTPS-only family UI with local assets and synthetic API data.
+    if(!p.startsWith("/assistant-api/"))return fetch(preview+p+u.search).then(async response=>r.respond({
+      status:response.status,contentType:response.headers.get("content-type")||"application/octet-stream",
+      body:Buffer.from(await response.arrayBuffer())
+    }));
     const send=data=>r.respond({contentType:"application/json",body:JSON.stringify(data)});
     if(p.endsWith("/practice/journal")){
       const body=r.method()==="POST"?JSON.parse(r.postData()):null;
@@ -470,6 +475,8 @@ try {
     // A page without any safe anchor must still show and save all verdicts.
     for(const part of parts)part.mark=null;
     parts[0].verdict="uncertain";
+    parts[0].rounds=["3","8"].map(studentAnswer=>({studentAnswer,confidence:"medium",verdict:"wrong",expectedAnswer:"6"}));
+    parts[0].explanation="两次读到的作答不同，请对照原卷看写的是哪一个。";
     parts[1].verdict="blank";
     parts[1].studentAnswer="";
     items[0].result.answers[0].verdict="uncertain";
@@ -492,11 +499,16 @@ try {
     await page.locator(".xb-mark-save").click();
     await page.waitForFunction(()=>window.savedMarks.length>0);
     assert.deepEqual(await page.evaluate(()=>window.savedMarks),unplaced);
-    assert.match(await page.$eval(".practice-check",el=>el.innerText),/第1题（1）第1空待核对/);
+    assert.match(await page.$eval(".practice-check",el=>el.innerText),/第1题（1）第1空\s*待核对/);
+    for(const area of [".practice-check",".practice-parts li[data-verdict=uncertain]"]) {
+      assert.ok(await page.$eval(area+" .practice-rounds-block",el=>el.scrollWidth<=el.clientWidth+1));
+      assert.deepEqual(await page.$$eval(area+" .practice-round b",els=>els.map(e=>e.textContent)),["3","8"]);
+    }
     await page.locator(".practice-check-photo").click();
     await page.locator(".photo-viewer-close").click();
     await page.locator(".practice-check .button").click();
     await page.waitForSelector("#practice-review-title");
+    assert.deepEqual(await page.$$eval(".practice-review-readings .practice-round b",els=>els.map(e=>e.textContent)),["3","8"]);
     await page.locator('[aria-label="关闭更正"]').click();
     // One unanswered slot is conclusive even though the submission is incomplete.
     items[0].result={scopeComplete:false,answers:[
@@ -523,7 +535,7 @@ try {
     await page.goto(origin+"/?studyDate="+date);
     await page.locator("button::-p-text(15分钟小练习)").click();
     await page.locator('.practice-history-row[data-status="review"]').click();
-    assert.match(await page.$eval(".practice-check",el=>el.innerText),/第2题第2空待核对[\s\S]*笔迹重叠/);
+    assert.match(await page.$eval(".practice-check",el=>el.innerText),/第2题第2空\s*待核对[\s\S]*笔迹重叠/);
     assert.equal((await page.$$(".practice-check .button, .practice-blank")).length,0);
     viewer.role="parent";
     items[0]=original;

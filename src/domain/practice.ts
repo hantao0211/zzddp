@@ -80,14 +80,17 @@ export const PracticePartSchema = PracticeReadingSchema.extend({
   sub: z.number().int().min(0).max(99),
   blank: z.number().int().min(0).max(99),
 });
-export type PracticePart = z.infer<typeof PracticePartSchema>;
+// Added only to the family view, never to the model contract or stored verdict.
+export type PracticeRound = Pick<z.infer<typeof PracticeReadingSchema>, "studentAnswer" | "verdict" | "confidence"> & {expectedAnswer?:string};
+type Comparison = {rounds?:[PracticeRound|null, PracticeRound|null]};
+export type PracticePart = z.infer<typeof PracticePartSchema> & Comparison;
 export const PracticeAnswerSchema = PracticeReadingSchema.extend({
   questionId: z.string().min(1).max(60),
   parts: z.array(PracticePartSchema).max(64).optional(),
 });
 export const PracticeGradeSchema=z.object({scopeComplete:z.boolean(),note:z.string().max(1500),answers:z.array(PracticeAnswerSchema).max(8)}).strict();
-export type PracticeAnswer=z.infer<typeof PracticeAnswerSchema>;
-export type PracticeGrade=z.infer<typeof PracticeGradeSchema>;
+export type PracticeAnswer=Omit<z.infer<typeof PracticeAnswerSchema>,"parts"> & Comparison & {parts?:PracticePart[]};
+export type PracticeGrade=Omit<z.infer<typeof PracticeGradeSchema>,"answers"> & {answers:PracticeAnswer[]};
 export type PracticeStatus="queued"|"generating"|"ready"|"grading"|"graded"|"failed";
 export type PracticeView={expiresOn?:string;id:string;date:string;subject:PracticeSubject;scope:"curricular";status:PracticeStatus|"expired";stage:string;note:string;attempts:number;paper:Omit<PracticePaper,"questions">&{questions:Omit<PracticePaper["questions"][number],"answer"|"explanation">[]}|null;result:PracticeGrade|null;photos:{id:string;name:string}[];rewarded:number;rewardPoints?:number;rewardSettled?:boolean;rewardEligible:boolean;retryAllowed:boolean;profileLabel:string;sources:{id:string;title:string;question:string;knowledgePoints:string[];photoUrl:string|null}[]};
 export type PracticeCandidate={id:string;slipHint?:boolean;subject:PracticeSubject|"科目待补充";title:string;question:string;answer:string;knowledgePoints:string[];occurrences:number;lastDate:string;scope:LearningScope;stats:RetestStats;weight:number;origin:"homework"|"practice"|"exam";pageId?:string;scopeSource?:HomeworkScopeSource;assignmentTitle?:string};

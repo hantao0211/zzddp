@@ -109,8 +109,9 @@ function sameTarget(stem: string, a: string, b: string, unit: string) {
 
 // "unknown" leaves unrelated tasks on their original grading path. A concrete
 // contradiction must not be overruled by identical verdicts or final numbers.
-export function checkMathWork(stem: string, a: Reading, b: Reading, key?: string) {
-  if ([a,b].some(r=>r.verdict !== "correct" || r.confidence !== "high")) return "unknown";
+export function checkMathWork(stem: string, a: Reading, b: Reading, key?: string, minimum:"high"|"medium"="high") {
+  if ([a,b].some(r=>r.verdict !== "correct" ||
+    (r.confidence !== "high" && !(minimum==="medium" && r.confidence==="medium")))) return "unknown";
   const x = parseWork(a.studentAnswer, stem), y = parseWork(b.studentAnswer, stem);
   if (x?.invalid || y?.invalid) return "conflict";
   if (!x || !y) return "unknown";

@@ -369,6 +369,8 @@
 .practice-upload .practice-photo-grid .text-button {width:100%;min-height:40px;font-size:13px;padding:0;gap:2px}
 .practice-upload .hw-add-files {display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px;margin:10px 0 0}
 .practice-upload .hw-add-files .text-button {display:flex;align-items:center;justify-content:center;gap:5px;min-height:44px;font-size:14px;padding:4px;background:var(--button-tool-bg);color:var(--button-tool-ink);border-radius:10px;text-decoration:none}
+.practice-upload .hw-add-files .text-button:enabled {background:var(--button-plum-bg);color:var(--button-on-solid)}
+.practice-upload .hw-add-files .text-button:enabled:is(:hover,:active) {background:var(--button-plum-hover)}
 .practice-upload > .button.primary {width:100%;margin-top:10px}
 .practice-upload .form-error {margin-top:8px}
 
@@ -381,12 +383,45 @@
 
 .practice-history-row[data-status=blank] {background:var(--journal-yellow)}
 .practice-issues {display:grid;gap:8px;margin:10px 0;font-size:14px;overflow-wrap:anywhere}
-.practice-blank,.practice-check {padding:8px 12px;border-radius:12px;background:var(--journal-yellow)}
-.practice-check {background:var(--journal-pink);padding-block:12px}
+.practice-blank {padding:8px 12px;border-radius:12px;background:var(--journal-yellow)}
+.practice-check {
+  --check-ink:var(--theme-info-text,#355a84);
+  --check-heading:var(--theme-blue-soft,#e9eff4);
+  --button-primary-bg:var(--button-plum-bg);--button-primary-hover:var(--button-plum-hover);
+  min-width:0;border:1px solid var(--border);border-radius:12px;background:var(--journal-paper);
+  padding:0 12px 10px;
+}
+.practice-check-slot>strong {
+  display:flex;align-items:baseline;justify-content:space-between;gap:8px;flex-wrap:wrap;
+  margin:0 -12px;padding:8px 12px;background:var(--check-heading);
+  color:var(--ink);line-height:1.55;font-size:15px;
+}
+.practice-check-slot:first-child>strong {border-radius:11px 11px 0 0}
+.practice-check-slot>strong span {color:var(--check-ink);font-size:13px;white-space:nowrap}
 .practice-check p {margin:4px 0}
-.practice-blank,.practice-check>div {display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:6px}
+.practice-review-readings>div+div {margin-top:10px}
+.practice-rounds-block {
+  --student-ink:var(--theme-info-text,#355a84);--key-ink:var(--theme-success-text,#29664b);
+  grid-column:1/-1;width:100%;min-width:0;box-sizing:border-box;
+  padding:7px 0 10px;color:var(--ink);
+  font-size:14px;line-height:1.55;overflow-wrap:anywhere;
+}
+.practice-round {display:grid;grid-template-columns:auto minmax(0,1fr) auto;align-items:baseline;gap:2px 10px;padding:3px 0}
+.practice-round+.practice-round {border-top:1px solid color-mix(in srgb,var(--border) 65%,transparent)}
+.practice-round b {color:var(--student-ink);font-size:16px;white-space:pre-wrap}
+.practice-round>div {grid-column:1/-1}
+.practice-round-status {font-size:13px;color:var(--muted)}
+.practice-round [data-judgement] {font-weight:650}
+.practice-round-key {margin-top:3px}
+.practice-round [data-judgement=wrong] {color:var(--accent-dark)}
+.practice-round [data-judgement=correct],.practice-round-key {color:var(--key-ink)}
+.practice-round-reason {margin-top:4px;color:var(--muted)}
+.practice-review-readings {margin-bottom:12px}
+.practice-blank,.practice-check>div:not(.practice-check-slot) {display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:6px}
 .practice-issues .text-button {min-height:44px;padding:0 4px;font-size:14px}
-.practice-check .practice-check-photo {display:flex;align-items:center;gap:10px;color:var(--accent-dark);background:transparent;padding:8px 0}
+.practice-check .text-button {color:var(--check-ink)}
+.practice-check>div:has(.practice-check-photo) {border-top:1px solid var(--border)}
+.practice-check .practice-check-photo {display:flex;align-items:center;gap:10px;color:var(--check-ink);background:transparent;padding:8px 0}
 .practice-check-photo img {width:54px;height:68px;object-fit:contain;border-radius:5px}
 .practice-results article:focus {outline:2px solid var(--accent);outline-offset:2px}
 

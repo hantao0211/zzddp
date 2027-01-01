@@ -172,7 +172,7 @@ export class PracticeHTTP{
  if (path === "/state" && req.method === "GET") {
   const today = this.store.today();
   const candidates = this.store.candidates();
-  const historyState=practiceHistoryState(this.store,url.searchParams);
+  const historyState=practiceHistoryState(this.store,url.searchParams,isParent(viewer));
   const nextPoints=this.store.rewards.next(today);
   const subjects = PracticeSubjectSchema.options.map(subject => {
     const mistakes = candidates.filter(item => item.subject === subject);
@@ -192,7 +192,7 @@ export class PracticeHTTP{
  const photo=path.match(/^\/photos\/([a-f0-9-]{36})$/);if(photo&&req.method==="GET"){const p=this.store.photo(photo[1]);await sendPrivatePhoto(req,res,{mime:"image/jpeg",bytes:p.bytes},url.searchParams.get("size"),studyPreview(this.store.db,url,"practice",photo[1]));return;}
  const file=path.match(/^\/files\/([a-f0-9-]{36})$/);if(file&&req.method==="GET"){const f=this.materials.file(file[1]);if(!f.stored)throw new HomeworkError(404,"原件尚未完整保存。");res.writeHead(200,{"Content-Type":f.mime,"Content-Length":f.bytes,"Content-Disposition":"attachment; filename*=UTF-8''"+encodeURIComponent(f.name).replace(/['()*]/g,c=>"%"+c.charCodeAt(0).toString(16)),"Content-Security-Policy":"default-src 'none'; sandbox","Cross-Origin-Resource-Policy":"same-origin"});const stream=createReadStream(this.materials.path(f.id));stream.on("error",()=>res.destroy());res.on("close",()=>stream.destroy());stream.pipe(res);return;}
  const item=path.match(/^\/items\/([a-f0-9-]{36})(?:\/(submit|retry|document|complete|answers)(?:\/([^/]+))?)?$/);
- if(item){const id=item[1],action=item[2];if(!action&&req.method==="GET"){send(res,this.store.view(id));return;}
+ if(item){const id=item[1],action=item[2];if(!action&&req.method==="GET"){send(res,this.store.view(id,undefined,isParent(viewer)));return;}
  if(action==="submit"&&req.method==="POST"){send(res,submitFamilyPages(this.store,id,await body(req),viewer));return;}
  if(action==="document"&&req.method==="GET"){
   const answers=url.searchParams.get("answers")==="1";

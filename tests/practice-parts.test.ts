@@ -1,4 +1,4 @@
-import { checkedPass, practicePassSchema } from "../src/server/practice/grading";
+import { attachPracticeRounds, checkedPass, practicePassSchema } from "../src/server/practice/grading";
 import assert from "node:assert/strict";
 import test from "node:test";
 import { z } from "zod";
@@ -173,4 +173,109 @@ test("单道应用题按原过程逐式验算，保留原答、批改位置和�
   assert.equal(grade().verdict,"uncertain");
   b.answers[0].evidenceIds=["page"];sheet.questions[0].answer="35本";
   assert.equal(grade().verdict,"uncertain");
+});
+
+test("matching medium readings settle by slot and historical holds still show both original reads",()=>{
+  const one=read(),two=read();
+  for(const pass of [one,two])pass.answers[0].parts![3].confidence="medium";
+  two.answers[0].parts!.reverse();
+  const grade=reconcilePractice(paper,one,two);
+  const part=grade.answers[0].parts![3];
+  assert.equal(part.verdict,"wrong");
+  assert.equal(part.confidence,"medium");
+  assert.equal(grade.answers[0].verdict,"wrong");
+  assert.equal(grade.answers[0].confidence,"medium");
+  // A historical result has not been written back. Its comparison must remain visible.
+  grade.answers[0].verdict=part.verdict="uncertain";
+  part.explanation="两次识别或解答尚未一致，先保留为待确认。";
+  attachPracticeRounds(grade,paper,["page"],pass=>JSON.stringify(pass==="one"?one:two),true);
+  assert.match(part.explanation,/一致.*旧卷/);
+  assert.deepEqual(part.rounds?.map(r=>[r?.studentAnswer,r?.verdict,r?.confidence,r?.expectedAnswer]),
+    [["8","wrong","medium","6"],["8","wrong","medium","6"]]);
+  assert(!grade.answers[0].parts![1].rounds);
+  assert(!grade.answers[0].rounds);
+  assert(!JSON.stringify(z.toJSONSchema(PracticeGradeSchema)).includes('"rounds"'));
+});
+
+test("comparison separates different readings, different judgements and missing evidence",()=>{
+  const one=read(),two=read();
+  const ps=two.answers[0].parts!;
+  ps[0].studentAnswer="4";
+  ps[1].verdict="wrong";
+  ps[2].expectedAnswer="9";
+  ps[3].evidenceIds=["stale"];
+  ps.push(ps[4]);
+  const grade=reconcilePractice(paper,one,two);
+  attachPracticeRounds(grade,paper,["page"],k=>JSON.stringify(k==="one"?one:two),false);
+  const parts=grade.answers[0].parts!;
+  assert.match(parts[0].explanation,/作答不同/);
+  assert.match(parts[1].explanation,/判定不同/);
+  assert.match(parts[2].explanation,/参考答案不同/);
+  assert.deepEqual(parts[0].rounds?.map(r=>r?.studentAnswer),["3","4"]);
+  assert(!("expectedAnswer" in parts[0].rounds![0]!));
+  assert.equal(parts[3].rounds![1],null);
+  assert.equal(parts[4].rounds![1],null);
+  attachPracticeRounds(grade,paper,["page"],k=>k==="one"?undefined:"{",true);
+  assert.deepEqual(parts[0].rounds,[null,null]);
+  assert.match(parts[0].explanation,/没有可对照/);
+});
+
+test("an uncertain empty response and missing cached reads keep distinct review hints",()=>{
+  const one=read(),two=read();
+  for (const pass of [one,two]) Object.assign(pass.answers[0].parts![0],
+    {studentAnswer:"",verdict:"blank",confidence:"medium"});
+  assert.equal(reconcilePractice(paper,one,two).answers[0].parts![0].verdict,"blank");
+  two.answers[0].parts![0].mark=null;
+  const grade=reconcilePractice(paper,one,two);
+  const part=grade.answers[0].parts![0];
+  assert.match(part.explanation,/都读为空白.*浅色笔迹/);
+  part.explanation="算式与答句有冲突。";
+  attachPracticeRounds(grade,paper,["page"],()=>undefined,true);
+  assert.match(part.explanation,/没有可对照.*算式与答句有冲突/);
+});
+
+test("medium agreement requires consistent work, identity, location and key",()=>{
+  const a=read(),b=read();
+  const left=a.answers[0].parts!,right=b.answers[0].parts!;
+  for(const p of left)p.confidence="medium";
+  const grade=()=>reconcilePractice(paper,a,b).answers[0].parts!;
+  assert.deepEqual(grade().map(p=>p.verdict),["correct","correct","correct","wrong","correct"]);
+  assert(grade().every(p=>p.confidence==="medium"));
+  right[0].confidence="low";
+  right[1].mark!.y+=200;
+  left[2].expectedAnswer=right[2].expectedAnswer="3";
+  left[3].studentAnswer=right[3].studentAnswer="未辨清";
+  right[4].verdict="wrong";
+  const results=grade();
+  assert(results.every(p=>p.verdict==="uncertain"));
+  assert.match(results[1].explanation,/位置不同/);
+  assert.match(results[3].explanation,/缺少清楚/);
+});
+
+test("medium agreement on a single answer preserves letter case and verifies worked calculations",()=>{
+  const sheet={...paper,questions:[{...paper.questions[0],question:"选择正确的一项。",answer:"B"}]};
+  const a=read(),b=read();
+  const set=(studentAnswer:string,expectedAnswer:string)=>{
+    for(const pass of [a,b])Object.assign(pass.answers[0],{studentAnswer,expectedAnswer,parts:undefined,confidence:"medium",verdict:"correct"});
+  };
+  const grade=()=>reconcilePractice(sheet,a,b).answers[0];
+  set("B","B");
+  assert.equal(grade().verdict,"correct");
+  b.answers[0].studentAnswer="b";
+  assert.equal(grade().verdict,"uncertain");
+  Object.assign(sheet.questions[0],{question:"书架上原有60本书，借出24本，还剩多少本书？",answer:"36本"});
+  set("60−24＝36（本）。答：还剩36本。","36本");
+  assert.equal(grade().verdict,"correct");
+  assert.equal(grade().confidence,"medium");
+  set("60−23＝36（本）。答：还剩36本。","36本");
+  assert.equal(grade().verdict,"uncertain");
+  assert.match(grade().explanation,/算式/);
+});
+
+test("old comparisons cannot report consensus across different photos",()=>{
+  const first=read(),second=read();
+  second.answers[0].parts![0].evidenceIds=["back"];
+  const result=reconcilePractice(paper,first,second);
+  attachPracticeRounds(result,paper,["page","back"],k=>JSON.stringify(k==="one"?first:second),true);
+  assert.match(result.answers[0].parts![0].explanation,/照片不同/);
 });

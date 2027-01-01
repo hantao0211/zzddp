@@ -1,8 +1,8 @@
 import {practiceHistory} from "../../domain/practice-history";
 import type {PracticeRow, PracticeStore} from "./store";
 
-export function practiceHistoryState(store: PracticeStore, params: URLSearchParams) {
-  if (!params.has("page")) return {items: store.list()};
+export function practiceHistoryState(store: PracticeStore, params: URLSearchParams, showSolutions=false) {
+  if (!params.has("page")) return {items: store.list(showSolutions)};
   store.syncRewards();
   const page = Number(params.get("page"));
   const query = {
@@ -19,6 +19,6 @@ export function practiceHistoryState(store: PracticeStore, params: URLSearchPara
   const today = store.today();
   const {items, history} = practiceHistory(index, today, query, params.get("selected") ?? undefined);
   const points = store.rewards.next(today);
-  const hydrate = ({id}: {id:string}) => store.view(id, points);
+  const hydrate = ({id}: {id:string}) => store.view(id, points, showSolutions);
   return {items: items.map(hydrate), history: {...history, pinned: history.pinned.map(hydrate)}};
 }

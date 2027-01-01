@@ -1,4 +1,5 @@
 import {canRetryPractice,previousPracticeDraft} from "./generation";
+import {attachPracticeRounds,practicePassKey} from "./grading";
 import {parsePracticeUpload} from "./upload";
 import { installPracticeRooms, checkRoomSlot } from "./room-schema";
 import {PracticeAchievements} from "./achievements";
@@ -204,8 +205,20 @@ export class PracticeStore{
    .run(id,this.today(),subject,JSON.stringify(profile),JSON.stringify(sources),actor,this.time(),this.time(),room?id:"");
   return id;
  }
- view(id:string,nextPoints=this.rewards.next(this.today())):PracticeView{const r=this.row(id),p=r.paper?JSON.parse(r.paper) as PracticePaper:null;const {expired,expiresOn}=this.submissionWindow(r);return{id:r.id,date:r.date,expiresOn,subject:r.subject,scope:"curricular",status:expired?"expired":r.status,stage:r.stage,note:r.note,attempts:r.attempts,paper:p?{title:p.title,subject:p.subject,questions:p.questions.map(({answer:_a,explanation:_e,...q})=>q)}:null,result:r.result?JSON.parse(r.result):null,photos:this.currentPhotos(r).map(p=>({id:p.id,name:p.name})),rewarded:Math.max(0,r.rewarded??0),rewardSettled:r.rewarded!==null&&r.rewarded>=0,rewardPoints:expired||!p?0:nextPoints,rewardEligible:!!p&&!expired&&r.rewarded===null&&nextPoints>0,retryAllowed:canRetryPractice(r),sources:(JSON.parse(r.sources) as PracticeCandidate[]).map(s=>{const root=this.db.prepare("SELECT page_id FROM grading_mistakes WHERE id=?").get(s.id) as {page_id:string}|undefined;const derived=this.db.prepare("SELECT r.result FROM practice_mistakes m JOIN practice_results r ON r.practice_id=m.practice_id AND r.question_id=m.question_id WHERE m.id=?").get(s.id) as {result:string}|undefined;const photo=derived?(JSON.parse(derived.result).evidenceIds as string[])[0]:null;return{id:s.id,title:s.title,question:s.question,knowledgePoints:s.knowledgePoints,photoUrl:s.origin==="exam"?"/assistant-api/learning/practice/exam-pages/"+s.pageId+"/photo":root?"/assistant-api/learning/pages/"+encodeURIComponent(root.page_id)+"?size=screen":photo?"/assistant-api/learning/practice/photos/"+photo:null};}),profileLabel:(()=>{const profile=JSON.parse(r.profile);return `${profile.grade}年级第${profile.semester}学期`;})()};}
- list(){this.syncRewards();const nextPoints=this.rewards.next(this.today());return(this.db.prepare("SELECT id FROM practice_tasks ORDER BY date DESC,rowid DESC LIMIT 60").all() as {id:string}[]).map(r=>this.view(r.id,nextPoints));}
+ view(id:string,nextPoints=this.rewards.next(this.today()),showSolutions=false):PracticeView{
+  const r=this.row(id),p=r.paper?JSON.parse(r.paper) as PracticePaper:null;
+  const {expired,expiresOn}=this.submissionWindow(r);
+  const result:PracticeGrade|null=r.result?JSON.parse(r.result):null;
+  const photos=this.currentPhotos(r).map(({id,name})=>({id,name}));
+  if(p && r.status==="graded" && result?.answers.some(a=>a.verdict==="uncertain")){
+    const cache=this.db.prepare("SELECT result FROM analysis_cache WHERE key=?");
+    attachPracticeRounds(result,p,photos.map(photo=>photo.id),pass=>{
+      const row=cache.get(practicePassKey(r,pass));
+      return row ? String(row.result) : undefined;
+    },showSolutions);
+  }
+  return{id:r.id,date:r.date,expiresOn,subject:r.subject,scope:"curricular",status:expired?"expired":r.status,stage:r.stage,note:r.note,attempts:r.attempts,paper:p?{title:p.title,subject:p.subject,questions:p.questions.map(({answer:_a,explanation:_e,...q})=>q)}:null,result,photos,rewarded:Math.max(0,r.rewarded??0),rewardSettled:r.rewarded!==null&&r.rewarded>=0,rewardPoints:expired||!p?0:nextPoints,rewardEligible:!!p&&!expired&&r.rewarded===null&&nextPoints>0,retryAllowed:canRetryPractice(r),sources:(JSON.parse(r.sources) as PracticeCandidate[]).map(s=>{const root=this.db.prepare("SELECT page_id FROM grading_mistakes WHERE id=?").get(s.id) as {page_id:string}|undefined;const derived=this.db.prepare("SELECT r.result FROM practice_mistakes m JOIN practice_results r ON r.practice_id=m.practice_id AND r.question_id=m.question_id WHERE m.id=?").get(s.id) as {result:string}|undefined;const photo=derived?(JSON.parse(derived.result).evidenceIds as string[])[0]:null;return{id:s.id,title:s.title,question:s.question,knowledgePoints:s.knowledgePoints,photoUrl:s.origin==="exam"?"/assistant-api/learning/practice/exam-pages/"+s.pageId+"/photo":root?"/assistant-api/learning/pages/"+encodeURIComponent(root.page_id)+"?size=screen":photo?"/assistant-api/learning/practice/photos/"+photo:null};}),profileLabel:(()=>{const profile=JSON.parse(r.profile);return `${profile.grade}年级第${profile.semester}学期`;})()};}
+ list(showSolutions=false){this.syncRewards();const nextPoints=this.rewards.next(this.today());return(this.db.prepare("SELECT id FROM practice_tasks ORDER BY date DESC,rowid DESC LIMIT 60").all() as {id:string}[]).map(r=>this.view(r.id,nextPoints,showSolutions));}
  photos(id:string){return this.db.prepare("SELECT id,name,sha,bytes FROM practice_photos WHERE practice_id=? ORDER BY rowid").all(id) as {id:string;name:string;sha:string;bytes:number}[];}
  currentPhotos(row:PracticeRow){const submission=this.db.prepare("SELECT photos FROM practice_submissions WHERE practice_id=? AND version=?").get(row.id,row.version) as {photos:string}|undefined;const ids=submission?JSON.parse(submission.photos) as string[]:[];return this.photos(row.id).filter(p=>ids.includes(p.id));}
  photo(id:string){const r=this.db.prepare("SELECT id,practice_id,bytes FROM practice_photos WHERE id=?").get(id) as {id:string;practice_id:string;bytes:number}|undefined;if(!r)throw new HomeworkError(404,"答卷照片不存在。");return{...r,bytes:readFileSync(join(this.directory,id+".jpg"))};}
