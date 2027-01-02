@@ -1,4 +1,6 @@
 "use client";
+import {listCorrection} from "@/domain/shared-correction";
+import {CorrectionNote} from "./shared-correction";
 import {SolutionLesson} from "./solution-lesson";
 import { SubjectBadge } from "@/components/subject-badge";
 import {QuestionText, QuestionAnswers, QuestionInline} from "./question-layout";
@@ -130,6 +132,7 @@ function QuestionDesk({q,mode,setMode,pageId,canManage,subject,busy,act,notify,o
   }
   if(mode==="edit"&&canManage)return <ReviewForm q={q} busy={busy} cancel={()=>q?setMode("view"):onAdded()} save={save}/>;
   if(!q)return null;
+  const shared=q.verdict==="wrong"&&q.confident&&!q.transcriptionConcern?listCorrection(q.question,q.studentAnswer,q.expectedAnswer):undefined;
   const change=reply?.change;
   const alreadyApplied=change&&Object.entries(change).every(([k,v])=>q[k as keyof Observation]===v);
   return <><div className="exam-question-text"><span className={"exam-verdict v-"+q.verdict}>{resultLabels[q.verdict]}</span><QuestionText text={q.question} answer={q}/></div>
@@ -137,6 +140,7 @@ function QuestionDesk({q,mode,setMode,pageId,canManage,subject,busy,act,notify,o
     {q.sourceRegion && <small>核对位置 · 原页{q.sourceRegion[1]<330?"上部":q.sourceRegion[1]<660?"中部":"下部"}{q.sourceRegion[2]<550?"左侧":q.sourceRegion[0]>450?"右侧":""}</small>}
     <QuestionAnswers wrong={q.verdict==="wrong"} student={{label:"孩子原答",value:q.studentAnswer||"未辨清"}}
       reference={q.expectedAnswer?{label:"参考答案",value:q.expectedAnswer}:undefined}/>
+    {shared&&<CorrectionNote note={shared}/>}
     {q.verdict==="wrong"&&<SolutionLesson target={{source:"exam",id:q.id}} revision={String(q.revision)}/>}
     <dl className="exam-evidence"><dt>老师批注</dt><dd>{q.teacherMark||"待核对"}</dd>{q.correction&&<><dt>卷面订正</dt><dd>{q.correction}</dd></>}</dl>
     {feedback&&<section className="exam-reply" aria-live="polite"><h4><MessageCircle size={16}/>这道题的说明</h4><blockquote>{feedback.note}</blockquote>

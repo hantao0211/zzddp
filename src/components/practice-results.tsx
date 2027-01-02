@@ -1,3 +1,5 @@
+import {CorrectionNote,practiceCorrections} from "./shared-correction";
+import type {SharedCorrection} from "@/domain/shared-correction";
 import {PracticeComparison} from "./practice-comparison";
 import {PracticeSourceLinks} from "./practice-sources";
 import {SolutionLesson} from "./solution-lesson";
@@ -18,9 +20,10 @@ const badges = {
 };
 
 const partLabels={correct:"✓ 正确",wrong:"× 错误",uncertain:"? 待核对",blank:"○ 未答题"};
-function PartResults({parts,grouped=false}:{parts:PracticePart[];grouped?:boolean}) {
+function PartResults({parts,grouped=false,notes=[]}:{parts:PracticePart[];grouped?:boolean;notes?:SharedCorrection[]}) {
   return <ul className="practice-parts">{parts.map(part=>{
-    const note=part.verdict!=="correct" && practiceExplanation(part.explanation);
+    const shared=notes.find(n=>n.blanks.includes(part.blank));
+    const note=!shared && part.verdict!=="correct" && practiceExplanation(part.explanation);
     return <li key={partLabel(part)} data-verdict={part.verdict} data-single={grouped&&parts.length===1||undefined}>
       <strong>{grouped&&parts.length>1?"第"+part.blank+"空":answerPartLabel(parts,part)}</strong>
       <strong>{partLabels[part.verdict]}</strong>
@@ -30,6 +33,7 @@ function PartResults({parts,grouped=false}:{parts:PracticePart[];grouped?:boolea
           <span className="practice-expected">应填 <b>{part.expectedAnswer}</b></span>}
       </div>}
       {part.verdict!=="uncertain"&&note&&<small><b>解析</b>　<QuestionInline text={note}/></small>}
+      {shared && shared.blanks.at(-1)===part.blank && <CorrectionNote note={shared}/>}
     </li>;
   })}</ul>;
 }
@@ -44,7 +48,7 @@ function AnswerPair({answer}:{answer:PracticeAnswer}) {
 }
 
 // Never use answer order or the number of lines to infer a grade's location.
-function groupedFeedback(text:string,parts?:PracticePart[]){
+function groupedFeedback(text:string,parts:PracticePart[]|undefined,notes:Map<number,SharedCorrection[]>){
   if(!parts?.length)return;
   const sections=questionSections(text);
   if(!sections.length)return;
@@ -56,7 +60,7 @@ function groupedFeedback(text:string,parts?:PracticePart[]){
     targets.some(t=>t.sub>sections.length))return;
   return new Map(sections.map(({number})=>{
     const group=targets.filter(t=>t.sub===number).map(t=>byPosition.get(partLabel(t))!);
-    return [number,<PartResults key={number} parts={group} grouped/>];
+    return [number,<PartResults key={number} parts={group} grouped notes={notes.get(number)}/>];
   }));
 }
 
@@ -68,7 +72,14 @@ export function PracticeResult({sheet,answer,number,question,onEdit,solution,vis
     {source:"practice" as const,sheet,id:answer.questionId}:undefined;
   const explanation=practiceExplanation(answer.explanation,solution?.sourceMistakeIds);
   const stem=question?formatPracticeQuestionText(question):"";
-  const feedback=visible?groupedFeedback(stem,parts):undefined;
+  const notes=new Map<number,SharedCorrection[]>();
+  if(visible && stem && parts?.length && verdict==="wrong"){
+    for(const sub of new Set(parts.map(p=>p.sub)))notes.set(sub,practiceCorrections(stem,parts,sub));
+  }
+  const feedback=visible?groupedFeedback(stem,parts,notes):undefined;
+  const plain=parts?.every(p=>!p.sub)&&parts.every((p,i)=>p.blank===i+1)?notes.get(0):undefined;
+  const summarized=!!(feedback||plain)&&verdict==="wrong"&&parts?.some(p=>p.verdict==="wrong")&&
+    parts.every(p=>p.verdict==="correct"||notes.get(p.sub)?.some(n=>n.blanks.includes(p.blank)));
   const {Icon,text}=badges[verdict];
   const status=verdict==="blank"&&parts?.some(p=>p.verdict!=="blank")?"部分未答":
     verdict==="uncertain"&&parts?.some(p=>p.verdict==="blank")?"部分未答 · 待确认":text;
@@ -82,13 +93,15 @@ export function PracticeResult({sheet,answer,number,question,onEdit,solution,vis
     </header>
     {stem&&<QuestionText text={stem} className="practice-stem" feedback={feedback} answer={!visible||parts?.length?undefined:answer}/>}
     {(visible||!stem)&&<>
-    {!feedback&&(parts?.length?<PartResults parts={parts}/>:<AnswerPair answer={answer}/>)}
+    {!feedback&&(parts?.length?<PartResults parts={parts} notes={plain}/>:<AnswerPair answer={answer}/>)}
     {!solution&&(onEdit||(verdict==="wrong"&&answer.expectedAnswer?.trim()&&!parts?.some(p=>p.verdict==="blank"||p.verdict==="uncertain")))&&
       <SolutionLesson target={target} revision={answer.expectedAnswer}/>}
     {solution&&<SolutionText solution={solution} target={target}
       omitAnswer={!parts?.length&&verdict!=="uncertain"&&!!answer.expectedAnswer&&solution.answer===answer.expectedAnswer}/>}
     {parts?.length&&answer.rounds?<PracticeComparison reading={answer}/>:
-      (verdict!=="uncertain"||!!parts?.length)&&explanation&&explanation!==solution?.explanation&&<QuestionNote label={verdict==="uncertain"?"核对说明":verdict==="blank"?"作答说明":"解析"} text={explanation}/>}
+      (verdict!=="uncertain"||!!parts?.length)&&explanation&&explanation!==solution?.explanation&&(summarized?
+        <details><summary>查看整题批改说明</summary><QuestionInline text={explanation}/></details>:
+        <QuestionNote label={verdict==="uncertain"?"核对说明":verdict==="blank"?"作答说明":"解析"} text={explanation}/>)}
     <PracticeSourceLinks questionId={answer.questionId}/>
     </>}
   </article>;

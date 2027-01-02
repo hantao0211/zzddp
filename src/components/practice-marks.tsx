@@ -2,6 +2,7 @@
 import {useEffect,useRef,useState} from "react";
 import {PracticeSourceLinks} from "./practice-sources";
 import {SolutionStatus,SolutionText,type Solutions} from "./practice-solutions";
+import {CorrectionNote,practiceCorrections} from "./shared-correction";
 import {QuestionText} from "./question-layout";
 import {formatPracticeQuestionText} from "@/domain/practice-question-text";
 import {PhotoPreviewButton,StudyImage} from "./photo-preview";
@@ -10,7 +11,7 @@ import {practiceTargets} from "@/domain/practice-parts";
 import type {PracticeView,PracticePart} from "@/domain/practice";
 import type {RoomPaperView} from "@/domain/practice-room";
 import {ink, paperKey, paperMarks} from "@/domain/practice-mark-layout";
-type Reading=Partial<Pick<PracticePart,"studentAnswer"|"expectedAnswer">>;
+type Reading=Partial<Pick<PracticePart,"studentAnswer"|"expectedAnswer"|"explanation"|"confidence">>;
 type MarkAnswer=Omit<RoomPaperView["answers"][number],"parts"> & Reading & {
   parts?:(Pick<PracticePart,"sub"|"blank"|"verdict"|"mark"> & Reading)[]
 };
@@ -70,6 +71,9 @@ export function MarkedPaper({id:sheetId,photos,answers,questionIds,solutions}:{
   const graded=answers.find(a=>a.questionId===questionId);
   const reading=current?.detail?graded?.parts?.find(p=>p.sub===current.sub&&p.blank===current.blank):graded;
   const solution=graded&&solutions.paper?.questions.find(q=>q.id===questionId);
+  const shared=solution && graded?.parts && graded.verdict==="wrong" && current?.detail && current.verdict==="wrong"
+    ? practiceCorrections(formatPracticeQuestionText(solution.question),graded.parts,current.sub).find(n=>n.blanks.includes(current.blank))
+    : undefined;
   function reveal(label:string){
     select(label);
     requestAnimationFrame(()=>{
@@ -169,6 +173,7 @@ export function MarkedPaper({id:sheetId,photos,answers,questionIds,solutions}:{
           <QuestionText text={formatPracticeQuestionText(solution.question)} activeSub={current.sub}/>
           {reading?.studentAnswer&&current.verdict!=="blank"&&<p className="xb-guide-answer">我的作答　{reading.studentAnswer}</p>}
           {current.detail&&reading?.expectedAnswer&&current.verdict!=="uncertain"&&<div className="question-key"><b>本空应填</b>{reading.expectedAnswer}</div>}
+          {shared&&<CorrectionNote note={shared}/>}
           <SolutionText solution={solution} target={solutions.sheet&&current.verdict==="wrong"?
             {source:solutions.room?"room":"practice",sheet:solutions.sheet,id:solution.id}:undefined}/>
           <PracticeSourceLinks questionId={solution.id}/>

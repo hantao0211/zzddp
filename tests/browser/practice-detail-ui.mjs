@@ -210,6 +210,23 @@ try {
         return el.scrollWidth<=el.clientWidth+1&&line.offsetWidth>25&&parseFloat(getComputedStyle(line).borderBottomWidth)>=1;
       })));
     }
+    items[0].paper.questions[4].question="用乘法结合律，不改变顺序：（5×8）×3＝5×（____×____）。";
+    answers[4].verdict="wrong";
+    answers[4].parts=["3","8"].map((value,i)=>({sub:0,blank:i+1,verdict:"wrong",
+      studentAnswer:value,expectedAnswer:i?"3":"8",explanation:"单空提示"}));
+    await page.goto(origin+"/?studyDate="+date);
+    await page.locator("button::-p-text(15分钟小练习)").click();
+    await page.locator(".practice-history-row").click();
+    const correction="#practice-result-5 .shared-correction";
+    await page.waitForSelector(correction);
+    assert.equal((await page.$$(correction)).length,1);
+    assert.match(await page.$eval(correction,e=>e.innerText),/交换律.*5×（8×3）/s);
+    for(const width of [320,390,768]){
+      await page.setViewport({width,height:844,isMobile:true,hasTouch:true});
+      assert.ok(await page.$eval(correction,e=>e.scrollWidth<=e.clientWidth+1));
+    }
+    await page.$eval(".practice-results-title input",el=>el.click());
+    await page.waitForSelector(correction,{hidden:true});
     items[0]=original;
     console.log("Practice answer hierarchy OK");
   }

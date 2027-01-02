@@ -1,3 +1,5 @@
+import {listCorrection} from "@/domain/shared-correction";
+import {CorrectionNote} from "./shared-correction";
 import { BookOpen } from "lucide-react";
 import {LessonBox,SolutionLesson} from "./solution-lesson";
 import type {LessonTarget} from "@/domain/solution-lesson";
@@ -19,6 +21,8 @@ export function GradeGuide({q,signature,takeaway,expanded,target}:{
   const checked=q.verification==="agreed" && ["wrong","correct","blank"].includes(q.verdict);
   const wrong=q.verdict==="wrong", help=isHelpQuestion(q);
   const slots=checked && !signature ? gradedSlots(q) : undefined;
+  const shared=q.kind==="objective" && checked && wrong && !signature && !help && !q.familyReview && q.confidence!=="low"
+    ? listCorrection(q.question,q.studentAnswer,q.expectedAnswer) : undefined;
   const guide=checked && !signature ? capacityGuide(q) : undefined;
   const lesson=wrong && checked && !signature ? wrongGuide(q,guide?.method) : undefined;
   if (help && checked && !signature && (lesson||target)) return <>
@@ -50,10 +54,13 @@ export function GradeGuide({q,signature,takeaway,expanded,target}:{
             : (sums.hasAnswerLabel?"答：":"")+sums.sentence}</span>}</> :
           separateWorking(q.studentAnswer) || (q.verdict==="blank"?"未作答":"未填写或未识别清楚")}}
         reference={showKey?{label:q.verdict==="feedback"?"参考思路":"参考答案",value:guide?.answers || separateWorking(lesson?.answer || q.expectedAnswer)}:undefined}/>}
-    {comment && !help && comment!==steps && !lesson?.steps.some(s=>s.text===comment) && <div className="grade-comment" data-wrong={wrong}>
+    {shared&&<CorrectionNote note={shared}/>}
+    {comment && !help && comment!==steps && !lesson?.steps.some(s=>s.text===comment) && (shared ?
+      <details className="grade-more"><summary>查看原批改说明</summary><QuestionInline text={comment}/></details> :
+      <div className="grade-comment" data-wrong={wrong}>
       <strong>{wrong?"订正提示":q.verdict==="feedback"?"点评":q.verdict==="uncertain"||q.verdict==="passedWithNote"?"核对说明":"解析"}</strong>
       <QuestionInline text={comment}/>
-    </div>}
+    </div>)}
     {wrong && checked && !signature && (lesson?<LessonBox {...lesson}/>:
       <SolutionLesson target={target} revision={q.question+q.expectedAnswer}/>)}
     {steps && <QuestionNote label="解题思路" text={steps}/>}
