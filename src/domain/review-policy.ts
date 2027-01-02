@@ -22,6 +22,9 @@ export function usesReviewTraces(task: { title: string; requirement: string }) {
   if (!/预习|复习|温习|\bpreview\b|\breview\b/i.test(text)) return false;
   // An explicitly assigned written/oral deliverable has its own requirements.
   const assigned = text.replace(/(?:无需|不需要|没有要求|未要求|不要求|不用|不必|没要求|未布置)[^，。；;\n]*/gu, "");
+  // "复习" can name a worksheet. Require an actual writing instruction;
+  // looking back over an old sheet is still a study activity.
+  if (/(?:完成|做完|做|写完|填写)(?!过|的|完的|好的|了)(?:[ \t《》“”]|数学|英语|语文|今日|本周|这张|这份|第[一二三四五六七八九十0-9]+单元|复习|练习){0,10}(?:小卷|复习卷|练习卷|试卷)/u.test(assigned.replace(/(?:不做|不写|不完成)[^，。；;\n]*/gu,""))) return false;
   return !/抄写|默写|誊写|(?:记|写).{0,5}笔记|写.{0,5}预习单|练习册|作文|写作|完成.{0,18}(?:练习|习题|作业|第.{0,8}题)|做.{0,8}(?:题|页)|写.{0,8}(?:遍|字|句|段|篇)|(?:背诵|朗读).{0,8}(?:遍|次)/u.test(assigned);
 }
 

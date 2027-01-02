@@ -241,6 +241,17 @@ export function HomeworkApp({ onDemo, onDateChange, active=true }: { onDemo: () 
   const snapshot = savedSnapshot?.date === date ? savedSnapshot : null;
   const homeStatus = homeworkHomeStatus(snapshot);
   const summary = homeworkSummary(snapshot);
+  const failedPhotos = snapshot?.uploads.filter(u=>u.kind==="homework" && u.status==="failed" &&
+    u.date===date && u.files.some(f=>f.stored)) ?? [];
+  const [resumingPhotos,setResumingPhotos]=useState(false);
+  async function resumePhotos(){
+    if(resumingPhotos || !canManage)return;
+    setResumingPhotos(true);
+    try {
+      for(const upload of failedPhotos)await homeworkPost("/uploads/"+encodeURIComponent(upload.id)+"/retry",{});
+    } catch(error){setNotice(errorText(error));}
+    finally {setResumingPhotos(false);await refresh();}
+  }
   const memoCheck=snapshot?.memoCheck;
   async function confirmMemoDate(){
     if(!memoCheck?.conflict||confirmingDate||!canManage)return;
@@ -347,7 +358,13 @@ export function HomeworkApp({ onDemo, onDateChange, active=true }: { onDemo: () 
           {summary && <section className="hw-home-summary" aria-label="作业概况">
             <div className="hw-summary-heading">{progressTitle}<div><button className="text-button study-edit-list" onClick={() => setMemoEdit({})}><Pencil size={15} aria-hidden="true" />修改清单</button></div></div>
             {snapshot?.pending&&snapshot.report&&<p className="hw-summary-processing" role="status"><LoaderCircle size={15} className="spin" aria-hidden="true"/><span>{snapshot.memoEdits?.length ? "清单已更新，小步正在按新要求重新检查。" : `${snapshot.processing?.memo ? "新备忘录" : "新照片"}在后台整理，下面保留上次结果，可继续交作业。`}</span></p>}
-            {!!snapshot?.memoEdits?.length && snapshot.status === "failed" && <div className="hw-summary-processing" role="status"><span>清单已更新，AI重新检查未完成。原照片可用于重试。</span>{canManage && <button className="button primary compact" onClick={retryDay}>重新检查</button>}</div>}
+            {!snapshot?.pending && failedPhotos.length>0 && <div className="hw-summary-processing" role="status">
+              <span>{failedPhotos.length===1 ? failedPhotos[0].note || "照片识别中断，原件已保存。" :
+                failedPhotos.length+" 组照片识别中断，原件已保存，不用重传。"}</span>
+              {canManage&&<button type="button" disabled={resumingPhotos} className="button primary compact"
+                onClick={()=>void resumePhotos()}>{resumingPhotos?"正在提交":"继续识别"}</button>}
+            </div>}
+            {!failedPhotos.length && !!snapshot?.memoEdits?.length && snapshot.status === "failed" && <div className="hw-summary-processing" role="status"><span>清单已更新，AI重新检查未完成。原照片可用于重试。</span>{canManage && <button className="button primary compact" onClick={retryDay}>重新检查</button>}</div>}
             <div className="hw-summary-receipts"><span>备忘录：{summary.memo}</span><span>作业：{summary.homework}</span></div>
             {summary.rows.length ? <><table><colgroup><col className="journal-col-task"/><col className="journal-col-photo"/><col className="journal-col-completion"/></colgroup><thead><tr><th scope="col">作业</th><th scope="col">照片</th><th scope="col">完成情况</th></tr></thead><tbody>{(allTasksVisible ? summary.rows : summary.rows.slice(0, 3)).map(row => {
               return <tr key={row.id}><th scope="row"><span className="study-task-title"><span title={`${row.subject} · ${row.displayTitle||row.title}`}>{row.receiptTask?"通知回执 · ":<SubjectBadge subject={row.subject} />} {row.displayTitle||row.title}</span><button className="study-edit-task" aria-label={`修改${row.title}`} title="修改这项作业" onClick={() => setMemoEdit({ title: row.title, subject: row.subject })}><Pencil size={14} aria-hidden="true" /></button></span></th><td className={`hw-summary-${row.photo.tone}`} aria-label={row.photo.text}>

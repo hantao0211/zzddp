@@ -9,7 +9,7 @@ import { WorkPool, mapParallel } from "../src/server/work/concurrency";
 import { HomeworkExecution } from "../src/server/homework/execution";
 import { HomeworkStore, type Job } from "../src/server/homework/store";
 import { HomeworkWorker } from "../src/server/homework/worker";
-import { AIServiceError, type StructuredAI, type AIImage } from "../src/server/ai/provider";
+import { AIRecoveryError, AIServiceError, type StructuredAI, type AIImage } from "../src/server/ai/provider";
 import type { AITask } from "../src/domain/ai-contracts";
 import type { Subject } from "../src/domain/contracts";
 const date = "2026-11-22", pause = (ms = 20) => new Promise<void>(resolve => setTimeout(resolve, ms));
@@ -70,7 +70,7 @@ test("a parallel scope failure drains siblings before reporting failure and stop
   assert.deepEqual(await mapParallel([0, 1, 2], 3, async i => { await pause(3 - i); return i; }), [0, 1, 2]);
 });
 
-function fixture(written = false) {
+function fixture(written = false, interruptPair = false) {
   const dir = mkdtempSync(join(tmpdir(), "xiaobu-parallel-worker-")); let now = Date.parse(date + "T04:00:00Z");
   const store = new HomeworkStore(dir, () => now, null, written), calls: { task: AITask; input: any }[] = [], activeByTask = new Map<AITask, number>(), peaks = new Map<AITask, number>();
   let active = 0, peak = 0, conversions = 0, conversionPeak = 0, pageCount = 1, failSecondBatch = false, failed = false;
@@ -79,6 +79,10 @@ function fixture(written = false) {
     try {
       await pause(35);
       if (task === "extract_homework") {
+        if (interruptPair && !failed && v.pages[0].page===3) {
+          failed=true;
+          throw new AIRecoveryError("REQUEST_TIMEOUT","INCOMPLETE_RESPONSE");
+        }
         if (failSecondBatch && !failed && v.pages[0].page === 7) { failed = true; throw new AIServiceError("SYNTHETIC_FAILURE", true, "synthetic retry"); }
         return schema.parse({ pages: images.map(image => ({ fileId: image.fileId, readable: true, subject: "数学", book: "模拟", printedPage: "1", content: "模拟作答", studyTrace: null, uncertainties: [] })) });
       }
@@ -114,7 +118,10 @@ test("single large upload recognizes independent batches concurrently, preserves
   const f = fixture(); try {
     f.setPages(13); f.failSecond(); const u = f.add("homework", "thirteen-pages"); await f.worker.tick();
     assert.equal(f.peakTask("extract_homework"), 3); assert.equal(f.store.view(u.id).status, "retrying"); assert.equal(f.active(), 0);
-    f.advance(); await f.worker.tick(); assert.equal(f.calls.filter(c => c.task === "extract_homework").length, 4, "Only the failed six-page batch is retried");
+    f.advance(); await f.worker.tick(); assert.equal(f.calls.filter(c => c.task === "extract_homework").length, 8, "Only the failed pair is read twice");
+    const reads=f.calls.filter(c=>c.task==="extract_homework").map(c=>c.input.pages);
+    assert.ok(reads.every(p=>p.length<=2));
+    assert.deepEqual(reads.flat().map(p=>p.page).sort((a,b)=>a-b),[1,2,3,4,5,6,7,7,8,8,9,10,11,12,13]);
     const pages = JSON.parse(f.store.upload(u.id)!.result!).pages; assert.equal(pages.length, 13); assert.deepEqual(pages.map((p: any) => Number(p.fileId.split("-p").at(-1))), Array.from({ length: 13 }, (_, i) => i + 1));
   } finally { f.close(); }
 });
@@ -167,4 +174,38 @@ test("two versions of the same grading page cannot run together", () => {
     assert.equal(f.store.grading.claim()!.id, "other"); assert.equal(f.store.grading.claim(), undefined);
     f.store.db.prepare("UPDATE grading_runs SET status='done' WHERE id='old'").run(); assert.equal(f.store.grading.claim()!.id, "new");
   } finally { f.close(); }
+});
+
+test("a two-provider interruption keeps successful pairs, waits for a deliberate retry and preserves page order",async()=>{
+  const f=fixture(false,true);
+  try{
+    f.setPages(5);
+    const u=f.add("homework","five");
+    await f.worker.tick();
+    assert.equal(f.store.view(u.id).status,"failed");
+    assert.match(f.store.view(u.id).note,/超时.*3\/5/);
+    assert.equal(f.store.upload(u.id)!.result,null);
+    f.advance();
+    await f.worker.tick(); // The separate day-summary job may still be queued.
+    assert.equal(f.calls.length,3);
+    assert.equal(f.store.snapshot(date).pending,false);
+    f.store.retry(u.id);
+    assert.throws(()=>f.store.retry(u.id));
+    await f.worker.tick();
+    assert.equal(f.store.view(u.id).status,"processed");
+    assert.deepEqual(f.calls.map(c=>c.input.pages.map((p:any)=>p.page)),[[1,2],[3,4],[5],[3,4]]);
+    assert.deepEqual(JSON.parse(f.store.upload(u.id)!.result!).pages.map((p:any)=>p.fileId),
+      [1,2,3,4,5].map(n=>u.files[0].id+"-p"+n));
+  }finally{f.close();}
+});
+
+test("recognition reuses legacy six-page successes only for the identical page set",async()=>{
+  const {extractionBatches,orderedExtraction}=await import("../src/server/homework/extraction-batches");
+  const pages=Array.from({length:7},(_,i)=>({id:"test"+i,file_id:"test",number:i+1}));
+  const cached={pages:pages.slice(0,6).reverse().map(p=>({fileId:p.id,subject:null,book:null,printedPage:null,content:"",studyTrace:null,uncertainties:[],readable:true}))};
+  const batches=extractionBatches(pages,String,key=>key==="0"?cached:undefined);
+  assert.deepEqual(batches.map(b=>b.pages.length),[6,1]);
+  assert.deepEqual(batches[0].saved?.map(p=>p.fileId),pages.slice(0,6).map(p=>p.id));
+  assert.throws(()=>orderedExtraction(pages,cached),{code:"INVALID_PAGES"});
+  assert.deepEqual(extractionBatches(pages.slice(1),String,()=>cached).map(b=>b.pages.length),[2,2,2]);
 });

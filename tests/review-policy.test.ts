@@ -111,3 +111,13 @@ test("stored unit-review records use existing trace evidence without AI work or 
   assert.equal((f.store.db.prepare('select report from days where date=?').get(date) as {report:string}).report,saved);assert.deepEqual(f.store.db.prepare('select count(*) as n from jobs').get(),jobs);assert.equal(f.store.upload(f.homework)!.result,raw);
  }finally{f.cleanup();}
 });
+
+test("explicitly completing a review sheet is written work even without a legible sheet number",async()=>{
+  const {taskSubmission}=await import("../src/domain/task-submission");
+  const task={format:"written",title:"单元复习小卷（编号不清）",requirement:"完成语文复习小卷。"};
+  assert.equal(usesReviewTraces(task),false);
+  assert.equal(taskSubmission(task),"written");
+  for(const requirement of ["复习做过的小卷","只看错题，不用完成复习小卷","复习上次完成的试卷"]){
+    assert.equal(usesReviewTraces({title:"复习",requirement}),true);
+  }
+});

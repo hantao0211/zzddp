@@ -1,3 +1,4 @@
+import { extractionBatches, orderedExtraction, recoveryNote } from "./extraction-batches";
 import { WORKSHEET_POLICY, worksheetTitle } from "../../domain/numbered-worksheet";
 import type { ReviewPolicy } from "../ai/review-policy";
 import { record, failureCode } from "../diagnostics/events";
@@ -107,17 +108,30 @@ export class HomeworkWorker {
     const uploadTarget = resolveUploadTarget(this.store, upload.id);
     const withdrawn = this.store.db.prepare("SELECT 1 FROM homework_page_withdrawals WHERE upload_id=?").get(upload.id);
     const extracted: ExtractedHomework = { pages: [] };
-    const extractedBatches = await mapParallel(Array.from({ length: Math.ceil(pages.length / 6) }, (_, i) => i * 6), HOMEWORK_CONCURRENCY, async offset => {
-      const batch = pages.slice(offset, offset + 6);
+    const batches = extractionBatches(pages, (offset,batch) => {
       const key = uploadTarget ? `extract:target-v1:${upload.id}:${offset}:${knowledge.revision}:${createHash("sha256").update(JSON.stringify(uploadTarget)).digest("hex")}` : `extract:v2:${upload.id}:${offset}:${knowledge.revision}`;
-      const result = await this.cached(withdrawn ? key + ":" + batch.map(p=>p.id).join(",") : key, async () => {
-        const value = await ai.run("extract_homework", ExtractedHomeworkSchema, { selectedDate: upload.date, knowledge, ...(uploadTarget ? { uploadTarget: { ...uploadTarget, requirement: assignmentRequirement(uploadTarget.requirement) }, targetInstructions: SELECTED_SUBMISSION_POLICY } : {}), pages: batch.map((p) => ({ fileId: p.id, page: p.number })) }, () => this.pipeline.images(batch));
-        if (value.pages.length !== batch.length || new Set(value.pages.map((p) => p.fileId)).size !== batch.length || value.pages.some((p) => !batch.some((b) => b.id === p.fileId))) throw new AIServiceError("INVALID_PAGES", true, "AI页面识别未完整，正在重试。");
-        return value;
-      });
-      return result.pages;
+      return withdrawn ? key + ":" + batch.map(p=>p.id).join(",") : key;
+    }, key => {
+      const row=this.store.db.prepare("SELECT result FROM analysis_cache WHERE key=?").get(key);
+      return row ? JSON.parse(String(row.result)) : undefined;
     });
-    extracted.pages = extractedBatches.flat();
+    let completed=0;
+    try {
+      const groups = await mapParallel(batches, HOMEWORK_CONCURRENCY, async ({pages:batch,key,saved}) => {
+        const result = saved ?? await this.cached(key, async () => {
+          const value = await ai.run("extract_homework", ExtractedHomeworkSchema, { selectedDate: upload.date, knowledge, ...(uploadTarget ? { uploadTarget: { ...uploadTarget, requirement: assignmentRequirement(uploadTarget.requirement) }, targetInstructions: SELECTED_SUBMISSION_POLICY } : {}), pages: batch.map((p) => ({ fileId: p.id, page: p.number })) }, () => this.pipeline.images(batch));
+          return orderedExtraction(batch,value);
+        });
+        completed+=result.length;
+        return result;
+      });
+      extracted.pages=groups.flat();
+    } catch(error) {
+      // Both providers have already run. Keep the original non-retryable
+      // error and its limits. Successful pairs are durable even on restart.
+      if(error instanceof AIRecoveryError)error.message=recoveryNote(error,completed,pages.length);
+      throw error;
+    }
     const uncertain = extracted.pages.some((p) => !p.readable || !p.subject);
     this.store.recognized(job, extracted, [...new Set(extracted.pages.flatMap((p) => p.subject ? [p.subject] : []))], uncertain, this.store.now() - start, uncertain ? "已保留并分科；部分页面需要补拍或暂不能确定科目。" : "已识别并分科，正在对照当天备忘录查缺。");
   }
