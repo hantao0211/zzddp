@@ -10,7 +10,7 @@ import { LearnedMemories } from "../src/server/homework/memory";
 import { HomeworkGrader } from "../src/server/homework/grader";
 import { DailyReportSchema } from "../src/domain/homework";
 import { GradingQuestionSchema, reconcileQuestion, equivalentAnswer, readAutoGrading } from "../src/domain/grading";
-import { AIServiceError, type StructuredAI } from "../src/server/ai/provider";
+import { AIRecoveryError, AIServiceError, type StructuredAI } from "../src/server/ai/provider";
 import { initializeColumnLessons } from "../src/server/homework/grading-lessons";
 import { COPY_COLUMN_CHECK, possibleColumnMixups } from "../src/domain/copy-column-check";
 const date = "2026-11-17";
@@ -941,9 +941,9 @@ test("retry of an old correction page includes its newly linked continuation onl
   } finally { f.close(); }
 });
 
-for (const failedRounds of [["one","two"],["two"]]) test(`targeted recheck interruption preserves verified questions (${failedRounds.join(",")})`,async()=>{
+for (const exhausted of [true,false]) for (const failedRounds of [["one","two"],["two"]]) test(`targeted recheck interruption preserves verified questions (${failedRounds.join(",")}, exhausted=${exhausted})`,async()=>{
  const f=fixture();
- f.store.db.exec("UPDATE grading_runs SET attempts=2");
+ if(!exhausted) f.store.db.exec("UPDATE grading_runs SET attempts=2");
  const grader=new HomeworkGrader(f.store,()=>({async run(task,schema,metadata){
   const input=metadata as {source?:{focus:boolean};questions:{questionId:string}[]};
   const items=[0,1,2].map(i=>({...question(f.page,"correct"),label:`第${i+1}题`,...(i===2?{verdict:"uncertain" as const,confidence:"low" as const,explanation:"这处笔画未辨清。"}:{})}));
@@ -952,6 +952,7 @@ for (const failedRounds of [["one","two"],["two"]]) test(`targeted recheck inter
    // Both independent calls have distinct contexts, even on the same target.
    const id=f.store.db.prepare("SELECT count(*) n FROM homework_ai_calls WHERE phase='focus'").get()!.n;
    const round=Number(id)===1?"one":"two";
+   if(exhausted && failedRounds.includes(round))throw new AIRecoveryError("NETWORK_ERROR",round==="one"?"INVALID_GRADING_FOCUS":"INCOMPLETE_RESPONSE");
    if(failedRounds.includes(round))throw new AIServiceError("INVALID_ENVELOPE",true,"private provider body");
   }
   return schema.parse({scopeComplete:true,omittedLabels:[],checks:input.questions.map((q,i)=>({...items[input.source?.focus?2:i],questionId:q.questionId}))});
@@ -963,6 +964,7 @@ for (const failedRounds of [["one","two"],["two"]]) test(`targeted recheck inter
   assert.equal(f.store.grading.summary(date).correct,2);assert.equal(f.store.grading.summary(date).uncertain,1);
   const pending=batch.result!.questions.find(q=>q.verdict==="uncertain")!;
   assert.equal(pending.recheckFailures!.length,failedRounds.length);
+  if(exhausted) assert.ok(pending.recheckFailures!.every(f=>f.code==="AI_RECOVERY_FAILED"));
   assert.match(pending.explanation,/复查.*中断/);assert.ok(!JSON.stringify(batch).includes("private provider body"));
   assert.equal(f.store.grading.mistakes(null).total,0);
   f.store.transaction(()=>f.store.grading.queueDay(date,null));assert.equal(await grader.tick(),false);

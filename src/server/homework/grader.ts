@@ -14,7 +14,7 @@ import { mapParallel } from "../work/concurrency";
 import { HomeworkExecution } from "./execution";
 import { createHash } from "node:crypto";
 import { GradingInspectionSchema, GradingVerificationSchema, GRADING_VERSION, equivalentAnswer, printedUnitAgreement, wordProblemAgreement, reconcileQuestion, type GradingResult } from "../../domain/grading";
-import { AIServiceError, type StructuredAI } from "../ai/provider";
+import { AIRecoveryError, AIServiceError, type StructuredAI } from "../ai/provider";
 import { HomeworkError, type HomeworkStore } from "./store";
 import type { ImagePipeline } from "./images";
 import { hasCountingDiagram, type GradingSource } from "./grading-store";
@@ -195,7 +195,10 @@ export class HomeworkGrader {
         const checkedRecheck = async (round: string) => {
           try { return await recheck(round); }
           catch (error) {
-            if (!(error instanceof AIServiceError) || !error.retryable || run.attempts < automaticAttemptLimit(error.code)) throw error;
+            // Initial grading and blind verification are already saved. Exhausting
+            // both providers on an optional check must not discard those results.
+            if (!(error instanceof AIServiceError)) throw error;
+            if (!(error instanceof AIRecoveryError) && (!error.retryable || run.attempts < automaticAttemptLimit(error.code))) throw error;
             failures.push({round:round === "one" ? "focusOne" : "focusTwo",code:error.code});
             return null;
           }
