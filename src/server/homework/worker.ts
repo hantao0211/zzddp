@@ -396,6 +396,54 @@ export class HomeworkWorker {
     task.writtenCompletion=evaluateReceiptInspection(ReceiptInspectionSchema.parse(value));
   }
   private async inspectWrittenTask(job:Job,task:DailyReport["tasks"][number],allPages:PageRow[],homework:ExtractedHomework["pages"],ai:ReturnType<HomeworkExecution["forJob"]>,learning:Map<string,VerifiedClue[]>) {
+      await this.inspectWrittenPages(job,task,allPages,homework,ai,learning);
+      const completion=task.writtenCompletion;
+      if (!completion || completion.version!=="written-v2" || task.reviewedFeedbackId ||
+          task.selfCompletion || task.schoolCompletion || !["语文","英语"].includes(task.subject) ||
+          isCorrectionSignTask(task) || usesCorrectionInspection(task)) return;
+      // A blank writing section and a separate manuscript are a candidate
+      // pair, not proof. Only compare one unique pair within this assignment.
+      const writing = /作文|习作|写作|写话|写一篇|写短文|书面表达|\b(?:writing|essay|composition)\b/i;
+      const targets=completion.parts.filter(p=>p.status==="blank" && writing.test(p.label));
+      if (targets.length!==1) return;
+      const [target]=targets;
+      const ids=new Set(task.evidence.map(e=>e.fileId));
+      const manuscripts=homework.filter(h=>ids.has(h.fileId) && h.subject===task.subject &&
+        h.readable && h.essay?.complete && h.essay.verbatim && h.content.trim());
+      if (manuscripts.length!==1 || !ids.has(target.evidence.fileId)) return;
+      const manuscript=manuscripts[0].fileId;
+      const answer=completion.parts.filter(p=>p.evidence.fileId===manuscript);
+      if (answer.length!==1 || answer[0].status!=="answered" || manuscript===target.evidence.fileId) return;
+      const pair=allPages.filter(p=>p.id===manuscript || p.id===target.evidence.fileId);
+      if(pair.length!==2)return;
+      const metadata={
+        title:task.title,subject:task.subject,requirement:assignmentRequirement(task.requirement),
+        pages:pair.map(p=>({fileId:p.id,page:p.number})),targets,manuscript,
+        guidance:"只核对写作题是否另纸作答。比对原题的主题、体裁、要求和manuscript页的手写正文，不能只看原卷横线。只有明确对应且有实际正文才记answered，证据沿用原题的fileId和label，摘录说明另纸对应依据。无关文章、范文、其他题或仅有标题不算，无法确定对应关系记unclear。不要评价语言对错。"
+      };
+      const key="written-manuscript:v1:"+createHash("sha256").update(JSON.stringify(metadata)).digest("hex");
+      this.current(job);
+      const status=await this.cached(key, async()=>{
+        const {parts}=await ai.run("recheck_written_parts",WrittenRecheckSchema,metadata,()=>this.pipeline.images(pair));
+        const [p]=parts;
+        if (parts.length!==1 || p.label!==target.label || p.evidence.fileId!==target.evidence.fileId ||
+            (p.evidence.page!==null && p.evidence.page!==pair.find(page=>page.id===p.evidence.fileId)?.number)) return "unclear";
+        return p.status;
+      }).catch(error=>{
+        if(error instanceof AIServiceError)return "unclear";
+        throw error;
+      });
+      this.current(job);
+      if (status==="blank") return;
+      // Retain the manuscript evidence once. Neither the rest of the
+      // assignment nor the scope/coverage may be promoted by this check.
+      const matched=status==="answered";
+      const parts=matched ? completion.parts.filter(p=>p!==target) :
+        completion.parts.map(p=>p===target?{...p,status:"unclear" as const}:p);
+      task.writtenCompletion=evaluateTaskInspection({parts,scopeComplete:completion.scopeComplete===true,
+        reason:matched?"已核对另纸写作内容，与卷面写作题对应。其余作答按逐项检查结果记录。":"已收到另纸作文，暂未确认与卷面写作题的对应关系。"},task);
+  }
+  private async inspectWrittenPages(job:Job,task:DailyReport["tasks"][number],allPages:PageRow[],homework:ExtractedHomework["pages"],ai:ReturnType<HomeworkExecution["forJob"]>,learning:Map<string,VerifiedClue[]>) {
       const token = this.store.feedback.token(job.date,task);
       const feedback = this.store.feedback.latest(token);
       const checks = this.store.feedback.lessons.recall(task,token);
