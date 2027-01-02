@@ -464,6 +464,19 @@ test("separate uploads share context only for matching written work and keep loc
       assert.deepEqual(run.pages.map((p:{id:string;number:number})=>[p.id,p.number]),[[preceding,1],[f.page,1]]);
       assert.equal(Boolean(run.countDiagram),run.primaryPageId===preceding);
     }
+    const seen:string[]=[];
+    const grader=new HomeworkGrader(f.store,()=>({async run(task,schema,meta,images){
+      const input=meta as {primaryPageId:string;primaryEvidence?:unknown;pages:{fileId:string;page:number}[]};
+      assert.equal(task,"grade_homework");
+      assert.equal(input.pages[0].fileId,input.primaryPageId);
+      assert.deepEqual(input.primaryEvidence,input.pages.length>1 ? input.pages[0] : undefined);
+      assert.deepEqual(images?.map(i=>i.fileId),input.pages.map(p=>p.fileId));
+      assert(input.pages.every(p=>p.page===1));
+      seen.push(input.primaryPageId);
+      return schema.parse({scopeComplete:true,note:"",questions:[]});
+    }}),{images:pages=>pages.map(p=>({fileId:p.id,mimeType:"image/png",base64:"synthetic"}))});
+    for(const _run of runs)await grader.tick();
+    assert.deepEqual(seen.sort(),[f.page,preceding,unrelated].sort());
     report.tasks[0].evidence = report.tasks[0].evidence.filter(e => e.fileId === f.page);
     f.store.transaction(()=>f.store.grading.queueDay(date,report));
     const remaining=f.store.db.prepare("SELECT source FROM grading_runs WHERE active=1 AND primary_page_id=?").get(f.page)!;

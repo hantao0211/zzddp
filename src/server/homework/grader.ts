@@ -30,19 +30,20 @@ export class HomeworkGrader {
       const source = JSON.parse(run.source) as GradingSource;
       const reused = this.store.grading.reuseCompleted(run);
       if (reused) { this.store.grading.save(run, reused); return true; }
-      const images = () => this.images.images(source.pages);
+      // Match the blind reader's image order. File-local page numbers can repeat.
+      const pages = verificationPages(source.pages, source.primaryPageId, []);
       const ai = this.execution.forJob(undefined, () => {
         const current = this.store.db.prepare("SELECT active FROM grading_runs WHERE id=?").get(run.id) as { active: number };
         if (!current.active) throw new HomeworkError(409, "这页的作业要求已更新，使用新的批改任务继续。");
       }, { date: source.date, title: source.title, runId: run.id, pageId: source.primaryPageId, attempt: run.attempts });
       const expectedLabels = source.expectedLabels.filter(label => !isParentSigningPart(label) && !source.requirements.some(req => isMemoTrackingPart(label, req)));
       const { regradesRunId: _previousRun, ...assignment } = source;
-      const inputSource = { ...assignment, expectedLabels, requirements: source.requirements.map(assignmentRequirement), pages: source.pages.map(p => ({ fileId: p.id, page: p.number })) };
+      const inputSource = { ...assignment, expectedLabels, requirements: source.requirements.map(assignmentRequirement), pages: pages.map(p => ({ fileId: p.id, page: p.number })) };
       const { expectedLabels: _expectedLabels, taskIds: _taskIds, ...verificationSource } = inputSource;
       const correctionTask = isCorrectionAssignment(source.title, inputSource.requirements);
-      const primary = source.pages.find(p => p.id === source.primaryPageId)!;
+      const primary = pages[0];
       let details = source.countDiagram && this.images.countDetails ? await this.images.countDetails(primary) : [];
-      const verificationImages = () => [...images(), ...details];
+      const inspectionImages = () => [...this.images.images(pages), ...details];
       const recoveryRound = (pass?: string) => run.recovery_round ? `retry:${run.recovery_round}:${pass ?? "main"}` : pass;
       const first = await this.cached(`grade-first:${GRADING_VERSION}:${run.id}`, async () => {
         const checked = GradingInspectionSchema.superRefine(value => {
@@ -51,7 +52,12 @@ export class HomeworkGrader {
           }
           if (new Set(value.questions.map(q => q.label)).size !== value.questions.length) throw new AIServiceError("DUPLICATE_GRADING_QUESTION", true, "批改题号重复。");
         });
-        return ai.run("grade_homework", checked, inputSource, verificationImages, {round:recoveryRound()});
+        const prompt = pages.length === 1 ? inputSource : {
+          ...inputSource,
+          evidencePolicy: "第一张是唯一待批主图，其他照片仅用于核对跨页材料。每道题的 evidence 必须包含主图的 fileId，page 填该文件的页序，不能填印刷页码或图片排列次序。只属于邻页的题目不要收录。",
+          primaryEvidence: {fileId:primary.id,page:primary.number},
+        };
+        return ai.run("grade_homework", checked, prompt, inspectionImages, {round:recoveryRound()});
       });
       const questions = gradedAssignmentQuestions(first.questions, source.requirements).map(q => ({ ...q, id: createHash("sha256").update(run.id + ":" + q.label).digest("hex") }));
       const locationVersion = source.pages.length > 1 ? "v3" : "v2";

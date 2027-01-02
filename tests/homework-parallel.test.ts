@@ -170,7 +170,7 @@ test("parallel grading reserves a worker slot for newly uploaded work", async ()
   const tasks: Promise<boolean>[] = [];
   try {
     for (let i = 0; i < 3; i++) {
-      const source = { date, title: "模拟批改", subject: "数学", assigned: false, requirements: [], taskIds: [], primaryPageId: "page-" + i, pages: [], expectedLabels: [] };
+      const source = { date, title: "模拟批改", subject: "数学", assigned: false, requirements: [], taskIds: [], primaryPageId: "page-" + i, pages: [{id:"page-"+i,file_id:"file-"+i,number:1}], expectedLabels: [] };
       f.store.db.prepare("INSERT INTO grading_runs(id,date,primary_page_id,source,created_at,updated_at) VALUES(?,?,?,?,?,?)").run("grade-" + i, date, source.primaryPageId, JSON.stringify(source), "", "");
     }
     tasks.push(worker.tick(), worker.tick()); await until(() => active === 2); assert.equal(await worker.tick(), false, "Grading cannot occupy every worker slot");
