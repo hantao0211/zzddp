@@ -70,7 +70,7 @@ test("a parallel scope failure drains siblings before reporting failure and stop
   assert.deepEqual(await mapParallel([0, 1, 2], 3, async i => { await pause(3 - i); return i; }), [0, 1, 2]);
 });
 
-function fixture(written = false, interruptPair = false) {
+function fixture(written = false, interruptPair = false, interruptWritten = false) {
   const dir = mkdtempSync(join(tmpdir(), "xiaobu-parallel-worker-")); let now = Date.parse(date + "T04:00:00Z");
   const store = new HomeworkStore(dir, () => now, null, written), calls: { task: AITask; input: any }[] = [], activeByTask = new Map<AITask, number>(), peaks = new Map<AITask, number>();
   let active = 0, peak = 0, conversions = 0, conversionPeak = 0, pageCount = 1, failSecondBatch = false, failed = false;
@@ -87,6 +87,10 @@ function fixture(written = false, interruptPair = false) {
         return schema.parse({ pages: images.map(image => ({ fileId: image.fileId, readable: true, subject: "数学", book: "模拟", printedPage: "1", content: "模拟作答", studyTrace: null, uncertainties: [] })) });
       }
       if (task === "organize_homework") return schema.parse({ readable: true, subjects: v.candidates.map((t: any) => t.subject), matches: v.candidates.map((t: any) => ({ taskId: t.id, coverage: "complete", evidence: v.extractedPages.map((p: any) => ({ fileId: p.fileId, page: p.page, excerpt: "模拟作答" })), missing: [] })), unassigned: [], uncertainties: [] });
+      if (task === "assess_written_completion" && interruptWritten && !failed && v.pages[0].page===3) {
+        failed=true;
+        throw new AIRecoveryError("OPENAI_INPUT_TIMEOUT","RESPONSE_TIMEOUT");
+      }
       if (task === "assess_written_completion") return schema.parse({ scopeComplete: true, reason: "模拟已填写", parts: v.pages.map((p: any) => ({ label: "第1题", status: "answered", evidence: { fileId: p.fileId, page: p.page, excerpt: "模拟笔迹" } })) });
       throw Error("Unexpected synthetic task " + task);
     } finally { active--; activeByTask.set(task, activeByTask.get(task)! - 1); }
@@ -208,4 +212,25 @@ test("recognition reuses legacy six-page successes only for the identical page s
   assert.deepEqual(batches[0].saved?.map(p=>p.fileId),pages.slice(0,6).map(p=>p.id));
   assert.throws(()=>orderedExtraction(pages,cached),{code:"INVALID_PAGES"});
   assert.deepEqual(extractionBatches(pages.slice(1),String,()=>cached).map(b=>b.pages.length),[2,2,2]);
+});
+
+test("long written checks resume only missing pages after both providers time out", async () => {
+  const f=fixture(true,false,true);
+  try {
+    f.seed("memo",null,"memo");
+    f.setPages(4);
+    f.add("homework","long-written");
+    await f.worker.tick();
+    await f.worker.tick();
+    assert.equal(f.store.snapshot(date).status,"failed");
+    f.store.retryDay(date);
+    await f.worker.tick();
+    const checks=f.calls.filter(c=>c.task==="assess_written_completion");
+    assert.ok(checks.every(c=>c.input.pages.length===1 && c.input.guidance.includes("逐页检查")));
+    assert.deepEqual(checks.map(c=>c.input.pages[0].page).sort(),[1,2,3,3,4]);
+    const task=f.store.snapshot(date).report!.tasks.find(t=>t.subject==="数学")!;
+    assert.equal(task.writtenCompletion?.status,"done");
+    assert.deepEqual(task.writtenCompletion?.parts.map(p=>p.evidence.page),[1,2,3,4]);
+    assert.equal(f.calls.filter(c=>c.task==="extract_homework").length,2);
+  } finally { f.close(); }
 });

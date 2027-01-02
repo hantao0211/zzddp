@@ -5,7 +5,7 @@ import { record, failureCode } from "../diagnostics/events";
 import { CorrectionFeedbackInspectionSchema, FeedbackInspectionSchema, verifiedClues, type VerifiedClue } from "./feedback-lessons";
 import { selectedSubmissionReport } from "./selected-submission";
 import { automaticAttemptLimit } from "../../domain/homework-usage";
-import { SELECTED_SUBMISSION_POLICY, usesCorrectionInspection } from "../../domain/submission-policy";
+import { SELECTED_SUBMISSION_POLICY, isCorrectionSignTask, usesCorrectionInspection } from "../../domain/submission-policy";
 import { isReceiptTask } from "../../domain/submission-policy";
 import { ReceiptInspectionSchema, evaluateReceiptInspection, RECEIPT_COMPLETION_VERSION } from "../../domain/receipt-completion";
 import { taskSubmission } from "../../domain/task-submission";
@@ -417,7 +417,7 @@ export class HomeworkWorker {
       const cacheKey = (prefix: string, batch: PageRow[]) => prefix + createHash("sha256").update(JSON.stringify(inputFor(batch))).digest("hex");
       const inspect = async (batch: PageRow[], split = false) => {
         this.current(job);
-        const guidance = (worksheetTitle(task) ? WORKSHEET_POLICY : "") + (clue ? "feedback是家人对本项的观察，仅作线索。重看原图逐项核实。reason用一句话回应反馈，说明看到的位置和判断；无依据的说法不能改变检查结果。" : "") + "证据摘录只需能定位所检查的小题，最多12字。" + (split ? `这是同一作业的一张照片，只列本页范围内的${correctionMode?"订正核对项":"作答处"}。scopeComplete表示本页应检查内容是否完整可见，其他页由后台合并，不要在这批推测其他页是否已交。整页不属于要求或是明确排除项时返回空${correctionMode?"checks":"parts"}和scopeComplete=true。` : "");
+        const guidance = (worksheetTitle(task) ? WORKSHEET_POLICY : "") + (clue ? "feedback是家人对本项的观察，仅作线索。重看原图逐项核实。reason用一句话回应反馈，说明看到的位置和判断；无依据的说法不能改变检查结果。" : "") + "证据摘录只需能定位所检查的小题，最多12字。" + (split ? `逐页检查同一作业，只列这张照片范围内的${correctionMode?"订正核对项":"作答处"}。scopeComplete表示本页应检查内容是否完整可见，其他页由后台合并，不要在这批推测其他页是否已交。整页不属于要求或是明确排除项时返回空${correctionMode?"checks":"parts"}和scopeComplete=true。` : "");
         const metadata = { ...inputFor(batch), familyRules: completionRules, requirement: assignmentRequirement(task.requirement), guidance, scopePolicy: SUBMITTED_SCOPE_POLICY, inferFromSubmittedWork: mayInferScope(task) };
         const images = () => this.pipeline.images(batch);
         const correctionValue = correctionMode ? (clue
@@ -454,12 +454,18 @@ export class HomeworkWorker {
       };
       const prefix = writtenInspectionCachePrefix(task);
       const inspection = await this.cached(cacheKey(prefix, pages), async () => {
-        try { return await inspect(pages); }
-        catch (error) {
-          if (pages.length < 2 || !(error instanceof AIServiceError) || !["INCOMPLETE_RESPONSE", "INVALID_ENVELOPE", "INVALID_RESULT"].includes(error.code)) throw error;
+        // Check longer independent worksheets a page at a time before either
+        // provider has to transcribe a whole packet. Keep cross-page evidence
+        // together for corrections, signatures and focused family reviews.
+        const perPage = pages.length >= 3 && !correctionMode && !isCorrectionSignTask(task) && !feedback && !checks.length;
+        if (!perPage) {
+          try { return await inspect(pages); }
+          catch (error) {
+            if (pages.length < 2 || !(error instanceof AIServiceError) || !["INCOMPLETE_RESPONSE", "INVALID_ENVELOPE", "INVALID_RESULT"].includes(error.code)) throw error;
+          }
         }
-        const results = [];
-        for (const page of pages) results.push(await this.cached(cacheKey(writtenInspectionCachePrefix(task,true), [page]), () => inspect([page], true)));
+        const results = await mapParallel(pages, HOMEWORK_CONCURRENCY, page =>
+          this.cached(cacheKey(writtenInspectionCachePrefix(task,true), [page]), () => inspect([page], true)));
         const parts = results.flatMap(result => result.parts);
         if (parts.length > 160) throw new AIServiceError("WRITTEN_PARTS_LIMIT", false, "这项作业的作答部分超过一次可检查的数量。照片和已保存的清单仍可查看。");
         const observations = results.flatMap(result => result.observations || []);
