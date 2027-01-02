@@ -1341,3 +1341,33 @@ for(const mode of ["changed","stillRepeated","newCollision"] as const){
   }finally{f.close();}
  });
 }
+
+test("retrying an interrupted second practice pass gets a fresh fallback without re-reading pass one",async()=>{
+ const f=setup();
+ try{
+  f.seed();
+  const good=fakeAI(),rounds:string[]=[];
+  const ai:StructuredAI={async run(task,schema,metadata,images,scope){
+   if(task==="grade_practice"){
+    rounds.push(scope!.round!);
+    if(scope!.round==="two")throw new AIRecoveryError("NETWORK_ERROR","INCOMPLETE_RESPONSE");
+   }
+   return good.ai.run(task,schema,metadata,images,scope);
+  }};
+  const worker=new PracticeWorker(f.store,()=>ai),p=f.store.create("数学",child);
+  await worker.tick();
+  f.store.submit(p.id,{photos:[{name:"模拟答卷",image:jpeg()}]},child);
+  await worker.tick();
+  assert.equal(f.store.row(p.id).status,"failed");
+  assert.equal(f.reading.balance(),0);
+  await worker.tick();
+  assert.deepEqual(rounds,["one","two"]);
+  f.store.retry(p.id,parent);
+  await worker.tick();
+  assert.equal(f.store.row(p.id).status,"graded");
+  assert.deepEqual(rounds,["one","two","two:v1:attempt2"]);
+  assert.equal(f.store.row(p.id).version,1);
+  f.store.syncRewards();
+  assert.equal(f.reading.balance(),2);
+ }finally{f.close();}
+});

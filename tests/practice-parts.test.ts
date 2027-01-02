@@ -279,3 +279,35 @@ test("old comparisons cannot report consensus across different photos",()=>{
   attachPracticeRounds(result,paper,["page","back"],k=>JSON.stringify(k==="one"?first:second),true);
   assert.match(result.answers[0].parts![0].explanation,/照片不同/);
 });
+
+test("choice key wording requires a unique matching printed option and independent evidence",()=>{
+  const stem="选择合适的短语。\nShe has ____.（A. a red bag  B. a red ball）";
+  const sheet={...paper,subject:"英语" as const,questions:[{...paper.questions[0],question:stem,answer:"A"}]};
+  const pass=(expectedAnswer:string,studentAnswer="B",verdict="wrong",confidence="high")=>PracticeGradeSchema.parse({
+    scopeComplete:true,note:"",answers:[{questionId:"q",expectedAnswer,studentAnswer,verdict,confidence,explanation:"根据原题核对。",evidenceIds:["p"]}]
+  });
+  const one=pass("A. a red bag"),two=pass("A");
+  const answer=reconcilePractice(sheet,one,two).answers[0];
+  assert.equal(answer.verdict,"wrong");assert.equal(answer.studentAnswer,"B");
+  assert.equal(one.answers[0].expectedAnswer,"A. a red bag");
+  assert.equal(reconcilePractice(sheet,pass("Ａ． a red bag","A","correct","medium"),pass("A","A","correct")).answers[0].verdict,"correct");
+  for(const conflict of [pass("A. a red ball"),pass("B. a red bag"),pass("A. a Red bag"),pass("A","B. a red bag"),
+    pass("A","B","wrong","low"),pass("A","A","correct"),pass("A","B","correct")]){
+    assert.equal(reconcilePractice(sheet,conflict,two).answers[0].verdict,"uncertain");
+  }
+  for(const question of ["填入一个大写字母。","A. a red bag B. a red ball A. a red bag B. a red ball"]){
+    assert.equal(reconcilePractice({...sheet,questions:[{...sheet.questions[0],question}]},one,two).answers[0].verdict,"uncertain");
+  }
+});
+
+test("each subquestion matches its own printed choices only",()=>{
+  const question="选词填空。\n（1）____ （A. cat B. dog）\n（2）____ （A. dog B. cat）";
+  const sheet={...paper,subject:"英语" as const,questions:[{...paper.questions[0],question,answer:"A；A"}]};
+  const pass=(keys:string[])=>{
+    const result=read(),q=result.answers[0];
+    q.parts=keys.map((expectedAnswer,i)=>({...q.parts![0],sub:i+1,blank:1,studentAnswer:"A",expectedAnswer,verdict:"correct"}));
+    return result;
+  };
+  const result=reconcilePractice(sheet,pass(["A. cat","A. cat"]),pass(["A","A"]));
+  assert.deepEqual(result.answers[0].parts?.map(p=>p.verdict),["correct","uncertain"]);
+});

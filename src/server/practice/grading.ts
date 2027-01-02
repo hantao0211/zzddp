@@ -1,3 +1,4 @@
+import { printedChoice } from "./choice-reading";
 import { checkMathWork } from "../../domain/math-work";
 import { z } from "zod";
 import { PracticeAnswerSchema, PracticeGradeSchema, PracticePartSchema } from "../../domain/practice";
@@ -157,6 +158,23 @@ function uniqueReading(parts: PracticePart[], target: PartPosition) {
   return matches.length === 1 ? matches[0] : undefined;
 }
 
+function reconcileAt(stem:string, sub:number, a:Reading, b:Reading, reference:string, equal=same):Reading {
+  const choice=printedChoice(stem,sub,reference);
+  if(!choice || a.verdict==="blank" || b.verdict==="blank")return reconcileReading(a,b,reference,equal);
+  const left=choice.resolve(a.studentAnswer),right=choice.resolve(b.studentAnswer);
+  const first=choice.resolve(a.expectedAnswer),second=choice.resolve(b.expectedAnswer);
+  if(!left || !right || !first || !second){
+    // Non-letter transcriptions still use the ordinary conservative comparison.
+    const result=reconcileReading(a,b,reference,equal);
+    if([a,b].some(r=>/^[A-H]\s*[.、:(]/u.test(r.studentAnswer.normalize("NFKC").trim()) && !choice.resolve(r.studentAnswer)))
+      return {...result,verdict:"uncertain",confidence:"low",explanation:"选项字母与所附内容未能对应，请对照原卷核对。"};
+    return result;
+  }
+  const result=reconcileReading({...a,studentAnswer:left,expectedAnswer:first},
+    {...b,studentAnswer:right,expectedAnswer:second},choice.key,equivalentPart);
+  return {...result,studentAnswer:a.studentAnswer,expectedAnswer:result.verdict==="uncertain"?a.expectedAnswer:reference};
+}
+
 function reconcileQuestion(subject: PracticePaper["subject"], q: PracticePaper["questions"][number], a: PracticeAnswer, b: PracticeAnswer): PracticeAnswer {
   const first = a.parts ?? [], second = b.parts ?? [];
   const layout = practiceLayout(q.question);
@@ -168,7 +186,7 @@ function reconcileQuestion(subject: PracticePaper["subject"], q: PracticePaper["
       ? checkMathWork(q.question,a,b,q.answer,"medium") : "unknown";
     if (work === "verified" && confidence) return {...b, confidence, questionId:q.id, parts:undefined, expectedAnswer:q.answer,
       mark:agreeOnMark(a,b), evidenceIds:[...new Set([...a.evidenceIds,...b.evidenceIds])]};
-    const result = sharedPage ? reconcileReading(a, b, q.answer) : unresolved();
+    const result = sharedPage ? reconcileAt(q.question, 0, a, b, q.answer) : unresolved();
     if (work === "conflict") return {...result, questionId:q.id, parts:undefined, verdict:"uncertain", confidence:"low",
       explanation:"算式、单位或答句没有核对一致，请对照原卷检查计算过程。"};
     return { ...result, questionId: q.id, parts: undefined };
@@ -185,7 +203,7 @@ function reconcileQuestion(subject: PracticePaper["subject"], q: PracticePaper["
       return { ...target, studentAnswer: "", expectedAnswer: refs[i] || "", evidenceIds: [], mark: null,
         verdict: "uncertain", confidence: "low", explanation: "缺少两次独立的对应作答，请核对这一处。" };
     }
-    const reading = reconcileReading(x, y, refs[i] ?? "", equivalentPart);
+    const reading = reconcileAt(q.question, target.sub, x, y, refs[i] ?? "", equivalentPart);
     if (!refs[i] && reading.verdict !== "blank") reading.explanation = "参考答案未能对应到这一处，请核对。";
     return { ...reading, ...target };
   });
